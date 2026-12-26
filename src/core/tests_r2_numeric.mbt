@@ -1397,6 +1397,148 @@ test "R2C 线性: 新单变量带量纲 2–5 次多项式精确根 + 单位还�
 }
 
 ///|
+fn r2c_make_m(center : Double, sigma : Double, atoms : Array[UnitAtom]) -> Measure {
+  match measure_make(center, sigma, atoms, "t:m") {
+    Ok(m) => m
+    Err(s) => abort("measure_make 失败: " + s)
+  }
+}
+
+///|
+test "R2C solve: 单变量读入非零 ± 测量 → 自动 VSolution 按中心值；σ=0 普通仍标量" {
+  // a = 2 ± 0.1（无量纲）；solve[{x==a},{x}] → VSolution(kind=unique, state=unique)
+  let ctx = t_ctx_for_test()
+  ctx.env["a"] = VMeasure(r2c_make_m(2.0, 0.1, []))
+  let eqa = r2c_eqn(r2c_v("x"), r2c_v("a"))
+  match r2c_run_solve(ctx, [eqa], ["x"]) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "unique")
+      assert_eq(sol.vars.length(), 1)
+      assert_eq(sol.vars[0].name, "x")
+      assert_eq(sol.vars[0].state, "unique")
+      assert_true(sol.message.contains("中心值"))
+      assert_true(sol.message.contains("不传播"))
+      assert_true(sol.message.contains("不伪造"))
+      match sol.vars[0].value {
+        VReal(x) => assert_true(r2c_close(x, 2.0, 1.0e-12))
+        _ => abort("线性单变量按中心值解应为 VReal")
+      }
+      guard sol.residual is Some(r) else { abort("应带 backward error") }
+      assert_true(r < 1.0e-9)
+    }
+    Ok(v) => abort("含 ± 的单变量 solve 应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("含 ± 的单变量 solve 失败: " + d.message)
+  }
+  // b = 2 ± 0.1 m；solve[{x==b},{x}] → VSolution, value VMeasure 2 m, sigma=0
+  let ctx2 = t_ctx_for_test()
+  ctx2.env["b"] = VMeasure(r2c_make_m(2.0, 0.1, r2c_atom("m")))
+  let eqb = r2c_eqn(r2c_v("x"), r2c_v("b"))
+  match r2c_run_solve(ctx2, [eqb], ["x"]) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "unique")
+      assert_eq(sol.vars[0].state, "unique")
+      assert_true(sol.message.contains("中心值"))
+      assert_true(sol.message.contains("不伪造"))
+      let m = match sol.vars[0].value {
+        VMeasure(m) => m
+        _ => abort("带单位根应为 VMeasure")
+      }
+      let (c, s, u) = m_display(m)
+      assert_true(r2c_close(c, 2.0, 1.0e-12))
+      assert_true(s == 0.0) // 不把输入的 ± 伪造成解的 sigma
+      assert_eq(u, "m")
+    }
+    Ok(v) => abort("含 ± 单位单变量 solve 应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("含 ± 单位单变量 solve 失败: " + d.message)
+  }
+  // 带 ± 的无量纲多项式：a=2±0.1；solve[{x^2==a},{x}] → VSolution + VArray 根序列
+  let eqp = r2c_eqn(r2c_op("^", r2c_v("x"), r2c_i(2L)), r2c_v("a"))
+  match r2c_run_solve(ctx, [eqp], ["x"]) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "unique")
+      assert_eq(sol.vars.length(), 1)
+      assert_eq(sol.vars[0].name, "x")
+      assert_eq(sol.vars[0].state, "unique")
+      assert_true(sol.message.contains("中心值"))
+      assert_true(sol.message.contains("不伪造"))
+      match sol.vars[0].value {
+        VArray(a) => {
+          assert_eq(a.data.length(), 2)
+          let r0 = match a.data[0] {
+            VReal(x) => x
+            _ => abort("根应为 VReal")
+          }
+          let r1 = match a.data[1] {
+            VReal(x) => x
+            _ => abort("根应为 VReal")
+          }
+          assert_true(r2c_close(r0, -2.0.sqrt(), 1.0e-10))
+          assert_true(r2c_close(r1, 2.0.sqrt(), 1.0e-10))
+        }
+        _ => abort("多项式根序列应为 VArray")
+      }
+    }
+    Ok(v) => abort("含 ± 多项式 solve 应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("含 ± 多项式 solve 失败: " + d.message)
+  }
+  // 带 ± 的带单位多项式：b=2±0.1 m；solve[{x^2==b*b},{x}] → VArray 的 ±2 m
+  let eqpb = r2c_eqn(
+    r2c_op("^", r2c_v("x"), r2c_i(2L)),
+    r2c_op("*", r2c_v("b"), r2c_v("b")),
+  )
+  match r2c_run_solve(ctx2, [eqpb], ["x"]) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "unique")
+      assert_eq(sol.vars[0].state, "unique")
+      assert_true(sol.message.contains("中心值"))
+      match sol.vars[0].value {
+        VArray(a) => {
+          assert_eq(a.data.length(), 2)
+          let m0 = match a.data[0] {
+            VMeasure(m) => m
+            _ => abort("根应为 VMeasure")
+          }
+          let m1 = match a.data[1] {
+            VMeasure(m) => m
+            _ => abort("根应为 VMeasure")
+          }
+          let (c0, s0, u0) = m_display(m0)
+          let (c1, s1, u1) = m_display(m1)
+          assert_true(r2c_close(c0, -2.0, 1.0e-8))
+          assert_true(r2c_close(c1, 2.0, 1.0e-8))
+          assert_true(s0 == 0.0)
+          assert_true(s1 == 0.0)
+          assert_eq(u0, "m")
+          assert_eq(u1, "m")
+        }
+        _ => abort("带单位多项式根序列应为 VArray")
+      }
+    }
+    Ok(v) => abort("含 ± 带单位多项式应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("含 ± 带单位多项式失败: " + d.message)
+  }
+  // 对照：σ=0 的普通测量字面量仍返回标量（不触发 VSolution）
+  let ctx3 = t_ctx_for_test()
+  ctx3.env["c"] = VMeasure(r2c_make_m(2.0, 0.0, r2c_atom("m")))
+  match r2c_run_solve(ctx3, [r2c_eqn(r2c_v("x"), r2c_v("c"))], ["x"]) {
+    Ok(VMeasure(m)) => {
+      let (c, s, u) = m_display(m)
+      assert_true(r2c_close(c, 2.0, 1.0e-12))
+      assert_true(s == 0.0)
+      assert_eq(u, "m")
+    }
+    Ok(v) => abort("σ=0 的单变量普通解应为标量 VMeasure, 实际: " + value_debug(v))
+    Err(d) => abort("σ=0 单变量 solve 失败: " + d.message)
+  }
+  // 对照：纯数线性单变量仍标量
+  match r2c_run_solve(ctx3, [r2c_eqn(r2c_v("x"), r2c_i(2L))], ["x"]) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 2.0, 1.0e-12))
+    Ok(v) => abort("纯数单变量应返回标量 VReal, 实际: " + value_debug(v))
+    Err(d) => abort("纯数单变量失败: " + d.message)
+  }
+}
+
+///|
 test "R2C nsolve: 超越函数/立方/开方/三变量耦合与超定矛盾" {
   let ctx = t_ctx_for_test()
   let cases : Array[(Expr, Expr, String, Double, Double)] = [

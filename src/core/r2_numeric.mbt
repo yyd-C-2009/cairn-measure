@@ -3181,7 +3181,7 @@ fn r2c_solve_linear_system(
   let (a, b, _lst) = extracted
   let info = r2c_linear_analyze(a, b, m, n, r2c_rank_tol)
   let note = if used_uncertain {
-    "；输入含带 ± 不确定度的测量值：按中心值求解，结果不附带不确定度、不传播误差"
+    "；输入含带 ± 不确定度的测量值：按测量中心值求解，结果不附带不确定度、不传播也不伪造不确定度（sigma=0）"
   } else {
     ""
   }
@@ -3297,8 +3297,8 @@ fn r2c_solve_linear_system(
       ),
     )
   }
-  // 单变量唯一解 → 标量（旧行为）
-  if n == 1 {
+  // 单变量唯一解 → 标量（旧行为）；但读入非零 ± 测量值时返回 VSolution 以带标注。
+  if n == 1 && !used_uncertain {
     let v = match r2c_value_from_canonical(
       ctx,
       dims[0],
@@ -3876,6 +3876,7 @@ fn r2c_try_solve_unit_poly(
   eq : (Expr, Expr),
   dim : R2Dim,
   eq_span : Span,
+  used_uncertain : Bool,
 ) -> Result[Value?, Diagnostic] {
   let vars : Map[String, Int] = Map([])
   vars[var_name] = 0
@@ -3935,6 +3936,54 @@ fn r2c_try_solve_unit_poly(
       Ok(v) => v
     }
     vals.push(v)
+  }
+  // 读入非零 ± 测量时，按 lead 裁决返回 VSolution 以携带“按中心值求解”标注；
+  // 根序列用 VArray（保持 B 的数组索引/JSON 语义），sigma=0 不伪造不确定度。
+  if used_uncertain {
+    let root_value : Value = if vals.length() == 0 || vals.length() >= 2 {
+      let keys : Array[String] = []
+      for i in 0..<vals.length() {
+        keys.push((i + 1).to_string())
+      }
+      VArray({
+        data: vals,
+        shape: [vals.length()],
+        row_keys: keys,
+        source: "solve",
+        cleared: false,
+        proto: None,
+      })
+    } else {
+      vals[0]
+    }
+    let mut msg = "一元多项式精确根："
+    if vals.length() == 0 {
+      msg = msg + "该方程无实根（根序列为空）"
+    } else {
+      msg = msg + "按规范单位系数做 Sturm 隔离与二分并逐根代回验证，共 " +
+        vals.length().to_string() +
+        " 个互异实根（重根只列一次）"
+    }
+    msg = msg +
+      "；输入含带 ± 不确定度的测量值：按测量中心值求解，不传播不确定度、不伪造不确定度（结果 sigma=0）"
+    return Ok(
+      Some(
+        VSolution({
+          kind: "unique",
+          vars: [
+            {
+              name: var_name,
+              value: root_value,
+              state: "unique",
+            },
+          ],
+          free_vars: [],
+          residual: None,
+          iterations: 0,
+          message: msg,
+        }),
+      ),
+    )
   }
   if vals.length() == 0 {
     Ok(Some(VSeq([])))
@@ -5960,6 +6009,7 @@ fn r2c_dispatch_solve_linear(
         eqs[0],
         dims[0],
         span_of(eqs[0].0),
+        uses_measure,
       ) {
         Err(d) => return Err(d)
         Ok(Some(v)) => return Ok(v)

@@ -95,8 +95,9 @@ moon 生成的 `src/core/pkg.generated.mbti`。
   - 新单变量**带量纲**：线性走线性引擎；非线性 2–5 次多项式走新增单位感知多项式
     （`r2c_poly_expr`：系数取规范单位、只允许一元多项式；求根用旧 `solve_real_roots`
     精确 Sturm），根按声明/规范单位还原（如 `x^2==4 m^2` → `-2 m, 2 m`；`var x @cm`
-    → `±200 cm`；`x^3==8 m^3` → `2 m`；重根只列一次；无实根 → 空序列）；>5 次报 solve；
-    含 `abs/sin/...` 等未知量非线性报 solve 并建议 nsolve。
+        → `±200 cm`；`x^3==8 m^3` → `2 m`；重根只列一次；无实根 → 空序列）；>5 次报 solve；
+        含 `abs/sin/...` 等未知量非线性报 solve 并建议 nsolve。
+        读入非零 ± 测量时按下面“单变量自动 VSolution”规则带标注返回（根序列 VArray）。
 - 线性化：把每个方程化为 `常数 + Σ a_j·x_j`（x_j 为规范值，单位已换算到 m/kg/s）；
   未知量二次以上/在分母/在非线性函数内/分段 min/max 含未知量 → `solve` 诊断建议
   nsolve；公式按动态作用域内联；`abs/min/max/sqrt/...` 仅允许常量参数。
@@ -109,8 +110,15 @@ moon 生成的 `src/core/pkg.generated.mbti`。
   - 欠定：`kind="underdetermined"`，`free_vars` 列出非主元变量；主元变量给特解
     （自由变量取 0），自由变量 `value` 为 0（带正确单位）、`state="free"`；message 含
     RREF 还原出的通解参数式（如 `x = 2 - 1*y`）。
-  - 唯一：单变量 → 标量（`VReal` 或带声明/推断单位的 `VMeasure(sigma=0)`）；多变量 →
-    `VSolution(kind="unique", vars state="unique")`，`residual` 为相对后向误差。
+  - 唯一：单变量且未读入非零 ± 测量 → 标量（`VReal` 或带声明/推断单位的
+    `VMeasure(sigma=0)`）；多变量 → `VSolution(kind="unique", vars state="unique")`，
+    `residual` 为相对后向误差。
+  - **单变量读入非零 ± 测量**（线性或带量纲多项式，`used_uncertain`）：按 lead 裁决
+    自动返回 `VSolution(kind="unique", vars[0].state="unique")`，message 明确
+    “按测量中心值求解，不传播也不伪造不确定度（sigma=0）”；多项式根序列
+    `vars[0].value` 用 `VArray`（单根为标量 `VReal`/`VMeasure`，重根只列一次，
+    无实根为空 `VArray`）；`residual` 线性为相对后向误差、多项式为 `None`。
+    未读入非零 ± 的普通唯一解（含 d=6 m、t=2 s、x=2）仍保持标量。
   - 病态：`n≤12` 精确求 `||K^{-1}||_1`（逐单位向量解，仅条件数诊断，不返回逆矩阵）；
     更大规模用 Hager 1-范数估计（均匀+交替两初值取最大）；阈值 `cond>1e10`，或原方程
     代回相对后向误差 `>1e-7` → `kind="ill-posed"`（vars 为空，message 含条件数/建议），
@@ -167,8 +175,8 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 
 - 命令（worktree 根目录）：
   `moon check --target-dir target/r2-c` → **0 errors**（仅有既有/未使用告警）；
-  `moon test --target-dir target/r2-c` → **103 passed / 0 failed**（旧 75 全过 +
-  `src/core/tests_r2_numeric.mbt` 新增 28 个测试块，含大量子断言）。
+  `moon test --target-dir target/r2-c` → **104 passed / 0 failed**（旧 75 全过 +
+  `src/core/tests_r2_numeric.mbt` 新增 29 个测试块，含大量子断言）。
 - 注意：A 的解析器合入 main 之前，新增测试全部是**直接构造 AST** 调用
   `r2_eval_math / r2_dispatch_solve("solve"/"nsolve")` 与直接调用 `r2c_*` 纯 helper；
   这不等于 `run_cells` 端到端通过。`tests_r2_numeric.mbt` 也在 `src/core/`（与旧
@@ -188,6 +196,10 @@ moon 生成的 `src/core/pkg.generated.mbti`。
     变量带 s；cm 显示换算；病态（1e-12 扰动）→ ill-posed + 条件数。
   - 单位多项式：`x^2==4 m^2` → ±2 m（sigma=0）；声明 @cm 显示 ±200 cm；`x^3==8 m^3`
     → 2 m；`(x+1m)^2==0` → 重根 -1 m（单根标量）；`x^2==-4 m^2` → 空序列；六次 → 次数诊断。
+  - solve 含 ± 自动 VSolution：a=2±0.1 线性 → VSolution(unique,state=unique,VReal 2,
+    message 按中心值/不传播/不伪造,residual≈0)；b=2±0.1 m 线性 → VSolution+VMeasure 2 m
+    sigma=0；a=2±0.1 的 x²==a → VSolution+VArray 根 ±√2；b² 的 x²==b*b → VArray ±2 m
+    sigma=0；对照 σ=0 测量 c=2 m 与纯数 → 仍标量。
   - nsolve：cos[x]==x≈0.7390851332（标量；reportFlag=1 VSolution 含逐式残差/迭代/局部
     声明）；耦合 (2,1)；带量纲 t≈2 s（VMeasure sigma=0）；声明 @s 的 t^2==4s²；初值
     ±1 分别得 ±2（初值相关）；x^2+1==0 报未收敛不伪根；maxIter=1 未收敛；tol=1e-13
@@ -217,6 +229,7 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 | E12 | `nsolve[x^2+1==0,{x,0}]` | solve 诊断（无实根不伪报） | 待 A 合入 |
 | E13 | `nsolve[cos[x]==x,{x,0.7},{1e-10,50,0,1}]`、`{...,{1e-8,100,1}}` | reportFlag VSolution / canceled | 待 A 合入 |
 | E14 | `a=2 +/- 0.1; nsolve[x^2==a,{x,1}]` | 自动 VSolution，message 按中心值、不伪造 σ | 待 A 合入 |
+| E14b | `a=2 +/- 0.1; solve[{x==a},{x}]`；`b=2 +/- 0.1 m; solve[{x==b},{x}]`；`solve[{x^2==a},{x}]` | 单变量 solve 含 ± 自动 VSolution（state=unique、根序列 VArray、σ=0、message 标注） | 待 A 合入（AST 直测已过） |
 | E15 | `f[x_] := cos[x] - x`；`nsolve[f[x]==0,{x,0.7}]` | 用户公式求根 | 待 A 合入 |
 | E16 | `s=solve[{d==6 m,t==2 s},{d,t}]` 后 `s[d]`/`s[t]`、`min[{...}]` 的数组结果、`abs[{...}]`（B 数组） | 与 B 的 VArray/VSolution 索引、数组求值/广播互通 | 待 B/A 合入 |
 | E17 | 回归：`moon test` 旧 75、`moon check`；`node scripts\\build-kernel.mjs` 等 lead 集成后 | 不回归 | 由 lead 在合并后跑；C 可跑 moon 回归 |
@@ -237,9 +250,10 @@ moon 生成的 `src/core/pkg.generated.mbti`。
   视为通过。A 若改变 `Ctx`/`ECompare`/`SDecl` 结构，需要 merge 后适配。
 - 新单变量带量纲的 2–5 次多项式已支持（见 §2.3）；>5 次或含超越函数的带量纲一元方程
   报 solve 并建议 nsolve；高次不自动降级到 nsolve。
-- **nsolve 单变量默认标量**：`VReal`/`VMeasure` 不携带 iterations/residual/message；
-  需要逐式残差/迭代数时传 `reportFlag=1`（或无 ± 测量且多变量时默认 VSolution）。
-  含非零 ± 测量时已按 lead 裁决自动返回 VSolution 以携带“按中心值”标注。
+- **单变量默认标量**：nsolve 的 `VReal`/`VMeasure` 不携带 iterations/residual/message；
+  需要逐式残差/迭代数时传 `reportFlag=1`（或多变量默认 VSolution）。nsolve 与 solve
+  在读入非零 ± 测量时均已按 lead 裁决自动返回 VSolution 以携带“按中心值”标注；
+  不读入 ± 的普通唯一解仍为标量。
 - **nsolve 局部性**：仅带阻尼 Newton/LM 的局部数值求根；不保证任意初值收敛或找全根；
   多根/零导数初值（如 `x^2==4` 从 `x0=0` 出发）会报未收敛/停滞，不自动多起点；不处理
   复数根；不把最小二乘近似当精确解（超定矛盾报未收敛）。
