@@ -270,3 +270,293 @@ fn trig_cos(x : Double) -> Double {
   }
   s
 }
+
+// ===========================================================================
+// R2-C 扩展：双精度初等函数（用 core 的 @math 实现，精度由平台 libm/JS Math 保证）
+// 与测量量的一阶误差传播（沿用 m_* 的 sources 结构）。
+// 旧的 d_exp/d_ln/trig_sin/trig_cos 保持不动，保证旧数值行为不回归。
+// ===========================================================================
+
+///|
+/// 自然常数 e（需求：e ≈ 2.718281828459045）。
+fn d_e() -> Double {
+  2.718281828459045
+}
+
+///|
+fn d_tan(x : Double) -> Double {
+  @math.tan(x)
+}
+
+///|
+fn d_asin(x : Double) -> Double {
+  @math.asin(x)
+}
+
+///|
+fn d_acos(x : Double) -> Double {
+  @math.acos(x)
+}
+
+///|
+fn d_atan(x : Double) -> Double {
+  @math.atan(x)
+}
+
+///|
+/// tan 的极点判定阈值：|cos(x)| 低于此值视为 π/2 + kπ 处无定义。
+let r2c_tan_pole_eps : Double = 1.0e-12
+
+///|
+/// 先做量纲检查（量纲错误优先于定义域错误，诊断更准确）。
+fn r2c_measure_require_dimless(
+  m : Measure,
+  fname : String,
+) -> Result[Unit, String] {
+  let (dm, dk, ds) = match b_unit_dim_vector(m.unit) {
+    Err(e) => return Err(e)
+    Ok(v) => v
+  }
+  if dm != 0L || dk != 0L || ds != 0L {
+    return Err(
+      "量纲错误:\{fname} 只接受无量纲数(弧度/纯数);当前量纲为 " +
+      b_unit_label(m.unit),
+    )
+  }
+  Ok(())
+}
+
+///|
+/// 通用"无量纲一元函数"测量量传播：center=f(μ)，导数 deriv=f'(μ)，
+/// 源的规范贡献逐项乘 deriv（同源贡献已按 key 合并后再整体缩放），
+/// 结果无量纲；中心/导数/合成误差非有限一律拒绝。
+fn r2c_m_unary_dimless(
+  m : Measure,
+  fname : String,
+  center : Double,
+  deriv : Double,
+) -> Result[Measure, String] {
+  let (dm, dk, ds) = match b_unit_dim_vector(m.unit) {
+    Err(e) => return Err(e)
+    Ok(v) => v
+  }
+  if dm != 0L || dk != 0L || ds != 0L {
+    return Err(
+      "量纲错误:\{fname} 只接受无量纲数(弧度/纯数);当前量纲为 " +
+      b_unit_label(m.unit),
+    )
+  }
+  if !d_finite(center) {
+    return Err("数值溢出:\{fname} 的结果不是有限实数")
+  }
+  if !d_finite(deriv) {
+    return Err(
+      "定义域错误:\{fname} 在中心值处导数不是有限实数,无法传播不确定度",
+    )
+  }
+  let src : Map[String, Double] = Map([])
+  for (k, v) in m.sources {
+    let c = v * deriv
+    if !d_finite(c) {
+      return Err(
+        "数值溢出:\{fname} 的误差传播结果不是有限实数(导数为 " +
+        deriv.to_string() +
+        ")",
+      )
+    }
+    if c != 0.0 {
+      src[k] = c
+    }
+  }
+  let sigma = b_sources_sigma(src)
+  if !d_finite(sigma) {
+    return Err("数值溢出:\{fname} 的不确定度不是有限实数")
+  }
+  Ok({
+    center_canonical: center,
+    sigma_canonical: sigma,
+    unit: [],
+    sources: src,
+  })
+}
+
+///|
+/// abs：保留单位与源；中心 |x|，源贡献乘 sign(x)。
+/// x=0 且存在不确定度时不可导，明确报错（不悄悄丢误差）；x=0 且无不确定度时取 0。
+fn r2c_m_abs(m : Measure) -> Result[Measure, String] {
+  let x = m.center_canonical
+  if x == 0.0 {
+    if m.sigma_canonical > 0.0 {
+      return Err(
+        "定义域错误:abs 在 0 处不可导,无法传播不确定度;请检查测量值或改用非零区间",
+      )
+    }
+    let empty : Map[String, Double] = Map([])
+    return Ok({
+      center_canonical: 0.0,
+      sigma_canonical: 0.0,
+      unit: m.unit.copy(),
+      sources: empty,
+    })
+  }
+  let sign = if x > 0.0 { 1.0 } else { -1.0 }
+  let center = if x > 0.0 { x } else { -x }
+  let src : Map[String, Double] = Map([])
+  for (k, v) in m.sources {
+    let c = v * sign
+    if !d_finite(c) {
+      return Err("数值溢出:abs 的误差传播结果不是有限实数")
+    }
+    if c != 0.0 {
+      src[k] = c
+    }
+  }
+  let sigma = b_sources_sigma(src)
+  if !d_finite(sigma) {
+    return Err("数值溢出:abs 的不确定度不是有限实数")
+  }
+  Ok({
+    center_canonical: center,
+    sigma_canonical: sigma,
+    unit: m.unit.copy(),
+    sources: src,
+  })
+}
+
+///|
+/// ln：要求正无量纲；导数 1/x；结果无量纲。
+fn r2c_m_ln(m : Measure) -> Result[Measure, String] {
+  match r2c_measure_require_dimless(m, "ln") {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  let x = m.center_canonical
+  if x <= 0.0 {
+    return Err("定义域错误:ln 的参数必须为正数")
+  }
+  let center = @math.ln(x)
+  let deriv = 1.0 / x
+  r2c_m_unary_dimless(m, "ln", center, deriv)
+}
+
+///|
+/// exp：要求无量纲；导数 exp(x)；结果无量纲。
+fn r2c_m_exp(m : Measure) -> Result[Measure, String] {
+  match r2c_measure_require_dimless(m, "exp") {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  let x = m.center_canonical
+  let center = @math.exp(x)
+  if !d_finite(center) {
+    return Err("数值溢出:exp 的结果不是有限实数")
+  }
+  r2c_m_unary_dimless(m, "exp", center, center)
+}
+
+///|
+/// tan：无量纲；cos(x) 近 0 视为极点（无定义/导数发散）明确报错。
+fn r2c_m_tan(m : Measure) -> Result[Measure, String] {
+  match r2c_measure_require_dimless(m, "tan") {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  let x = m.center_canonical
+  let c = @math.cos(x)
+  let s = @math.sin(x)
+  if d_abs(c) <= r2c_tan_pole_eps {
+    return Err(
+      "定义域错误:tan 在 π/2 + kπ 处无定义(或不可导),无法传播不确定度",
+    )
+  }
+  let deriv = 1.0 / (c * c)
+  r2c_m_unary_dimless(m, "tan", s / c, deriv)
+}
+
+///|
+/// asin：定义域 [-1,1]；边界 ±1 处导数发散，存在不确定度时明确报错；
+/// 无不确定度（精确值）时允许取边界值。
+fn r2c_m_asin(m : Measure) -> Result[Measure, String] {
+  match r2c_measure_require_dimless(m, "asin") {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  let x = m.center_canonical
+  if x < -1.0 || x > 1.0 {
+    return Err("定义域错误:asin 的参数必须在 [-1,1] 内")
+  }
+  let center = @math.asin(x)
+  if d_abs(x) == 1.0 {
+    if m.sigma_canonical > 0.0 {
+      return Err(
+        "定义域错误:asin 在 ±1 边界处导数发散,无法传播不确定度;请检查测量值",
+      )
+    }
+    let empty : Map[String, Double] = Map([])
+    return Ok({
+      center_canonical: center,
+      sigma_canonical: 0.0,
+      unit: [],
+      sources: empty,
+    })
+  }
+  let deriv = 1.0 / (1.0 - x * x).sqrt()
+  r2c_m_unary_dimless(m, "asin", center, deriv)
+}
+
+///|
+/// acos：定义域 [-1,1]；边界奇异性同 asin；导数 -1/sqrt(1-x^2)。
+fn r2c_m_acos(m : Measure) -> Result[Measure, String] {
+  match r2c_measure_require_dimless(m, "acos") {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  let x = m.center_canonical
+  if x < -1.0 || x > 1.0 {
+    return Err("定义域错误:acos 的参数必须在 [-1,1] 内")
+  }
+  let center = @math.acos(x)
+  if d_abs(x) == 1.0 {
+    if m.sigma_canonical > 0.0 {
+      return Err(
+        "定义域错误:acos 在 ±1 边界处导数发散,无法传播不确定度;请检查测量值",
+      )
+    }
+    let empty : Map[String, Double] = Map([])
+    return Ok({
+      center_canonical: center,
+      sigma_canonical: 0.0,
+      unit: [],
+      sources: empty,
+    })
+  }
+  let deriv = -1.0 / (1.0 - x * x).sqrt()
+  r2c_m_unary_dimless(m, "acos", center, deriv)
+}
+
+///|
+/// atan：全实数定义；导数 1/(1+x²)；结果无量纲弧度。
+fn r2c_m_atan(m : Measure) -> Result[Measure, String] {
+  match r2c_measure_require_dimless(m, "atan") {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  let x = m.center_canonical
+  let center = @math.atan(x)
+  let deriv = 1.0 / (1.0 + x * x)
+  r2c_m_unary_dimless(m, "atan", center, deriv)
+}
+
+///|
+/// 极值并列时，两组测量量的"误差来源指纹"是否不同（用于 min/max 的明确提示）。
+/// 只比较非零贡献的源键；没有不确定度的测量量视为无误差来源（两零误差项并列无需报错）。
+fn r2c_sources_fingerprint(m : Measure) -> String {
+  let keys : Array[String] = []
+  for (k, v) in m.sources {
+    if v != 0.0 {
+      keys.push(k)
+    }
+  }
+  keys.sort()
+  keys.join("|")
+}

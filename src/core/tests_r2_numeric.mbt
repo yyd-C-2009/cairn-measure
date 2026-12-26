@@ -1,0 +1,845 @@
+// R2-C: 扩展数学函数 / 量纲推断 / 线性方程组 / nsolve 的测试。
+// A 的语法合入前，用直接构造 Expr AST 的方式直测 C 的钩子与纯算法;
+// A 合入后另补 run_cells 端到端(见 devlog/R2-C.md §4)。
+
+///|
+fn r2c_test_span() -> Span {
+  { line: 1, col_start: 1, col_end: 10 }
+}
+
+///|
+/// 解析一个表达式实参(只用旧语法，A 合入前也可用)。
+fn r2c_parse_arg(src : String) -> Result[Expr, Diagnostic] {
+  parse_expr_source("t", src)
+}
+
+///|
+/// 直调扩展数学钩子：fname + 参数字符串(每个用旧语法解析)。
+fn r2c_math_src(
+  fname : String,
+  arg_srcs : Array[String],
+) -> Result[Value, Diagnostic] {
+  let ctx = t_ctx_for_test()
+  let args : Array[Expr] = []
+  for s in arg_srcs {
+    match r2c_parse_arg(s) {
+      Err(d) => return Err(d)
+      Ok(e) => args.push(e)
+    }
+  }
+  r2_eval_math(ctx, fname, args, r2c_test_span(), empty_scope())
+}
+
+///|
+fn r2c_expect_math_err(
+  fname : String,
+  arg_srcs : Array[String],
+) -> Diagnostic {
+  match r2c_math_src(fname, arg_srcs) {
+    Ok(_) => abort("期望报错，实际成功: \{fname}")
+    Err(d) => d
+  }
+}
+
+///|
+fn r2c_expect_real(v : Value) -> Double {
+  match v {
+    VReal(d) => d
+    _ => abort("期望 VReal")
+  }
+}
+
+///|
+fn r2c_expect_measure(v : Value) -> Measure {
+  match v {
+    VMeasure(m) => m
+    _ => abort("期望 VMeasure")
+  }
+}
+
+///|
+fn r2c_close(a : Double, b : Double, tol : Double) -> Bool {
+  (a - b).abs() <= tol
+}
+
+///|
+test "R2C 数学: 新函数数值(sin/cos/tan/反三角/ln/exp/abs/e)" {
+  // 精确点
+  let d0 = match r2c_math_src("sin", ["0"]) {
+    Ok(v) => v
+    Err(_) => abort("sin[0]")
+  }
+  assert_true(r2c_expect_real(d0) == 0.0)
+  let d1 = match r2c_math_src("cos", ["0"]) {
+    Ok(v) => v
+    Err(_) => abort("cos[0]")
+  }
+  assert_true(r2c_expect_real(d1) == 1.0)
+  // tan(pi/4)=1, asin(0.5)=pi/6, acos(0)=pi/2, atan(1)=pi/4
+  let cases : Array[(String, String, Double)] = [
+    ("tan", "pi/4", 1.0),
+    ("asin", "0.5", 3.141592653589793 / 6.0),
+    ("acos", "0", 3.141592653589793 / 2.0),
+    ("atan", "1", 3.141592653589793 / 4.0),
+    ("ln", "exp[1]", 1.0),
+    ("exp", "0", 1.0),
+    ("exp", "1", 2.718281828459045),
+    ("abs", "0-3", 3.0),
+    ("sin", "pi/2", 1.0),
+    ("cos", "pi", -1.0),
+  ]
+  for c in cases {
+    let (f, a, want) = c
+    match r2c_math_src(f, [a]) {
+      Err(d) => abort("数学调用失败 \{f}[\{a}]: \{d.message}")
+      Ok(v) => {
+        let got = r2c_expect_real(v)
+        if !r2c_close(got, want, 1.0e-12) {
+          abort("\{f}[\{a}] = \{got},期望 \{want}")
+        }
+      }
+    }
+  }
+  // e 常量数值：直接验证 C 侧的 d_e（EVar("e") 的接线由 A 负责；合入后补 run_cells）
+  assert_true(d_e() == 2.718281828459045)
+}
+
+///|
+test "R2C 数学: 定义域与非有限诊断" {
+  // ln 非正
+  let e1 = r2c_expect_math_err("ln", ["0"])
+  assert_eq(e1.code, "domain")
+  let e2 = r2c_expect_math_err("ln", ["0-2"])
+  assert_eq(e2.code, "domain")
+  // asin/acos 越界
+  let e3 = r2c_expect_math_err("asin", ["1.5"])
+  assert_eq(e3.code, "domain")
+  let e4 = r2c_expect_math_err("acos", ["0-1.01"])
+  assert_eq(e4.code, "domain")
+  // 边界精确值(无不确定度)允许
+  match r2c_math_src("asin", ["1"]) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 3.141592653589793 / 2.0, 1.0e-15))
+    _ => abort("asin[1] 应可计算")
+  }
+  // tan 极点: cos(pi/2) 浮点非严格 0，按阈值判无定义
+  let e5 = r2c_expect_math_err("tan", ["pi/2"])
+  assert_eq(e5.code, "domain")
+  // exp 溢出
+  let e6 = r2c_expect_math_err("exp", ["1000"])
+  assert_eq(e6.code, "domain")
+  // 参数个数
+  let e7 = r2c_expect_math_err("sin", [])
+  assert_eq(e7.code, "params")
+  // 量纲:带单位给 ln/exp/sin/tan/反三角 → dimension
+  let e8 = r2c_expect_math_err("ln", ["2 m"])
+  assert_eq(e8.code, "dimension")
+  let e9 = r2c_expect_math_err("exp", ["2 m"])
+  assert_eq(e9.code, "dimension")
+  let e10 = r2c_expect_math_err("sin", ["2 m"])
+  assert_eq(e10.code, "dimension")
+  let e11 = r2c_expect_math_err("tan", ["2 m"])
+  assert_eq(e11.code, "dimension")
+  let e12 = r2c_expect_math_err("asin", ["2 m"])
+  assert_eq(e12.code, "dimension")
+  // 旧 sqrt 负数仍 domain
+  let e13 = r2c_expect_math_err("sqrt", ["0-1"])
+  assert_eq(e13.code, "domain")
+}
+
+// ---- 测量量的一阶传播 ----------------------------------------------------
+
+///|
+test "R2C 数学: abs 保留单位与源;0 处不可导明确报错" {
+  // 2 ± 0.1 m → abs → 2 ± 0.1 m
+  match r2c_math_src("abs", ["-(2 +/- 0.1 m)"]) {
+    Ok(v) => {
+      let m = r2c_expect_measure(v)
+      let (c, s, u) = m_display(m)
+      assert_true(r2c_close(c, 2.0, 1.0e-12))
+      assert_true(r2c_close(s, 0.1, 1.0e-12))
+      assert_eq(u, "m")
+      // 源仍保留(不是只存合成误差)
+      assert_true(measure_sources(m).length() == 1)
+    }
+    Err(d) => abort("abs 测量失败: \{d.message}")
+  }
+  // abs 在 0 且带不确定度 → domain
+  let e = r2c_expect_math_err("abs", ["0 +/- 0.1"])
+  assert_eq(e.code, "domain")
+  // 0 且无不确定度 → 0
+  match r2c_math_src("abs", ["0"]) {
+    Ok(VReal(x)) => assert_true(x == 0.0)
+    _ => abort("abs[0] 应为 0")
+  }
+}
+
+///|
+test "R2C 数学: 同源合并与链式一阶传播(ln/exp/tan/atan)" {
+  // a = 2 +/- 0.1; ln[a] → sigma = 0.1/2 = 0.05
+  match r2c_math_src("ln", ["2 +/- 0.1"]) {
+    Ok(v) => {
+      let m = r2c_expect_measure(v)
+      let (c, s, _) = m_display(m)
+      assert_true(r2c_close(c, @math.ln(2.0), 1.0e-13))
+      assert_true(r2c_close(s, 0.05, 1.0e-13))
+    }
+    Err(d) => abort("ln 失败: \{d.message}")
+  }
+  // exp: 1 ± 0.1 → e ± e*0.1
+  match r2c_math_src("exp", ["1 +/- 0.1"]) {
+    Ok(v) => {
+      let m = r2c_expect_measure(v)
+      let (c, s, _) = m_display(m)
+      assert_true(r2c_close(c, 2.718281828459045, 1.0e-12))
+      assert_true(r2c_close(s, 2.718281828459045 * 0.1, 1.0e-12))
+    }
+    Err(d) => abort("exp 失败: \{d.message}")
+  }
+  // tan: 0.3 ± 0.01 → sec²(0.3)*0.01
+  match r2c_math_src("tan", ["0.3 +/- 0.01"]) {
+    Ok(v) => {
+      let m = r2c_expect_measure(v)
+      let (c, s, _) = m_display(m)
+      assert_true(r2c_close(c, @math.tan(0.3), 1.0e-12))
+      let want = 0.01 / (@math.cos(0.3) * @math.cos(0.3))
+      assert_true(r2c_close(s, want, 1.0e-12))
+    }
+    Err(d) => abort("tan 失败: \{d.message}")
+  }
+  // atan: 1 ± 0.1 → pi/4 ± 0.05
+  match r2c_math_src("atan", ["1 +/- 0.1"]) {
+    Ok(v) => {
+      let m = r2c_expect_measure(v)
+      let (c, s, _) = m_display(m)
+      assert_true(r2c_close(c, 3.141592653589793 / 4.0, 1.0e-13))
+      assert_true(r2c_close(s, 0.05, 1.0e-13))
+    }
+    Err(d) => abort("atan 失败: \{d.message}")
+  }
+  // asin: 0.5 ± 0.01 → pi/6 ± 0.01/sqrt(1-0.25)
+  match r2c_math_src("asin", ["0.5 +/- 0.01"]) {
+    Ok(v) => {
+      let m = r2c_expect_measure(v)
+      let (_, s, _) = m_display(m)
+      let want = 0.01 / (0.75).sqrt()
+      assert_true(r2c_close(s, want, 1.0e-12))
+    }
+    Err(d) => abort("asin 失败: \{d.message}")
+  }
+}
+
+///|
+test "R2C 数学: 反三角边界与 tan 极点的误差传播诊断" {
+  // asin 在 ±1 边界带误差 → 导数发散不可导
+  let e1 = r2c_expect_math_err("asin", ["1 +/- 0.01"])
+  assert_eq(e1.code, "domain")
+  let e2 = r2c_expect_math_err("acos", ["-(1 +/- 0.01)"])
+  assert_eq(e2.code, "domain")
+  // 边界无反误差可算
+  match r2c_math_src("acos", ["1"]) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 0.0, 1.0e-15))
+    _ => abort("acos[1] 应为 0")
+  }
+  // tan 近极点带误差
+  let e3 = r2c_expect_math_err("tan", ["pi/2 +/- 0.01"])
+  assert_eq(e3.code, "domain")
+}
+
+///|
+test "R2C 数学: min/max 数组与多参、单位换算、保留源、并列诊断" {
+  // 单参数数组(直接构造 EArray,不依赖 A 的新语法)
+  let ctx = t_ctx_for_test()
+  let sp = r2c_test_span()
+  let arr = EArray(
+    [
+      EMeasure(1.0, Some(0.1), "1", "0.1", [{ name: "m", power: 1 }], sp, 1),
+      EMeasure(20.0, Some(0.2), "20", "0.2", [{ name: "cm", power: 1 }], sp, 2),
+      EMeasure(3.0, Some(0.3), "3", "0.3", [{ name: "m", power: 1 }], sp, 3),
+    ],
+    sp,
+  )
+  match r2_eval_math(ctx, "min", [arr], sp, empty_scope()) {
+    Ok(v) => {
+      let m = r2c_expect_measure(v)
+      let (_, _, u) = m_display(m)
+      // 20 cm = 0.2 m 最小;保留原显示单位 cm 与源
+      assert_eq(u, "cm")
+      assert_true(measure_sources(m).length() == 1)
+    }
+    Err(d) => abort("min 数组失败: \{d.message}")
+  }
+  // 多参数同量纲
+  match r2c_math_src("max", ["2 m", "300 cm", "1 m"]) {
+    Ok(v) => {
+      let m = r2c_expect_measure(v)
+      let (c, _, u) = m_display(m)
+      assert_true(r2c_close(c, 300.0, 1.0e-12))
+      assert_eq(u, "cm")
+    }
+    Err(d) => abort("max 多参数失败: \{d.message}")
+  }
+  // 不同量纲 → dimension
+  let e1 = r2c_expect_math_err("min", ["2 m", "3 s"])
+  assert_eq(e1.code, "dimension")
+  // 空数组 → params
+  let e2 = match r2_eval_math(ctx, "min", [EArray([], sp)], sp, empty_scope()) {
+    Ok(_) => abort("空数组应报错")
+    Err(d) => d
+  }
+  assert_eq(e2.code, "params")
+  // 并列同源(同一个变量两次)不报错
+  let out = t_run_lines(["a = 2 +/- 0.1 m", "min[a, a]"])
+  if out.errors.length() == 0 {
+    // run_cells 可用时验证:同一源并列返回 a
+    let m = r2c_expect_measure(out.results[1].value)
+    let (_, s, _) = m_display(m)
+    assert_true(r2c_close(s, 0.1, 1.0e-12))
+  }
+  // 并列不同源(两个独立 ± 测量,同中心) → domain 提示
+  let e3 = r2c_expect_math_err("min", ["2 +/- 0.1 m", "200 +/- 30 cm"])
+  assert_eq(e3.code, "domain")
+  assert_true(e3.message.contains("并列"))
+  // 两个无误差的同数并列 → 允许(无不确定度歧义)
+  match r2c_math_src("min", ["2 m", "200 cm"]) {
+    Ok(VMeasure(m)) => {
+      let (_, _, u) = m_display(m)
+      assert_eq(u, "m")
+    }
+    _ => abort("无误差并列应返回第一项")
+  }
+  // 标量/纯数 min/max 保留选中项
+  match r2c_math_src("min", ["3", "2", "5"]) {
+    Ok(VInt(i)) => assert_eq(i, 2L)
+    _ => abort("min 纯整数应保留 VInt")
+  }
+  // 混合量纲:无量纲与长度不可比
+  let e4 = r2c_expect_math_err("max", ["1", "2 m"])
+  assert_eq(e4.code, "dimension")
+}
+
+///|
+test "R2C 数学: 一维数组逐项广播保留形状" {
+  let ctx = t_ctx_for_test()
+  let sp = r2c_test_span()
+  // 直接用 VArray 调用广播
+  let va = VArray({
+    data: [VInt(4L), VInt(9L)],
+    shape: [2],
+    row_keys: ["1", "2"],
+    source: "t",
+    cleared: false,
+    proto: None,
+  })
+  match r2c_math_apply(ctx, "sqrt", va, sp) {
+    Ok(VArray(a)) => {
+      assert_eq(a.data.length(), 2)
+      assert_eq(a.shape, [2])
+      assert_eq(a.row_keys, ["1", "2"])
+      match a.data[0] {
+        VReal(x) => assert_true(r2c_close(x, 2.0, 1.0e-15))
+        _ => abort("sqrt 数组元素应为 VReal")
+      }
+    }
+    _ => abort("sqrt 数组广播失败")
+  }
+}
+
+// ===========================================================================
+// 求解测试的 AST 构造辅助（不依赖 A 的 {} / var / == 新语法）
+// ===========================================================================
+
+///|
+fn r2c_v(name : String) -> Expr {
+  EVar(name, r2c_test_span())
+}
+
+///|
+fn r2c_n(d : Double) -> Expr {
+  ELitReal(d, d.to_string(), r2c_test_span())
+}
+
+///|
+fn r2c_i(i : Int64) -> Expr {
+  ELitInt(i, i.to_string(), r2c_test_span())
+}
+
+///|
+fn r2c_op(op : String, l : Expr, r : Expr) -> Expr {
+  EBinop(op, l, r, r2c_test_span())
+}
+
+///|
+fn r2c_eqn(l : Expr, r : Expr) -> Expr {
+  EEq(l, r, r2c_test_span())
+}
+
+///|
+fn r2c_arr(elems : Array[Expr]) -> Expr {
+  EArray(elems, r2c_test_span())
+}
+
+///|
+fn r2c_atom(name : String) -> Array[UnitAtom] {
+  [{ name, power: 1 }]
+}
+
+///|
+fn r2c_measure_lit(
+  center : Double,
+  sigma : Double?,
+  atoms : Array[UnitAtom],
+) -> Expr {
+  EMeasure(center, sigma, center.to_string(), "", atoms, r2c_test_span(), 1)
+}
+
+///|
+fn r2c_declare(
+  ctx : Ctx,
+  name : String,
+  atoms : Array[UnitAtom],
+  text : String,
+) -> Unit {
+  ctx.env[name] = VVar({ name, unit: atoms, unit_text: text, dim_key: "" })
+}
+
+///|
+fn r2c_run_solve(
+  ctx : Ctx,
+  eqs : Array[Expr],
+  vars : Array[String],
+) -> Result[Value, Diagnostic] {
+  let varr = r2c_arr(vars.map(fn(n) { r2c_v(n) }))
+  r2_dispatch_solve(ctx, "solve", [r2c_arr(eqs), varr], r2c_test_span(), empty_scope())
+}
+
+///|
+fn r2c_expect_solution(v : Value) -> SolutionData {
+  match v {
+    VSolution(sol) => sol
+    _ => abort("期望 VSolution, 实际: " + value_debug(v))
+  }
+}
+
+///|
+fn r2c_find_var(sol : SolutionData, name : String) -> SolutionVar {
+  for sv in sol.vars {
+    if sv.name == name {
+      return sv
+    }
+  }
+  abort("解中找不到变量 \{name}")
+}
+
+///|
+fn r2c_var_real(sol : SolutionData, name : String) -> Double {
+  match r2c_find_var(sol, name).value {
+    VReal(d) => d
+    _ => abort("变量 \{name} 应为 VReal")
+  }
+}
+
+///|
+fn r2c_var_measure(sol : SolutionData, name : String) -> Measure {
+  match r2c_find_var(sol, name).value {
+    VMeasure(m) => m
+    _ => abort("变量 \{name} 应为 VMeasure")
+  }
+}
+
+///|
+fn r2c_expect_solve_err(
+  ctx : Ctx,
+  eqs : Array[Expr],
+  vars : Array[String],
+) -> Diagnostic {
+  match r2c_run_solve(ctx, eqs, vars) {
+    Ok(_) => abort("期望求解报错")
+    Err(d) => d
+  }
+}
+
+// ---- 线性方程组 ------------------------------------------------------------
+
+///|
+test "R2C 线性: 2x+y=5, x-y=1 → x=2,y=1; 变量顺序无关" {
+  let ctx = t_ctx_for_test()
+  let eqs = [
+    r2c_eqn(r2c_op("+", r2c_op("*", r2c_i(2L), r2c_v("x")), r2c_v("y")), r2c_i(5L)),
+    r2c_eqn(r2c_op("-", r2c_v("x"), r2c_v("y")), r2c_i(1L)),
+  ]
+  let v = match r2c_run_solve(ctx, eqs, ["x", "y"]) {
+    Err(d) => abort("线性求解失败: \{d.message}")
+    Ok(v) => v
+  }
+  let sol = r2c_expect_solution(v)
+  assert_eq(sol.kind, "unique")
+  assert_eq(sol.free_vars.length(), 0)
+  assert_true(r2c_close(r2c_var_real(sol, "x"), 2.0, 1.0e-12))
+  assert_true(r2c_close(r2c_var_real(sol, "y"), 1.0, 1.0e-12))
+  assert_eq(r2c_find_var(sol, "x").state, "unique")
+  assert_eq(sol.iterations, 0)
+  guard sol.residual is Some(r) else { abort("unique 解应带 residual") }
+  assert_true(r < 1.0e-9)
+  // 变量顺序 {y,x}
+  let eqs2 = [
+    r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(5L)),
+    r2c_eqn(r2c_op("-", r2c_v("x"), r2c_v("y")), r2c_i(1L)),
+  ]
+  let v2 = match r2c_run_solve(ctx, eqs2, ["y", "x"]) {
+    Err(d) => abort("线性求解失败2: \{d.message}")
+    Ok(v) => v
+  }
+  let sol2 = r2c_expect_solution(v2)
+  assert_true(r2c_close(r2c_var_real(sol2, "x"), 3.0, 1.0e-12))
+  assert_true(r2c_close(r2c_var_real(sol2, "y"), 2.0, 1.0e-12))
+  assert_eq(sol2.vars[0].name, "y")
+  assert_eq(sol2.vars[1].name, "x")
+}
+
+///|
+test "R2C 线性: 欠定相容 → 自由变量、特解、参数式" {
+  let ctx = t_ctx_for_test()
+  // x + y == 2; 2x + 2y == 4
+  let eqs = [
+    r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(2L)),
+    r2c_eqn(
+      r2c_op(
+        "*",
+        r2c_i(2L),
+        r2c_op("+", r2c_v("x"), r2c_v("y")),
+      ),
+      r2c_i(4L),
+    ),
+  ]
+  let sol = match r2c_run_solve(ctx, eqs, ["x", "y"]) {
+    Err(d) => abort("欠定求解失败: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol.kind, "underdetermined")
+  assert_eq(sol.free_vars, ["y"])
+  assert_eq(r2c_find_var(sol, "y").state, "free")
+  assert_eq(r2c_find_var(sol, "x").state, "unique")
+  // 特解（自由变量 y=0）：x=2
+  assert_true(r2c_close(r2c_var_real(sol, "x"), 2.0, 1.0e-12))
+  assert_true(r2c_close(r2c_var_real(sol, "y"), 0.0, 1.0e-12))
+  assert_true(sol.message.contains("欠定"))
+  assert_true(sol.message.contains("x = 2"))
+  assert_true(sol.message.contains("y"))
+  guard sol.residual is Some(r) else { abort("欠定解应带 residual") }
+  assert_true(r < 1.0e-9)
+}
+
+///|
+test "R2C 线性: 矛盾无解 → inconsistent" {
+  let ctx = t_ctx_for_test()
+  // x + y == 2; 2x + 2y == 5
+  let eqs = [
+    r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(2L)),
+    r2c_eqn(
+      r2c_op("*", r2c_i(2L), r2c_op("+", r2c_v("x"), r2c_v("y"))),
+      r2c_i(5L),
+    ),
+  ]
+  let sol = match r2c_run_solve(ctx, eqs, ["x", "y"]) {
+    Err(d) => abort("矛盾应返回 VSolution 而非诊断: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol.kind, "inconsistent")
+  assert_eq(sol.vars.length(), 0)
+  assert_eq(sol.free_vars.length(), 0)
+  assert_true(sol.message.contains("无解"))
+  guard sol.residual is Some(r) else { abort("矛盾应带不一致量") }
+  assert_true(r > 0.01)
+  // 0 == 1 单方程矛盾
+  let sol2 = match r2c_run_solve(ctx, [r2c_eqn(r2c_i(0L), r2c_i(1L))], ["x"]) {
+    Err(d) => abort("0==1 应返回 inconsistent: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol2.kind, "inconsistent")
+}
+
+///|
+test "R2C 线性: 矩形超定相容唯一 / 超定矛盾 / 单方程两未知量" {
+  let ctx = t_ctx_for_test()
+  // 3 个方程 2 个未知量，相容：x=2,y=1
+  let eqs = [
+    r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(3L)),
+    r2c_eqn(r2c_op("-", r2c_v("x"), r2c_v("y")), r2c_i(1L)),
+    r2c_eqn(r2c_v("x"), r2c_i(2L)),
+  ]
+  let sol = match r2c_run_solve(ctx, eqs, ["x", "y"]) {
+    Err(d) => abort("超定相容失败: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol.kind, "unique")
+  assert_true(r2c_close(r2c_var_real(sol, "x"), 2.0, 1.0e-12))
+  assert_true(r2c_close(r2c_var_real(sol, "y"), 1.0, 1.0e-12))
+  // 超定矛盾
+  let eqs2 = [
+    r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(3L)),
+    r2c_eqn(r2c_op("-", r2c_v("x"), r2c_v("y")), r2c_i(1L)),
+    r2c_eqn(r2c_v("x"), r2c_i(3L)),
+  ]
+  let sol2 = match r2c_run_solve(ctx, eqs2, ["x", "y"]) {
+    Err(d) => abort("超定矛盾应返回 inconsistent: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol2.kind, "inconsistent")
+  // 单方程两未知量 → 欠定
+  let sol3 = match r2c_run_solve(ctx, [r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(2L))], ["x", "y"]) {
+    Err(d) => abort("单方程欠定失败: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol3.kind, "underdetermined")
+  assert_eq(sol3.free_vars, ["y"])
+  // 0 == 0 恒等 → 全自由
+  let sol4 = match r2c_run_solve(ctx, [r2c_eqn(r2c_i(0L), r2c_i(0L))], ["x", "y"]) {
+    Err(d) => abort("0==0 欠定失败: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol4.kind, "underdetermined")
+  assert_eq(sol4.free_vars, ["x", "y"])
+}
+
+///|
+test "R2C 线性: 新单变量唯一解返回标量; 旧多项式回归" {
+  let ctx = t_ctx_for_test()
+  // 2x + 1 == 5 → 标量 2
+  match r2c_run_solve(ctx, [r2c_eqn(r2c_op("+", r2c_op("*", r2c_i(2L), r2c_v("x")), r2c_i(1L)), r2c_i(5L))], ["x"]) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 2.0, 1.0e-12))
+    Ok(VSolution(sol)) => abort("新单变量线性唯一解应为标量 VReal, 实际 VSolution: " + sol.kind + " / " + sol.message)
+    Ok(v) => abort("新单变量线性唯一解应为标量 VReal, 实际: " + value_debug(v))
+    Err(d) => abort("新单变量线性失败: \{d.message}")
+  }
+  // 新单变量 2 次多项式 → 走旧精确根路径: x^2 == 4 → [-2,2]
+  let eq2 = r2c_eqn(r2c_op("^", r2c_v("x"), r2c_i(2L)), r2c_i(4L))
+  match r2c_run_solve(ctx, [eq2], ["x"]) {
+    Ok(VSeq(items)) => {
+      assert_eq(items.length(), 2)
+      let a = match items[0] { VReal(x) => x; _ => abort("根应为 VReal") }
+      let b = match items[1] { VReal(x) => x; _ => abort("根应为 VReal") }
+      assert_true(r2c_close(a, -2.0, 1.0e-12))
+      assert_true(r2c_close(b, 2.0, 1.0e-12))
+    }
+    Ok(_) => abort("x^2==4 应返回两个根的 VSeq")
+    Err(d) => abort("x^2==4 失败: \{d.message}")
+  }
+  // 新单变量 x^5+x^3==2 → 精确根 1（走旧 Sturm 路径）
+  let eq5 = r2c_eqn(
+    r2c_op(
+      "+",
+      r2c_op("^", r2c_v("x"), r2c_i(5L)),
+      r2c_op("^", r2c_v("x"), r2c_i(3L)),
+    ),
+    r2c_i(2L),
+  )
+  match r2c_run_solve(ctx, [eq5], ["x"]) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 1.0, 1.0e-9))
+    _ => abort("x^5+x^3==2 应返回唯一实根标量 1")
+  }
+  // x^2 == -1 → 空序列（无实根）
+  let eqn1 = r2c_eqn(r2c_op("^", r2c_v("x"), r2c_i(2L)), r2c_i(-1L))
+  match r2c_run_solve(ctx, [eqn1], ["x"]) {
+    Ok(VSeq(items)) => assert_eq(items.length(), 0)
+    _ => abort("x^2==-1 应返回空实根序列")
+  }
+  // 六次：保留旧次数诊断（新单变量多项式 > 5 不静默近似）
+  let eq6 = r2c_eqn(r2c_op("^", r2c_v("x"), r2c_i(6L)), r2c_i(1L))
+  let d = r2c_expect_solve_err(ctx, [eq6], ["x"])
+  assert_eq(d.code, "solve")
+  assert_true(d.message.contains("一至五次"))
+}
+
+///|
+test "R2C 线性: 非线性报 solve 并建议 nsolve; 重复未知量/保留名 params" {
+  let ctx = t_ctx_for_test()
+  // 单变量非线性：sin[x] == x
+  let eq = r2c_eqn(ECall("sin", [r2c_v("x")], r2c_test_span()), r2c_v("x"))
+  let d = r2c_expect_solve_err(ctx, [eq], ["x"])
+  assert_eq(d.code, "solve")
+  assert_true(d.message.contains("nsolve"))
+  // 多变量非线性: x^2 + y == 3
+  let eq2 = r2c_eqn(
+    r2c_op("+", r2c_op("^", r2c_v("x"), r2c_i(2L)), r2c_v("y")),
+    r2c_i(3L),
+  )
+  let d2 = r2c_expect_solve_err(ctx, [eq2], ["x", "y"])
+  assert_eq(d2.code, "solve")
+  assert_true(d2.message.contains("nsolve"))
+  // 单变量带量纲的非线性 → solve 诊断并建议 nsolve
+  let eq3 = r2c_eqn(
+    r2c_op("^", r2c_v("x"), r2c_i(2L)),
+    EMeasure(4.0, None, "4", "", [{ name: "m", power: 2 }], r2c_test_span(), 1),
+  )
+  let d3 = r2c_expect_solve_err(ctx, [eq3], ["x"])
+  assert_eq(d3.code, "solve")
+  // 重复未知量
+  let d4 = r2c_expect_solve_err(
+    ctx, [r2c_eqn(r2c_v("x"), r2c_i(1L))], ["x", "x"],
+  )
+  assert_eq(d4.code, "params")
+  assert_true(d4.message.contains("重复"))
+  // 保留名未知量（e）
+  let d5 = r2c_expect_solve_err(
+    ctx, [r2c_eqn(r2c_v("e"), r2c_i(1L))], ["e"],
+  )
+  assert_eq(d5.code, "params")
+}
+
+///|
+test "R2C 量纲: 带单位线性系统 d=6 m, t=2 s（声明与自动推断两路）" {
+  // 预声明 @m/@s
+  let ctx = t_ctx_for_test()
+  r2c_declare(ctx, "d", r2c_atom("m"), "m")
+  r2c_declare(ctx, "t", r2c_atom("s"), "s")
+  // d == (3 m/s) * t
+  let eq1 = r2c_eqn(
+    r2c_v("d"),
+    r2c_op(
+      "*",
+      r2c_op(
+        "/",
+        r2c_measure_lit(3.0, None, r2c_atom("m")),
+        r2c_measure_lit(1.0, None, r2c_atom("s")),
+      ),
+      r2c_v("t"),
+    ),
+  )
+  // d + 2 m == 8 m
+  let eq2 = r2c_eqn(
+    r2c_op("+", r2c_v("d"), r2c_measure_lit(2.0, None, r2c_atom("m"))),
+    r2c_measure_lit(8.0, None, r2c_atom("m")),
+  )
+  let sol = match r2c_run_solve(ctx, [eq1, eq2], ["d", "t"]) {
+    Err(d) => abort("带单位求解失败: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol.kind, "unique")
+  let dm = r2c_var_measure(sol, "d")
+  let (dc, dsig, du) = m_display(dm)
+  assert_true(r2c_close(dc, 6.0, 1.0e-12))
+  assert_true(dsig == 0.0) // 不伪造不确定度
+  assert_eq(du, "m")
+  let tm = r2c_var_measure(sol, "t")
+  let (tc, tsig, tu) = m_display(tm)
+  assert_true(r2c_close(tc, 2.0, 1.0e-12))
+  assert_true(tsig == 0.0)
+  assert_eq(tu, "s")
+  // 不预声明：由方程推断 d=m, t=s，逐变量尺度不同也能解
+  let ctx2 = t_ctx_for_test()
+  let sol2 = match r2c_run_solve(ctx2, [eq1, eq2], ["d", "t"]) {
+    Err(d) => abort("自动推断量纲求解失败: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol2.kind, "unique")
+  let (dc2, _, du2) = m_display(r2c_var_measure(sol2, "d"))
+  let (tc2, _, tu2) = m_display(r2c_var_measure(sol2, "t"))
+  assert_true(r2c_close(dc2, 6.0, 1.0e-12))
+  assert_true(r2c_close(tc2, 2.0, 1.0e-12))
+  assert_eq(du2, "m")
+  assert_eq(tu2, "s")
+}
+
+///|
+test "R2C 量纲: d==3 s 与 @m 声明冲突，迭代前诊断" {
+  let ctx = t_ctx_for_test()
+  r2c_declare(ctx, "d", r2c_atom("m"), "m")
+  r2c_declare(ctx, "t", r2c_atom("s"), "s")
+  let eq = r2c_eqn(
+    r2c_v("d"),
+    r2c_measure_lit(3.0, None, r2c_atom("s")),
+  )
+  let d = r2c_expect_solve_err(ctx, [eq], ["d", "t"])
+  assert_eq(d.code, "dimension")
+  assert_true(d.message.contains("量纲"))
+  assert_true(d.message.contains("m"))
+  assert_true(d.message.contains("s"))
+  // d 未声明时 d 可推断为 s，不冲突；但 t 无证据 → 要求补声明
+  let ctx2 = t_ctx_for_test()
+  let eq2 = r2c_eqn(
+    r2c_v("d"),
+    r2c_measure_lit(3.0, None, r2c_atom("s")),
+  )
+  let d2 = r2c_expect_solve_err(ctx2, [eq2], ["d", "t"])
+  assert_eq(d2.code, "dimension")
+  assert_true(d2.message.contains("t"))
+  assert_true(d2.message.contains("var"))
+}
+
+///|
+test "R2C 量纲: 证据不足提示声明; 纯数默认无量纲; 自由变量带单位与声明" {
+  // 纯数欠定：默认无量纲
+  let ctx = t_ctx_for_test()
+  let sol = match r2c_run_solve(ctx, [r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(2L))], ["x", "y"]) {
+    Err(d) => abort("纯数欠定失败: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol.kind, "underdetermined")
+  assert_true(r2c_find_var(sol, "x").value is VReal(_))
+  // 带量纲证据但 t 无约束 → 要求声明
+  let ctx2 = t_ctx_for_test()
+  let eq = r2c_eqn(r2c_v("d"), r2c_measure_lit(3.0, None, r2c_atom("m")))
+  let err = r2c_expect_solve_err(ctx2, [eq], ["d", "t"])
+  assert_eq(err.code, "dimension")
+  assert_true(err.message.contains("t"))
+  // 补声明 t @s 后：欠定，t 为自由变量（0 s，state=free），通解/特解可见
+  r2c_declare(ctx2, "t", r2c_atom("s"), "s")
+  let sol2 = match r2c_run_solve(ctx2, [eq], ["d", "t"]) {
+    Err(d) => abort("声明后欠定失败: \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol2.kind, "underdetermined")
+  assert_eq(sol2.free_vars, ["t"])
+  assert_eq(r2c_find_var(sol2, "t").state, "free")
+  let (tc, _, tu) = m_display(r2c_var_measure(sol2, "t"))
+  assert_true(tc == 0.0)
+  assert_eq(tu, "s")
+  let (dc, _, du) = m_display(r2c_var_measure(sol2, "d"))
+  assert_true(r2c_close(dc, 3.0, 1.0e-12))
+  assert_eq(du, "m")
+  // 单位换算：声明 d @cm 时以 cm 显示
+  let ctx3 = t_ctx_for_test()
+  r2c_declare(ctx3, "d", r2c_atom("cm"), "cm")
+  let eq3 = r2c_eqn(
+    r2c_v("d"),
+    r2c_measure_lit(3.0, None, r2c_atom("m")),
+  )
+  let sol3 = match r2c_run_solve(ctx3, [eq3], ["d"]) {
+    Err(d) => abort("cm 换算失败: \{d.message}")
+    Ok(v) => v
+  }
+  match sol3 {
+    VMeasure(m) => {
+      let (c, _, u) = m_display(m)
+      assert_true(r2c_close(c, 300.0, 1.0e-9))
+      assert_eq(u, "cm")
+    }
+    _ => abort("单变量带单位唯一解应为 VMeasure")
+  }
+}
+
+///|
+test "R2C 线性: 病态系统返回 ill-posed，不伪造精确解" {
+  let ctx = t_ctx_for_test()
+  // x + y == 2; x + (1+1e-12) y == 2 + 1e-12 （条件数约 1e12）
+  let a = r2c_i(1L)
+  let b = r2c_n(1.0e-12)
+  let eq1 = r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(2L))
+  let eq2 = r2c_eqn(
+    r2c_op(
+      "+",
+      r2c_v("x"),
+      r2c_op("*", r2c_op("+", r2c_i(1L), b), r2c_v("y")),
+    ),
+    r2c_op("+", r2c_i(2L), b),
+  )
+  let sol = match r2c_run_solve(ctx, [eq1, eq2], ["x", "y"]) {
+    Err(d) => abort("病态应返回 VSolution(ill-posed): \{d.message}")
+    Ok(v) => r2c_expect_solution(v)
+  }
+  assert_eq(sol.kind, "ill-posed")
+  assert_eq(sol.vars.length(), 0)
+  assert_true(sol.message.contains("病态"))
+  assert_true(sol.message.contains("条件数"))
+  let _ = a
+}
