@@ -2415,14 +2415,33 @@ fn r2c_expr_has_measure_node(
     EBinop(_, l, r, _) =>
       r2c_expr_has_measure_node(ctx, l, scope, unknown, bound, depth) ||
       r2c_expr_has_measure_node(ctx, r, scope, unknown, bound, depth)
-    ECall(_, args, _) => {
+    ECall(name, args, _) => {
       let mut any = false
       for a in args {
         if r2c_expr_has_measure_node(ctx, a, scope, unknown, bound, depth) {
           any = true
         }
       }
-      any
+      if any || depth >= 16 {
+        any
+      } else {
+        match resolve_formula(ctx, name) {
+          Some(def) => {
+            let nb = bound.copy()
+            for p in def.params {
+              nb.push(p)
+            }
+            match def.body {
+              SExpr(be) =>
+                r2c_expr_has_measure_node(
+                  ctx, be, scope, unknown, nb, depth + 1,
+                )
+              _ => any
+            }
+          }
+          None => any
+        }
+      }
     }
     EArray(items, _) => {
       let mut any = false

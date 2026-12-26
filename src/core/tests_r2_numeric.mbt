@@ -1539,6 +1539,66 @@ test "R2C solve: 单变量读入非零 ± 测量 → 自动 VSolution 按中心�
 }
 
 ///|
+test "R2C solve: 公式内引用带 ± 测量全局量 → 仍自动 VSolution（线性/多项式）" {
+  // a = 2 ± 0.1；g[x_] := x - a；solve[{g[x]==0},{x}] → VSolution
+  let ctx = t_ctx_for_test()
+  ctx.env["a"] = VMeasure(r2c_make_m(2.0, 0.1, []))
+  ctx.formulas["g"] = {
+    name: "g",
+    params: ["x"],
+    outputs: [],
+    body: SExpr(r2c_op("-", r2c_v("x"), r2c_v("a"))),
+  }
+  let eqlin = r2c_eqn(ECall("g", [r2c_v("x")], r2c_test_span()), r2c_i(0L))
+  match r2c_run_solve(ctx, [eqlin], ["x"]) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "unique")
+      assert_eq(sol.vars[0].state, "unique")
+      assert_true(sol.message.contains("中心值"))
+      match sol.vars[0].value {
+        VReal(x) => assert_true(r2c_close(x, 2.0, 1.0e-12))
+        _ => abort("g[x]==0 线性应得 VReal 2")
+      }
+    }
+    Ok(v) => abort("公式+±测量线性应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("公式+±测量线性失败: " + d.message)
+  }
+  // h[x_] := x^2 - a；solve[{h[x]==0},{x}] → VSolution + VArray 根 ±√2
+  ctx.formulas["h"] = {
+    name: "h",
+    params: ["x"],
+    outputs: [],
+    body: SExpr(
+      r2c_op(
+        "-",
+        r2c_op("^", r2c_v("x"), r2c_i(2L)),
+        r2c_v("a"),
+      ),
+    ),
+  }
+  let eqpoly = r2c_eqn(ECall("h", [r2c_v("x")], r2c_test_span()), r2c_i(0L))
+  match r2c_run_solve(ctx, [eqpoly], ["x"]) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "unique")
+      assert_eq(sol.vars[0].state, "unique")
+      assert_true(sol.message.contains("中心值"))
+      match sol.vars[0].value {
+        VArray(a) => {
+          assert_eq(a.data.length(), 2)
+          let r0 = match a.data[0] { VReal(x) => x; _ => abort("r0") }
+          let r1 = match a.data[1] { VReal(x) => x; _ => abort("r1") }
+          assert_true(r2c_close(r0, -2.0.sqrt(), 1.0e-10))
+          assert_true(r2c_close(r1, 2.0.sqrt(), 1.0e-10))
+        }
+        _ => abort("公式+±测量多项式根序列应为 VArray")
+      }
+    }
+    Ok(v) => abort("公式+±测量多项式应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("公式+±测量多项式失败: " + d.message)
+  }
+}
+
+///|
 test "R2C nsolve: 超越函数/立方/开方/三变量耦合与超定矛盾" {
   let ctx = t_ctx_for_test()
   let cases : Array[(Expr, Expr, String, Double, Double)] = [

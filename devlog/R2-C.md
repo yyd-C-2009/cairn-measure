@@ -1,4 +1,4 @@
-﻿# R2-C 开发记录（数值/量纲/求解）
+# R2-C 开发记录（数值/量纲/求解）
 
 分支：`r2/c-numeric`（worktree `.r2-worktrees/c`，从 lead 公共接口 `7afbad8` 分出）。
 所有权：`src/core/r2_numeric.mbt`、`src/core/solver.mbt`、`src/core/a_math.mbt`、
@@ -175,8 +175,8 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 
 - 命令（worktree 根目录）：
   `moon check --target-dir target/r2-c` → **0 errors**（仅有既有/未使用告警）；
-  `moon test --target-dir target/r2-c` → **104 passed / 0 failed**（旧 75 全过 +
-  `src/core/tests_r2_numeric.mbt` 新增 29 个测试块，含大量子断言）。
+  `moon test --target-dir target/r2-c` → **105 passed / 0 failed**（旧 75 全过 +
+  `src/core/tests_r2_numeric.mbt` 新增 30 个测试块，含大量子断言）。
 - 注意：A 的解析器合入 main 之前，新增测试全部是**直接构造 AST** 调用
   `r2_eval_math / r2_dispatch_solve("solve"/"nsolve")` 与直接调用 `r2c_*` 纯 helper；
   这不等于 `run_cells` 端到端通过。`tests_r2_numeric.mbt` 也在 `src/core/`（与旧
@@ -200,6 +200,9 @@ moon 生成的 `src/core/pkg.generated.mbti`。
     message 按中心值/不传播/不伪造,residual≈0)；b=2±0.1 m 线性 → VSolution+VMeasure 2 m
     sigma=0；a=2±0.1 的 x²==a → VSolution+VArray 根 ±√2；b² 的 x²==b*b → VArray ±2 m
     sigma=0；对照 σ=0 测量 c=2 m 与纯数 → 仍标量。
+  - 公式内引用带 ± 全局量：`g[x_]:=x-a`、`h[x_]:=x^2-a`（a=2±0.1）的
+    `solve[{g[x]==0},{x}]` → VSolution VReal 2；`solve[{h[x]==0},{x}]` → VSolution
+    + VArray 根 ±√2，均带按中心值标注（`r2c_expr_has_measure_node` 已展开公式体）。
   - nsolve：cos[x]==x≈0.7390851332（标量；reportFlag=1 VSolution 含逐式残差/迭代/局部
     声明）；耦合 (2,1)；带量纲 t≈2 s（VMeasure sigma=0）；声明 @s 的 t^2==4s²；初值
     ±1 分别得 ±2（初值相关）；x^2+1==0 报未收敛不伪根；maxIter=1 未收敛；tol=1e-13
