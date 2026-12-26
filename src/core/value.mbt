@@ -5,7 +5,7 @@
 /// 单位原子:精确大小写的单位名(如 "m"、"cm"、"kg")与整数次幂。
 pub struct UnitAtom {
   name : String
-  power : Int
+  power : Int32
 }
 
 ///|

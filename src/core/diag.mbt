@@ -7,14 +7,22 @@
 pub struct Diagnostic {
   code : String
   cell : String
-  line : Int
-  col_start : Int
-  col_end : Int
+  line : Int32
+  col_start : Int32
+  col_end : Int32
   message : String
   hint : String
 }
 
 ///|
 pub fn valid_diag_code(code : String) -> Bool {
-  code is ("syntax" | "undefined" | "params" | "dimension" | "domain" | "limit" | "solve" | "file")
+  code
+  is ("syntax"
+  | "undefined"
+  | "params"
+  | "dimension"
+  | "domain"
+  | "limit"
+  | "solve"
+  | "file")
 }

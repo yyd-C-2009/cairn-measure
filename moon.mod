@@ -8,7 +8,7 @@ repository = ""
 
 license = "Apache-2.0"
 
-keywords = ["measurement", "uncertainty", "calculator"]
+keywords = [ "measurement", "uncertainty", "calculator" ]
 
 preferred_target = "native"
 

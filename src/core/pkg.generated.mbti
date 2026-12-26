@@ -1,10 +1,68 @@
 // Generated file, DON'T EDIT IT
 package "yangyiding/cairn-measure/src/core"
 
+import {
+  "moonbitlang/core/json",
+}
+
 // Values
+pub fn is_known_unit(String) -> Bool
+
+pub fn latex_of_source(String, String) -> Result[String, Diagnostic]
+
+pub fn m_add(Measure, Measure) -> Result[Measure, String]
+
+pub fn m_convert(Measure, Array[UnitAtom]) -> Result[Measure, String]
+
+pub fn m_cos(Measure) -> Result[Measure, String]
+
+pub fn m_display(Measure) -> (Double, Double, String)
+
+pub fn m_div(Measure, Measure) -> Result[Measure, String]
+
+pub fn m_mul(Measure, Measure) -> Measure
+
+pub fn m_neg(Measure) -> Measure
+
+pub fn m_pow_int(Measure, Int32) -> Result[Measure, String]
+
+pub fn m_sin(Measure) -> Result[Measure, String]
+
+pub fn m_sqrt(Measure) -> Result[Measure, String]
+
+pub fn m_sub(Measure, Measure) -> Result[Measure, String]
+
+pub fn measure_make(Double, Double, Array[UnitAtom], String) -> Result[Measure, String]
+
+pub fn measure_make_plain(Double, Array[UnitAtom], String) -> Result[Measure, String]
+
+pub fn measure_sources(Measure) -> Array[(String, Double)]
+
+pub fn nearest_units(String) -> Array[String]
+
+pub fn parse_unit_atoms(String) -> Result[Array[UnitAtom], String]
+
+pub fn pi_value() -> Double
+
 pub fn protocol_version() -> String
 
+pub fn run_cells(Array[CellInput]) -> RunOutcome
+
+pub fn solve_real_roots(Array[Double]) -> SolveResult
+
+pub fn unit_dim_key(Array[UnitAtom]) -> Result[String, String]
+
+pub fn unit_display(Array[UnitAtom]) -> String
+
+pub fn unit_factor(Array[UnitAtom]) -> Result[Double, String]
+
 pub fn valid_diag_code(String) -> Bool
+
+pub fn value_debug(Value) -> String
+
+pub fn value_kind(Value) -> String
+
+pub fn value_to_json(Value) -> @json.Json
 
 // Errors
 
@@ -45,6 +103,12 @@ pub struct Measure {
 pub struct RunOutcome {
   results : Array[CellResult]
   errors : Array[Diagnostic]
+}
+
+pub enum SolveResult {
+  SR(Array[Double])
+  SRIdentity
+  SRFail(String)
 }
 
 pub struct UnitAtom {
