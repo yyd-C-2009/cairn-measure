@@ -43,6 +43,14 @@ pub using @numeric {
   m_sqrt,
   m_sin,
   m_cos,
+  m_abs,
+  m_ln,
+  m_exp,
+  m_tan,
+  m_asin,
+  m_acos,
+  m_atan,
+  m_sources_fingerprint,
   m_convert,
 }
 
@@ -55,6 +63,7 @@ pub using @numeric {
   d_abs,
   d_exp,
   d_ln,
+  d_sqrt,
   d_pow,
   trig_sin_poly,
   trig_cos_poly,
@@ -64,20 +73,9 @@ pub using @numeric {
   trig_cos,
   trig_tan,
   d_e,
-  d_tan,
   d_asin,
   d_acos,
   d_atan,
-  r2c_measure_require_dimless,
-  r2c_m_unary_dimless,
-  r2c_m_abs,
-  r2c_m_ln,
-  r2c_m_exp,
-  r2c_m_tan,
-  r2c_m_asin,
-  r2c_m_acos,
-  r2c_m_atan,
-  r2c_sources_fingerprint,
 }
 
 pub using @numeric {

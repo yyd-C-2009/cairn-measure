@@ -107,8 +107,8 @@ fn is_r2_keyword(s : String) -> Bool {
 }
 
 ///|
-/// 契约保留的内置名(忽略 ASCII 大小写):R2 新增 min/max/abs/ln/exp/e/
-/// sin/cos/tan/asin/acos/atan 与 nsolve/scatter/table;保留 pi/sqrt。
+/// 契约保留的内置名(忽略 ASCII 大小写):数学函数名统一由 math_eval 的
+/// MathOp 表判定；其余为 pi/e 与求解/绘图内置入口。
 /// index/origin 不是保留名。
 fn is_builtin_func_name(s : String) -> Bool {
   ascii_eq_ci(s, "pi") ||
@@ -118,18 +118,7 @@ fn is_builtin_func_name(s : String) -> Bool {
   ascii_eq_ci(s, "each") ||
   ascii_eq_ci(s, "table") ||
   ascii_eq_ci(s, "scatter") ||
-  ascii_eq_ci(s, "sqrt") ||
-  ascii_eq_ci(s, "sin") ||
-  ascii_eq_ci(s, "cos") ||
-  ascii_eq_ci(s, "tan") ||
-  ascii_eq_ci(s, "asin") ||
-  ascii_eq_ci(s, "acos") ||
-  ascii_eq_ci(s, "atan") ||
-  ascii_eq_ci(s, "ln") ||
-  ascii_eq_ci(s, "exp") ||
-  ascii_eq_ci(s, "abs") ||
-  ascii_eq_ci(s, "min") ||
-  ascii_eq_ci(s, "max") ||
+  is_math_func_name(s) ||
   // R2.1:标签/引用/连续曲线内置入口
   ascii_eq_ci(s, "label") ||
   ascii_eq_ci(s, "ref") ||

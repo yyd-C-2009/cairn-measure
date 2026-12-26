@@ -876,19 +876,9 @@ fn eval_call(
   if ascii_eq_ci(name, "each") {
     return eval_each(ctx, args, span, scope)
   }
-  if ascii_eq_ci(name, "sqrt") ||
-    ascii_eq_ci(name, "sin") ||
-    ascii_eq_ci(name, "cos") ||
-    ascii_eq_ci(name, "tan") ||
-    ascii_eq_ci(name, "asin") ||
-    ascii_eq_ci(name, "acos") ||
-    ascii_eq_ci(name, "atan") ||
-    ascii_eq_ci(name, "ln") ||
-    ascii_eq_ci(name, "exp") ||
-    ascii_eq_ci(name, "abs") ||
-    ascii_eq_ci(name, "min") ||
-    ascii_eq_ci(name, "max") {
-    return r2_eval_math(ctx, ascii_lower_of(name), args, span, scope)
+  // 数学函数名只查 math_eval 的 MathOp 表（含 min/max），不再重复列名单。
+  if is_math_func_name(name) {
+    return r2_eval_math(ctx, name, args, span, scope)
   }
   if ascii_eq_ci(name, "scatter") {
     return match r2_eval_scatter(ctx, args, span, scope) {
@@ -922,134 +912,6 @@ fn eval_call(
   }
 }
 
-///|
-fn ascii_lower_of(name : String) -> String {
-  // 内置函数规范名(ASCII 大小写不敏感)
-  for canonical in [
-    "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "exp",
-    "abs", "min", "max", "solve", "nsolve", "each", "scatter", "table",
-  ] {
-    if ascii_eq_ci(name, canonical) {
-      return canonical
-    }
-  }
-  name
-}
-
-///|
-fn eval_math_fn(
-  ctx : Ctx,
-  fname : String,
-  args : Array[Expr],
-  span : Span,
-  scope : Map[String, Value],
-) -> Result[Value, Diagnostic] {
-  if args.length() != 1 {
-    return Err(
-      ctx_diag(
-        ctx,
-        "params",
-        span,
-        "\{fname} 需要 1 个参数,收到 \{args.length()} 个",
-        "",
-      ),
-    )
-  }
-  let a = args[0]
-  // 范围实参:展开后逐项
-  let v = match strip_group(a) {
-    ERange(l, r, s, rsp) =>
-      match expand_range(ctx, l, r, s, rsp, scope) {
-        Err(d) => return Err(d)
-        Ok(idxs) => VSeq(idxs.map(fn(i) { VInt(i) }))
-      }
-    _ =>
-      match eval_expr(ctx, a, scope) {
-        Err(d) => return Err(d)
-        Ok(v) => v
-      }
-  }
-  math_apply(ctx, fname, v, span)
-}
-
-///|
-fn math_apply(
-  ctx : Ctx,
-  fname : String,
-  v : Value,
-  span : Span,
-) -> Result[Value, Diagnostic] {
-  match v {
-    VSeq(items) => {
-      let out : Array[Value] = []
-      for it in items {
-        match math_apply(ctx, fname, it, span) {
-          Err(d) => return Err(d)
-          Ok(x) => out.push(x)
-        }
-      }
-      Ok(VSeq(out))
-    }
-    VMeasure(m) => {
-      let r = if fname == "sqrt" {
-        m_sqrt(m)
-      } else if fname == "sin" {
-        m_sin(m)
-      } else {
-        m_cos(m)
-      }
-      match r {
-        Ok(m2) => Ok(VMeasure(m2))
-        Err(s) => Err(ctx_diag(ctx, "dimension", span, s, ""))
-      }
-    }
-    VInt(i) => {
-      let d = i.to_double()
-      math_real(ctx, fname, d, span)
-    }
-    VReal(d) => math_real(ctx, fname, d, span)
-    VFormula(_) =>
-      Err(ctx_diag(ctx, "params", span, "公式名不能参与运算", ""))
-    _ => Err(ctx_diag(ctx, "params", span, "该值尚未支持此数学函数", ""))
-  }
-}
-
-///|
-fn math_real(
-  ctx : Ctx,
-  fname : String,
-  d : Double,
-  span : Span,
-) -> Result[Value, Diagnostic] {
-  if fname == "sqrt" {
-    if d < 0.0 {
-      return Err(
-        ctx_diag(
-          ctx, "domain", span, "sqrt 的参数不能为负", "试试 sqrt(4)",
-        ),
-      )
-    }
-    let r = d.sqrt()
-    if !d_finite(r) {
-      return Err(ctx_diag(ctx, "domain", span, "结果非有限", ""))
-    }
-    Ok(VReal(r))
-  } else if fname == "sin" {
-    let r = trig_sin(d)
-    if !d_finite(r) {
-      return Err(ctx_diag(ctx, "domain", span, "结果非有限", ""))
-    }
-    Ok(VReal(r))
-  } else {
-    let r = trig_cos(d)
-    if !d_finite(r) {
-      return Err(ctx_diag(ctx, "domain", span, "结果非有限", ""))
-    }
-    Ok(VReal(r))
-  }
-}
-
-///|
 /// 公式调用:校验数目/输出位置 → 输入从左至右求值一次 → 序列配对广播
 /// → 逐项展开;回写调用全部成功后才提交。
 fn call_formula(
@@ -2406,7 +2268,7 @@ fn poly_call(
         ctx,
         "solve",
         span,
-        "仅支持一至五次多项式(方程内不能用 \{ascii_lower_of2(name)})",
+        "仅支持一至五次多项式(方程内不能用 \{canonical_call_name(name)})",
         "",
       ),
     )
@@ -2420,7 +2282,7 @@ fn poly_call(
           ctx,
           "solve",
           span,
-          "仅支持一至五次多项式(\{ascii_lower_of2(name)} 内含未知量)",
+          "仅支持一至五次多项式(\{canonical_call_name(name)} 内含未知量)",
           "",
         ),
       )
@@ -2550,23 +2412,6 @@ fn poly_call(
             )
         }
     }
-  }
-}
-
-///|
-fn ascii_lower_of2(name : String) -> String {
-  if ascii_eq_ci(name, "solve") {
-    "solve"
-  } else if ascii_eq_ci(name, "each") {
-    "each"
-  } else if ascii_eq_ci(name, "sqrt") {
-    "sqrt"
-  } else if ascii_eq_ci(name, "sin") {
-    "sin"
-  } else if ascii_eq_ci(name, "cos") {
-    "cos"
-  } else {
-    name
   }
 }
 
