@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn analyze_number_names(String, String) -> Result[Array[NameRead], Diagnostic]
+
 pub fn display_state_key(DisplayState) -> String
 
 pub fn handle_request(String) -> String
@@ -151,6 +153,16 @@ pub struct Measure {
   sigma_canonical : Double
   unit : Array[UnitAtom]
   sources : Map[String, Double]
+}
+
+pub struct NameRead {
+  name : String
+  read_as : String
+  unit_text : String
+  dim_key : String
+  line : Int32
+  col_start : Int32
+  col_end : Int32
 }
 
 pub struct RunOutcome {

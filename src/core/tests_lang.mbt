@@ -345,7 +345,7 @@ test "each 的次数与索引名校验" {
   assert_eq(t_one_err(out1).code, "domain")
   let out2 = t_run_lines(["each[i, pi, 2]"])
   assert_eq(t_one_err(out2).code, "params")
-  let out3 = t_run_lines(["each[i^2, i]"])
+  let out3 = t_run_lines(["each[i^2]"])
   assert_eq(t_one_err(out3).code, "params")
   let out4 = t_run_lines(["each[i^2, i_, 2]"])
   assert_eq(t_one_err(out4).code, "syntax")
@@ -419,7 +419,7 @@ test "未定义名称与未知单位" {
   let d1 = t_one_err(t_run1("q"))
   assert_eq(d1.code, "undefined")
   assert_eq(d1.message, "未定义的名称 q")
-  let d2 = t_one_err(t_run1("2 xx"))
+  let d2 = t_one_err(t_run1("2 @xx"))
   assert_eq(d2.code, "undefined")
   assert_true(d2.message.contains("未知的单位 xx"))
 }
@@ -474,15 +474,22 @@ test "形参标记:x__ 非法、下划线开头非法、表达式中的标记非
 }
 
 ///|
-test "数值与单位之间需要空格;隐式乘法禁止" {
+test "数值与单位之间需要空格;R2 起隐式乘法与后缀链(取代旧禁令)" {
   let d1 = t_one_err(t_run1("2cm"))
   assert_eq(d1.code, "syntax")
   assert_true(d1.message.contains("空格"))
-  let d2 = t_one_err(t_run1("2(3)"))
-  assert_eq(d2.code, "syntax")
-  assert_true(d2.message.contains("隐式乘法"))
-  let d3 = t_one_err(t_run1("f[1][2]"))
-  assert_eq(d3.code, "syntax")
+  // R2 supersedes:相邻因子隐式乘法,2(3) = 6(旧版报"隐式乘法禁止")
+  assert_eq(t_int(t_run1("2(3)").results[0].value), 6L)
+  // R2 supersedes:后缀链合法解析;B 未合入时索引钩子报 stub,合入后报 undefined f
+  let out3 = t_run1("f[1][2]")
+  assert_eq(out3.errors.length(), 1)
+  if out3.errors[0].message.contains("尚未接入") {
+    assert_true(true) // B 的索引钩子 stub
+  } else {
+    assert_eq(out3.errors[0].code, "undefined")
+    assert_true(out3.errors[0].message.contains("未定义的名称 f"))
+  }
+  // 相邻数值字面量不拼接,报缺运算符
   let d4 = t_one_err(t_run1("2 3"))
   assert_eq(d4.code, "syntax")
 }
@@ -647,13 +654,13 @@ test "多行单元格(续行)与多语句拒绝" {
   let out = t_run_lines(["f[x_] :=\n  x^2", "f[3]"])
   assert_eq(out.errors.length(), 0)
   assert_eq(t_int(out.results[1].value), 9L)
-  // 一个单元格两条语句:第二条的名称被当作未知单位拦下(仍是单错误,不静默执行)
+  // 一个单元格两条语句:第二条的名称与 1 隐式相乘后再遇 = 拦下(仍是单错误,不静默执行)
   let out2 = t_run1("a = 1\nb = 2")
   assert_eq(out2.errors.length(), 1)
-  // 数字后跟数字的多余内容 → syntax
+  // R2 supersedes:数字后跟数字在解析层报缺运算符(旧版报"一个语句")
   let d = t_one_err(t_run1("a = 1 2"))
   assert_eq(d.code, "syntax")
-  assert_true(d.message.contains("一个语句"))
+  assert_true(d.message.contains("运算符"))
 }
 
 ///|
