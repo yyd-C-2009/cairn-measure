@@ -1612,12 +1612,29 @@ test "R2C solve: 公式内引用带 ± 测量全局量 → 仍自动 VSolution�
 // ===========================================================================
 
 ///|
-/// A 的新语法是否已可用（`{}` 数组 / `var` 声明）。合入前返回 false → 端到端测试跳过。
+/// 端到端测试前置：A 的新语法（`{}`/`var`）与 B 的数组求值/索引都已接入。
+/// A 先合入、B 未合入时同样返回 false → 端到端测试跳过（第二次 merge 后应实际执行）。
 fn r2c_e2e_available() -> Bool {
   let a = parse_cell_source("e2e", "p = {1, 2}")
   let b = parse_cell_source("e2e", "var q @m")
-  match (a, b) {
+  let syntax_ok = match (a, b) {
     (Ok(Some(_)), Ok(Some(_))) => true
+    _ => false
+  }
+  if !syntax_ok {
+    return false
+  }
+  // B 的数组字面量求值与 1 起索引是否已可用（A-only 时是 stub，会报“尚未接入”）
+  let out = run_cells([
+    { id: "e2e_av0", source: "arr_av = {10, 20}" },
+    { id: "e2e_av1", source: "arr_av[2]" },
+  ])
+  if out.errors.length() != 0 || out.results.length() != 2 {
+    return false
+  }
+  match out.results[1].value {
+    VInt(x) => x == 20L
+    VReal(x) => x == 20.0
     _ => false
   }
 }
