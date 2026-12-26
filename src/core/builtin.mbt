@@ -65,6 +65,53 @@ fn b_measure_payload(m : Measure) -> Map[String, @json.Json] {
 }
 
 ///|
+/// R2.1 连续曲线图层 -> JSON(供 VChart.curves;采样点已在轴显示单位)。
+fn b_curve_json(c : CurveData) -> @json.Json {
+  let obj : Map[String, @json.Json] = Map([])
+  obj["id"] = @json.Json::string(c.id)
+  obj["name"] = @json.Json::string(c.name)
+  obj["expr"] = @json.Json::string(c.expr)
+  obj["color"] = @json.Json::string(c.color)
+  obj["style"] = @json.Json::string(c.style)
+  obj["hidden"] = @json.Json::boolean(c.hidden)
+  obj["state"] = @json.Json::string(c.state)
+  obj["reason"] = @json.Json::string(c.reason)
+  obj["param"] = @json.Json::string(c.param)
+  match c.domain_lo {
+    Some(v) => obj["domainLo"] = @json.Json::number(v)
+    None => obj["domainLo"] = @json.Json::null()
+  }
+  match c.domain_hi {
+    Some(v) => obj["domainHi"] = @json.Json::number(v)
+    None => obj["domainHi"] = @json.Json::null()
+  }
+  obj["domainUnit"] = @json.Json::string(c.domain_unit)
+  obj["unit"] = @json.Json::string(c.unit)
+  let segs : Array[@json.Json] = []
+  for seg in c.segments {
+    let pts : Array[@json.Json] = []
+    for p in seg.points {
+      let po : Map[String, @json.Json] = Map([])
+      po["x"] = @json.Json::number(p.x)
+      po["y"] = @json.Json::number(p.y)
+      pts.push(@json.Json::object(po))
+    }
+    let so : Map[String, @json.Json] = Map([])
+    so["points"] = @json.Json::array(pts)
+    segs.push(@json.Json::object(so))
+  }
+  obj["segments"] = @json.Json::array(segs)
+  obj["sampleCount"] = @json.Json::number(c.sample_count.to_double())
+  let brk : Array[@json.Json] = []
+  for b in c.breaks {
+    brk.push(@json.Json::string(b))
+  }
+  obj["breaks"] = @json.Json::array(brk)
+  obj["legend"] = @json.Json::string(c.legend)
+  @json.Json::object(obj)
+}
+
+///|
 /// CONTRACT 第 4 节 result 的 payload(不含 id / kind):
 ///   VInt → 十进制 Json::string;VReal → Json::number;
 ///   VMeasure → Object{value, uncertainty, unit, 可选 sources};
@@ -207,6 +254,50 @@ pub fn value_to_json(v : Value) -> @json.Json {
       match c.y_max {
         Some(v) => obj["yMax"] = @json.Json::number(v)
         None => obj["yMax"] = @json.Json::null()
+      }
+      // ---- R2.1 追加图表模型字段(不删改旧字段) ----
+      obj["chartKind"] = @json.Json::string(c.chart_kind)
+      obj["xParam"] = @json.Json::string(c.x_param)
+      match c.domain_lo {
+        Some(v) => obj["domainLo"] = @json.Json::number(v)
+        None => obj["domainLo"] = @json.Json::null()
+      }
+      match c.domain_hi {
+        Some(v) => obj["domainHi"] = @json.Json::number(v)
+        None => obj["domainHi"] = @json.Json::null()
+      }
+      obj["domainUnit"] = @json.Json::string(c.domain_unit)
+      obj["domainText"] = @json.Json::string(c.domain_text)
+      obj["canCurve"] = @json.Json::boolean(c.can_curve)
+      obj["curveReason"] = @json.Json::string(c.curve_reason)
+      let curves : Array[@json.Json] = []
+      for cu in c.curves {
+        curves.push(b_curve_json(cu))
+      }
+      obj["curves"] = @json.Json::array(curves)
+      match c.auto_x_min {
+        Some(v) => obj["autoXMin"] = @json.Json::number(v)
+        None => obj["autoXMin"] = @json.Json::null()
+      }
+      match c.auto_x_max {
+        Some(v) => obj["autoXMax"] = @json.Json::number(v)
+        None => obj["autoXMax"] = @json.Json::null()
+      }
+      match c.auto_y_min {
+        Some(v) => obj["autoYMin"] = @json.Json::number(v)
+        None => obj["autoYMin"] = @json.Json::null()
+      }
+      match c.auto_y_max {
+        Some(v) => obj["autoYMax"] = @json.Json::number(v)
+        None => obj["autoYMax"] = @json.Json::null()
+      }
+      match c.sampled_window_lo {
+        Some(v) => obj["sampledWindowLo"] = @json.Json::number(v)
+        None => obj["sampledWindowLo"] = @json.Json::null()
+      }
+      match c.sampled_window_hi {
+        Some(v) => obj["sampledWindowHi"] = @json.Json::number(v)
+        None => obj["sampledWindowHi"] = @json.Json::null()
       }
       let pts : Array[@json.Json] = []
       for pt in c.points {
