@@ -1914,6 +1914,12 @@ function updateCellResult(cell) {
   if (prose && !proseRendered) { try { renderCommentRefsBlock(box, cell, prose); } catch (e) { /* 忽略 */ } }
   actions.appendChild(mkBtn("复制", "复制结果(带单位的可读值)", () => copyText(resultCopyText(r))));
   actions.appendChild(mkBtn("公式", "复制本行 LaTeX", () => copyCellLatex(cell)));
+  if ((r.kind === "table" || r.kind === "scatter") && !hasCaptionEntry(cell.id)) {
+    const capBtn = mkBtn(r.kind === "table" ? "加表注" : "加图注", r.kind === "table" ? "为表格添加表注(可写 ref[\"标签名\"])" : "为图形添加图注(可写 ref[\"标签名\"])", () => startCaptionEditing(cell));
+    capBtn.classList.add("r2-caption-add");
+    capBtn.setAttribute("data-caption-kind", r.kind === "table" ? "table" : "chart");
+    actions.appendChild(capBtn);
+  }
   const detBtn = mkBtn(cell.detailsOpen ? "收起" : "详情", "展开当前行注释 / 符号 / 值 / 量纲 / 形状与结果详情", () => toggleDetails(cell));
   detBtn.dataset.detailsToggle = "1";
   detBtn.setAttribute("aria-expanded", cell.detailsOpen ? "true" : "false");
@@ -2036,8 +2042,11 @@ function renderTableResult(box, cell, r, eff) {
   } catch (e) {
     host.appendChild(el("div", "r2-render-error", "表格渲染失败:" + String((e && e.message) || e)));
   }
-  // R2.1:表注(可含 ref["名"];即时预览由 r2-refs 渲染为可点击 chip)
-  try { buildCaptionWidget(box, cell, "table"); } catch (e) { /* 表注失败不阻塞表格 */ }
+  // R2.1:表注(可含 ref["名"];即时预览由 r2-refs 渲染为可点击 chip)。
+  // 无注的旧任务不渲染输入区(保持旧页面几何);用结果动作条「加表注」创建。
+  if (hasCaptionEntry(cell.id)) {
+    try { buildCaptionWidget(box, cell, "table"); } catch (e) { /* 表注失败不阻塞表格 */ }
+  }
 }
 
 function renderScatterResult(box, cell, r, eff) {
@@ -2079,8 +2088,10 @@ function renderScatterResult(box, cell, r, eff) {
   } catch (e) {
     host.appendChild(el("div", "r2-render-error", "散点图渲染失败:" + String((e && e.message) || e)));
   }
-  // R2.1:图注(即使图渲染失败也允许填写/预览;可含 ref["名"])
-  try { buildCaptionWidget(box, cell, "chart"); } catch (e) { /* 图注失败不阻塞图形 */ }
+  // R2.1:图注(即使图渲染失败也允许填写/预览;可含 ref["名"])。无注的旧任务不渲染输入区。
+  if (hasCaptionEntry(cell.id)) {
+    try { buildCaptionWidget(box, cell, "chart"); } catch (e) { /* 图注失败不阻塞图形 */ }
+  }
 }
 
 /* "插入"菜单:R2 表格环境 / 两种散点入口(含表格数据源) */
@@ -3627,6 +3638,29 @@ function captionTextOf(cellId) {
   return typeof v === "string" ? v : "";
 }
 
+/* 图注/表注输入区:已有注(含空串)→ 显示;无注的旧任务不增加任何布局高度(旧 R2 页面几何保持不变),
+ * 通过结果动作条上的「加图注/加表注」按需创建。 */
+function hasCaptionEntry(cellId) {
+  return !!(state.projectCaptions && Object.prototype.hasOwnProperty.call(state.projectCaptions, cellId));
+}
+
+function startCaptionEditing(cell) {
+  if (!cell) return;
+  if (!hasCaptionEntry(cell.id)) {
+    state.projectCaptions[cell.id] = "";
+    setCaptionBinding(cell);
+  }
+  try { updateAllResults(); } catch (e) { /* 忽略 */ }
+  const objs = state.cellEls.get(cell.id);
+  let inp = null;
+  try { inp = objs ? objs.result.querySelector('.r2-caption-input[data-cell-id="' + cssEsc(cell.id) + '"]') : null; } catch (e2) { inp = null; }
+  if (inp) {
+    try { inp.scrollIntoView({ block: "nearest" }); } catch (e3) { /* 忽略 */ }
+    try { inp.focus(); } catch (e4) { /* 忽略 */ }
+  }
+  scheduleDraft();
+}
+
 function blockTextOf(blockKey) {
   const k = String(blockKey || "");
   if (k.indexOf("caption:") === 0) return captionTextOf(k.slice(8));
@@ -4503,7 +4537,57 @@ function applyLabelRename(labelId, newNameRaw) {
   return { ok: true, changed: out.changed !== false, changedBlocks: (out && out.changedBlocks) || [], sourceChanged: changedIds, oldName: (out && out.oldName) || "", newName: raw };
 }
 
+/* 在源码中定位 `label["名称", 表达式]` 包裹的起止(注释不计;字符串内括号忽略)。
+ * 返回 {start,end,inner};找不到 → null。用于删除表达式标签时把源文还原为裸表达式,
+ * 否则下一次 run 内核会从源文重新登记该标签(删了又回来)。 */
+function findLabelDefSpan(source, name) {
+  const src = String(source == null ? "" : source);
+  const masked = maskedCodeOf(src);
+  const target = String(name == null ? "" : name);
+  const re = /label\s*\[\s*(["'])([^"'\n]*)\1\s*,/g;
+  let m;
+  while ((m = re.exec(masked))) {
+    if (m[2] !== target) continue;
+    const open = masked.indexOf("[", m.index);
+    if (open < 0) continue;
+    let depth = 0, i = open;
+    for (; i < masked.length; i++) {
+      const ch = masked[i];
+      if (ch === '"' || ch === "'") {
+        const q = ch;
+        i++;
+        while (i < masked.length && masked[i] !== q) { if (masked[i] === "\\") i++; i++; }
+        continue;
+      }
+      if (ch === "[") depth++;
+      else if (ch === "]") { depth--; if (depth === 0) break; }
+    }
+    if (i >= masked.length || depth !== 0) continue;
+    const innerStart = m.index + m[0].length;
+    const inner = src.slice(innerStart, i).trim();
+    if (!inner) continue;
+    return { start: m.index, end: i + 1, inner: inner };
+  }
+  return null;
+}
+
 function performLabelDelete(labelId) {
+  const lab = (state.projectLabels || []).find((l) => l.id === labelId) || null;
+  let exprRun = false;
+  if (lab && (lab.origin || "") === "expr") {
+    // 表达式标签由源码 label[...] 登记:删除时一并把源文还原为裸表达式,否则下次 run 又会登记回来。
+    const cell = state.cells.find((c) => c.id === ((lab.target || {}).cellId));
+    const span = cell ? findLabelDefSpan(cell.source, lab.name) : null;
+    if (!span) {
+      toast("无法在源文定位该表达式标签的 label[...] 定义;请直接从源码删除 label 包裹");
+      return false;
+    }
+    const oldSource = cell.source;
+    cell.source = cell.source.slice(0, span.start) + span.inner + cell.source.slice(span.end);
+    refreshSourceDom(cell.id, oldSource);
+    syncSourceRefs(cell);
+    exprRun = true;
+  }
   let doc;
   try { doc = makeRefDoc(); } catch (e) { return false; }
   let out;
@@ -4513,8 +4597,11 @@ function performLabelDelete(labelId) {
   try { adoptRefDoc(nv); } catch (e2) { /* 忽略 */ }
   try { updateAllResults(); } catch (e3) { /* 忽略 */ }
   scheduleDraft();
-  commitCurrent({});
-  toast("已删除标签；相关引用现为失效，可重新绑定");
+  if (exprRun) scheduleRun(true);
+  else commitCurrent({});
+  toast(exprRun
+    ? "已删除表达式标签并移除源文 label[...] 包裹；引用现为失效，可重新绑定"
+    : "已删除标签；相关引用现为失效，可重新绑定");
   return true;
 }
 
