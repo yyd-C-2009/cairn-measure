@@ -119,8 +119,14 @@ fn r21_scan_expr(
       r21_scan_expr(l, refs, labels)
       r21_scan_expr(r, refs, labels)
     }
-    ENeg(x, _) | ENot(x, _) | EGroup(x, _) | EIndex(x, _, _) => {
+    ENeg(x, _) | ENot(x, _) | EGroup(x, _) => {
       r21_scan_expr(x, refs, labels)
+    }
+    EIndex(base, args, _) => {
+      r21_scan_expr(base, refs, labels)
+      for a in args {
+        r21_scan_expr(a, refs, labels)
+      }
     }
     EProperty(x, _, _) => r21_scan_expr(x, refs, labels)
     ERange(l, r, st, _) => {
