@@ -2520,39 +2520,6 @@ fn r2_tex_unit_body(u : String) -> String {
   b.to_string()
 }
 
-///|
-/// 文本 → LaTeX 文本模式转义: % & _ # { } ~ ^ \ $ 等。
-fn r2_tex_escape(s : String) -> String {
-  let b = StringBuilder()
-  let n = s.length()
-  let mut i = 0
-  while i < n {
-    let u = s[i].to_int()
-    if u >= 0xD800 && u <= 0xDBFF && i + 1 < n {
-      b.write_string(s[i:i + 2].to_owned())
-      i += 2
-      continue
-    }
-    match u {
-      0x5C => b.write_string("\\textbackslash{}") // backslash
-      0x25 => b.write_string("\\%")
-      0x26 => b.write_string("\\&")
-      0x5F => b.write_string("\\_")
-      0x23 => b.write_string("\\#")
-      0x7B => b.write_string("\\{")
-      0x7D => b.write_string("\\}")
-      0x7E => b.write_string("\\textasciitilde{}")
-      0x5E => b.write_string("\\textasciicircum{}")
-      0x24 => b.write_string("\\$")
-      0x3C => b.write_string("\\textless{}")
-      0x3E => b.write_string("\\textgreater{}")
-      0x7C => b.write_string("\\textbar{}")
-      _ => b.write_string(s[i:i + 1].to_owned())
-    }
-    i += 1
-  }
-  b.to_string()
-}
 
 ///|
 /// 按 key 或 name 查选项映射。
@@ -2653,7 +2620,7 @@ fn r2_tex_cell(
           "$" + r2_tex_measure(m, fmt, opts) + "$"
         }
         VBool(b) => if b { "$\\mathrm{true}$" } else { "$\\mathrm{false}$" }
-        other => "\\text{\{r2_tex_escape(value_debug(other))}}"
+        other => "\\text{\{@text.tex_escape(value_debug(other))}}"
       }
   }
 }
@@ -2741,7 +2708,7 @@ pub fn r2_table_latex(t : TableData, opts : TableLatexOptions) -> String {
     }
     let unit = if col.unit != "" { col.unit } else { opts_units(col) }
     let _ = unit
-    b.write_string("\\textbf{\{r2_tex_escape(raw_title)}}")
+    b.write_string("\\textbf{\{@text.tex_escape(raw_title)}}")
     if col.unit != "" {
       b.write_string(" (\\(\\mathrm{\{r2_tex_unit_body(col.unit)}}\\))")
     }

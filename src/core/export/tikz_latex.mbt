@@ -168,64 +168,9 @@ fn rx_read_warnings(m : Map[String, @json.Json], key : String) -> Array[String] 
 // ======================= 转义 / 数字 / 颜色 =======================
 
 ///|
-/// 用户文本归一化:CR/LF/TAB → 空格,去掉其它 C0 控制字符(保留代理对)。
-fn rx_normalize_text(s : String) -> String {
-  let b = StringBuilder()
-  let n = s.length()
-  let mut i = 0
-  while i < n {
-    let u = s[i].to_int()
-    if u >= 0xD800 && u <= 0xDBFF && i + 1 < n {
-      b.write_string(s[i:i + 2].to_owned())
-      i += 2
-      continue
-    }
-    if u == 0x0A || u == 0x0D || u == 0x09 {
-      b.write_string(" ")
-    } else if u >= 0x20 && u != 0x7F {
-      b.write_string(s[i:i + 1].to_owned())
-    }
-    i += 1
-  }
-  b.to_string()
-}
-
-///|
-/// 用户文本 → LaTeX 文本模式安全内容。
-/// 导出包保持独立(只依赖 @json),这里自带与表格导出相同的转义规则:
-/// 反斜杠/大括号/$ & # ^ _ % ~ 及 < > |,先归一化换行与控制字符。
-/// 输出中不含任何用户原始 TeX 命令。
+/// 用户文本 → LaTeX 文本模式安全内容:归一化换行/控制字符后走共享转义(@text.tex_escape)。
 fn rx_escape(s : String) -> String {
-  let s = rx_normalize_text(s)
-  let b = StringBuilder()
-  let n = s.length()
-  let mut i = 0
-  while i < n {
-    let u = s[i].to_int()
-    if u >= 0xD800 && u <= 0xDBFF && i + 1 < n {
-      b.write_string(s[i:i + 2].to_owned())
-      i += 2
-      continue
-    }
-    match u {
-      0x5C => b.write_string("\\textbackslash{}") // backslash
-      0x25 => b.write_string("\\%")
-      0x26 => b.write_string("\\&")
-      0x5F => b.write_string("\\_")
-      0x23 => b.write_string("\\#")
-      0x7B => b.write_string("\\{")
-      0x7D => b.write_string("\\}")
-      0x7E => b.write_string("\\textasciitilde{}")
-      0x5E => b.write_string("\\textasciicircum{}")
-      0x24 => b.write_string("\\$")
-      0x3C => b.write_string("\\textless{}")
-      0x3E => b.write_string("\\textgreater{}")
-      0x7C => b.write_string("\\textbar{}")
-      _ => b.write_string(s[i:i + 1].to_owned())
-    }
-    i += 1
-  }
-  b.to_string()
+  @text.tex_escape(@text.normalize_text(s))
 }
 
 ///|
@@ -1257,15 +1202,6 @@ fn rx_parse_segments(
   out
 }
 
-///|
-/// 解析 curves:只保留 state==""|"ok" 且未 hidden/removed 且至少有一段合法
-/// 折线的曲线(空曲线/暂停/无效/隐藏都不输出 addplot 与图例)。
-fn rx_curve_palette() -> Array[String] {
-  [
-    "#1f6feb", "#d97706", "#059669", "#7c3aed", "#db2777", "#0891b2", "#65a30d",
-    "#ea580c",
-  ]
-}
 
 ///|
 /// 解析 curves:只保留 state==""|"ok" 且未 hidden/removed 且至少有一段合法
@@ -1276,7 +1212,7 @@ fn rx_parse_curves(
   warnings : Array[String],
 ) -> Array[R2ExportCurve] {
   let out : Array[R2ExportCurve] = []
-  let palette = rx_curve_palette()
+  let palette = @text.curve_palette()
   match j {
     None => ()
     Some(@json.Json::Array(arr)) => {

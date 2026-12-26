@@ -1,3 +1,4 @@
 import {
   "moonbitlang/core/json",
+  "yangyiding/cairn-measure/src/core/text",
 }

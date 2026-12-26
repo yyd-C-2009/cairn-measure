@@ -411,10 +411,7 @@ pub fn r2_run_options_default() -> RunOptions {
 ///|
 /// R2.1 默认曲线颜色(按层序循环)。
 pub fn r2_curve_palette() -> Array[String] {
-  [
-    "#1f6feb", "#d97706", "#059669", "#7c3aed", "#db2777", "#0891b2", "#65a30d",
-    "#ea580c",
-  ]
+  @text.curve_palette()
 }
 
 ///|

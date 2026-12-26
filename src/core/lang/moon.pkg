@@ -1,5 +1,6 @@
 import {
   "yangyiding/cairn-measure/src/core/numeric",
+  "yangyiding/cairn-measure/src/core/text",
   "moonbitlang/core/json",
   "moonbitlang/core/math",
 }
