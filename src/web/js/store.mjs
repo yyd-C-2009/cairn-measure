@@ -1,6 +1,6 @@
 /*
- * Cairn Measure 0.1 · 页面存储 store(web/js/store.mjs)
- * =====================================================
+ * Cairn Measure 0.1 · 页面存储 store(src/web/js/store.mjs)
+ * =======================================================
  * 实现 CONTRACT.md 第 6 节的 localStorage 存储 API(键前缀 cm:)。
  * 纯 ES Module;不依赖 DOM,只依赖宿主注入的 globalThis.localStorage
  * (浏览器原生,或 Node 测试里的内存替身)。读写都在调用时取 localStorage,
@@ -378,7 +378,7 @@ function validateView(view, errors) {
     errors.push(makeDiag("file", "view 必须是对象", "可省略;如 {\"cell\":\"c\",\"cursor\":4,\"scroll\":0}"));
     return;
   }
-  // page.mjs 的 captureView() 在没有聚焦单元格时会写 cell:null;
+  // app.mjs 的 captureView() 在没有聚焦单元格时会写 cell:null;
   // null 视作「未指定」,不能因此拒绝合法导出的文件。
   if (has(view, "cell") && view.cell !== null && typeof view.cell !== "string") {
     errors.push(makeDiag("file", "view.cell 必须是字符串(单元格 id)或 null", ""));

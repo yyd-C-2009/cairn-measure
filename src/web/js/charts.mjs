@@ -1,6 +1,6 @@
 /*
- * Cairn Measure R2 · 散点图组件(r2-scatter.mjs)
- * -------------------------------------------
+ * Cairn Measure R2 · 图表组件(charts.mjs)
+ * --------------------------------------
  * R2 §7 两种散点入口 + 表格数据源:
  *  - 手动逐点:点击 SVG 画布落点(数据坐标)、坐标列表双向同步、精确数值编辑、
  *    拖动修正、删除、撤销、粘贴导入;缩放后点击/拖动仍换算到同一数据坐标。
@@ -9,11 +9,11 @@
  *    `scatter[xExpr, yExpr, 选集]` 文本等价;点来自内核(按同一 row key 成对求值,
  *    缺测/未选中跳过并显示原因)。
  *  - 表格数据源:选一个 table 结果、两列与所选行;任一所选列缺测或未选中即跳过
- *    该点并计数;源表格修改后 page 重跑 → 本组件用新 table 结果重算。
+ *    该点并计数;源表格修改后 app 重跑 → 本组件用新 table 结果重算。
  *  - 自动轴名/单位/范围;可改标题与范围;缩放;导出 SVG/PNG;悬停显示来源行、
  *    行键、坐标及单位。
  *
- * 持久化(Doc 设置,由 page.mjs 存到 doc.settings.scatterUI):
+ * 持久化(Doc 设置,由 app.mjs 存到 doc.settings.scatterUI):
  *   scatterUI = { [cellId]: {
  *     mode?: "manual"|"formula"|"table", title?: string,
  *     xMin?:number, xMax?:number, yMin?:number, yMax?:number, zoom?:number,
@@ -23,6 +23,8 @@
  *
  * 纯函数(normalizeScatterUI / computeScatterModel / toAxisCoord ...)可在 Node 直接
  * import 测试;不在 import 时访问 document。
+ * 单位换算/轴刻度原语来自 shared/units.mjs;unitFactor / toAxisCoord / axisTicks
+ * 仍由本模块 re-export(保持既有公开 API)。SVG/PNG 下载共用 shared/io.mjs。
  */
 
 import {
@@ -35,6 +37,12 @@ import {
   sanitizeMarker,
   buildFigureExportModel,
 } from "./export-model.mjs";
+import { axisTicks, fmtTick, toAxisCoord, unitFactor } from "./shared/units.mjs";
+import { downloadBlob } from "./shared/io.mjs";
+import { el } from "./shared/dom.mjs";
+
+// 公开 API 保持:原图表组件导出的单位/轴函数继续从 charts.mjs 可取。
+export { unitFactor, toAxisCoord, axisTicks };
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PAD = { l: 68, r: 26, t: 50, b: 58 };
@@ -45,56 +53,7 @@ export const SCATTER_VIEW_W = VBW;
 export const SCATTER_VIEW_H = VBH;
 export const SCATTER_PAD = PAD;
 
-/* ========================= 单位换算(绘图坐标用) ========================= */
-
-const UNIT_BASE = {
-  "": 1, "1": 1,
-  m: 1, cm: 0.01, mm: 0.001, km: 1000, um: 1e-6, nm: 1e-9,
-  g: 0.001, kg: 1, mg: 1e-6, t: 1000,
-  s: 1, ms: 0.001, us: 1e-6, min: 60, h: 3600,
-  A: 1, K: 1, mol: 1, cd: 1, N: 1, J: 1, W: 1, Pa: 1, Hz: 1, V: 1, C: 1, ohm: 1,
-};
-
-function atomFactor(tok) {
-  const m = /^([A-Za-z]+)(?:\^(-?\d+))?$/.exec(String(tok).trim());
-  if (!m) return 1;
-  const base = UNIT_BASE[m[1]];
-  if (base === undefined) return 1;
-  return Math.pow(base, m[2] ? Number(m[2]) : 1);
-}
-
-/** 单位串 → 规范单位倍率(仅支持常见单位;未知单位按 1)。只用于绘图/轴范围换算。 */
-export function unitFactor(unit) {
-  if (unit === undefined || unit === null) return 1;
-  const s = String(unit).trim();
-  if (s === "" || s === "1") return 1;
-  const parts = s.split("/");
-  let num = 1;
-  let den = 1;
-  for (const f of parts[0].split("*")) num *= atomFactor(f);
-  for (let i = 1; i < parts.length; i++) {
-    for (const f of parts[i].split("*")) den *= atomFactor(f);
-  }
-  if (!isFinite(num) || !isFinite(den) || den === 0) return 1;
-  return num / den;
-}
-
-/** 内核 typed value(int/real/measure)→ 轴单位下的数值;非数值返回 NaN。 */
-export function toAxisCoord(raw, axisUnit) {
-  if (!raw || typeof raw !== "object") return NaN;
-  if (raw.kind === "int" || raw.kind === "real") {
-    const v = Number(raw.value);
-    return isFinite(v) ? v : NaN;
-  }
-  if (raw.kind === "measure") {
-    const v = Number(raw.value);
-    if (!isFinite(v)) return NaN;
-    const f = unitFactor(raw.unit);
-    const af = unitFactor(axisUnit || "");
-    return (v * f) / (af || 1);
-  }
-  return NaN;
-}
+/* ========================= 坐标文本(typed value → 显示) ========================= */
 
 /** typed value → 可读坐标文本(带单位与可选误差);用于悬停/列表。 */
 export function coordText(raw) {
@@ -252,46 +211,6 @@ export function scatterUIFor(settings, cellId) {
 }
 
 /* ========================= 纯模型计算 ========================= */
-
-function fmtTick(v) {
-  if (!isFinite(v)) return "";
-  if (v === 0) return "0";
-  const a = Math.abs(v);
-  if (a >= 1e6 || a < 1e-4) {
-    const s = v.toExponential(4);
-    const m = /^(-?[0-9.]+)e([+-]?[0-9]+)$/.exec(s);
-    if (m) return m[1].replace(/(\.[0-9]*?)0+$/, "$1").replace(/\.$/, "") + "e" + String(parseInt(m[2], 10));
-  }
-  const s = v.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
-  return s === "-0" ? "0" : s;
-}
-
-function niceStep(span, target) {
-  const raw = span / Math.max(1, target || 5);
-  if (!isFinite(raw) || raw <= 0) return 1;
-  const p = Math.pow(10, Math.floor(Math.log10(raw)));
-  const m = raw / p;
-  let n;
-  if (m <= 1) n = 1;
-  else if (m <= 2) n = 2;
-  else if (m <= 2.5) n = 2.5;
-  else if (m <= 5) n = 5;
-  else n = 10;
-  return n * p;
-}
-
-/** 生成轴刻度(纯函数):返回 [{value,label}]。 */
-export function axisTicks(lo, hi, target) {
-  const out = [];
-  if (!isFinite(lo) || !isFinite(hi) || hi <= lo) return [{ value: lo, label: fmtTick(lo) }];
-  const step = niceStep(hi - lo, target || 5);
-  const start = Math.ceil(lo / step - 1e-9) * step;
-  for (let v = start, i = 0; v <= hi + step * 1e-9 && i < 24; v += step, i++) {
-    const r = Math.round(v / step) * step;
-    out.push({ value: r, label: fmtTick(r) });
-  }
-  return out;
-}
 
 function defaultScatterTitle(mode, xLabel, yLabel, data) {
   if (mode === "manual") return data && data.title ? data.title : "手动散点图";
@@ -1005,13 +924,6 @@ function svgEl(tag, attrs, text) {
   return n;
 }
 
-function el(tag, cls, text) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined && text !== null) n.textContent = String(text);
-  return n;
-}
-
 const undoStacks = new Map();
 let clipSeq = 0;
 
@@ -1025,7 +937,7 @@ function pushUndo(cellId, points) {
 /**
  * 渲染散点图组件。
  * @param {HTMLElement} host
- * @param {object} opts {data, ui, cellId, tableResults, eff, onChange, onSourceChange, copyText, toast,
+ * @param {object} opts {data, ui, cellId, tableResults, eff, onChange, onSourceChange, toast,
  *   onLayerChange?, onZoomRefine?, onCopyTikz?, onDownloadTex?, onExportLatex?,
  *   caption?, labelId?, labelName?, number?, refs?}
  * @returns {{getModel:Function, getSvg:Function, refresh:Function, getExportModel:Function, setMeta:Function}}
@@ -1644,7 +1556,7 @@ export function renderScatter(host, opts) {
     viewBar.appendChild(mkBtn("重置缩放", "重置缩放", () => { ui.zoom = 1; applyUserZoomChange(); }));
     viewBar.appendChild(mkBtn("导出 SVG", "导出 SVG", () => exportImage("svg")));
     viewBar.appendChild(mkBtn("导出 PNG", "导出 PNG", () => exportImage("png")));
-    // R2.1 导出:TikZ / .tex / 整篇 LaTeX(仅当 page 提供对应回调时显示)。
+    // R2.1 导出:TikZ / .tex / 整篇 LaTeX(仅当 app 提供对应回调时显示)。
     if (typeof o.onCopyTikz === "function") {
       viewBar.appendChild(mkBtn("复制 TikZ", "复制 TikZ", () => { invokeExport("tikz"); }, "r2-export-btn r2-export-tikz"));
     }
@@ -2178,15 +2090,6 @@ export function renderScatter(host, opts) {
         img.onerror = () => { URL.revokeObjectURL(url); toast("PNG 导出失败:SVG 无法载入"); };
         img.src = url;
       } catch (e) { toast("导出失败:" + String((e && e.message) || e)); }
-    }
-
-    function downloadBlob(blob, filename) {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
     }
 
     return svg;

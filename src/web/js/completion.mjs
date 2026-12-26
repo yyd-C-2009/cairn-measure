@@ -3,7 +3,7 @@
  * ------------------------------------------------
  * 行为约定(R2 §3,兼容首轮):
  *  - 键入前缀补全:变量/预声明/公式/局部名/数组索引/解分量/属性/合法单位/内置函数/保留字;
- *    上下文由 r2-interactions.mjs 的共享分析函数给出(ctx.getContext),本文件只负责
+ *    上下文由 analysis.mjs 的共享分析函数给出(ctx.getContext),本文件只负责
  *    DOM 弹层、键盘/鼠标接受与光标坐标。
  *  - 仍保留旧接口(getFormulas)作为独立降级:so → solve、f[ 形参提示、输出槽高亮。
  *  - 接受补全只替换光标前当前不完整前缀(setRangeText(prefixStart, caret)),不覆盖
@@ -29,7 +29,7 @@ function escapeRe(s) {
 }
 
 /* 从页面 cells 收集公式定义:name、形参(带输出标记)、定义所在 cell。
- * 旧详情页/旧降级补全使用;R2 共享分析见 r2-interactions.buildSymbolIndex。 */
+ * 旧详情页/旧降级补全使用;R2 共享分析见 analysis.buildSymbolIndex。 */
 export function collectFormulas(cells) {
   const out = [];
   if (!Array.isArray(cells)) return out;
