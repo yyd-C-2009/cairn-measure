@@ -1,5 +1,8 @@
 # Cairn Measure 0.1 · 验收记录(主代理)
 
+> **历史文档**：本文记录 R2.1 结束时的接口/目录（`web/`、`cmd/batch`、`r2.1-*` 样例、`src/core` 扁平布局、旧验收脚本名）。
+> 结构整理后的目录、统一接口与运行方式见 [ARCHITECTURE.md](ARCHITECTURE.md) 与仓库根 [README.md](../README.md)；正文保留当时原样。
+
 日期:2026-12-26 ｜ 环境:Windows,moon 0.1.20261218,Node 24.24,Python 3.14,Chrome(headless,Playwright 1.65)。
 
 复现命令(项目根 `C:\workspace\Projects\cairn-measure`):

@@ -1,5 +1,8 @@
 # Cairn Measure 0.1 · 实现契约(v1,主代理维护)
 
+> **历史文档**：本文记录 R2.1 结束时的接口/目录（`web/`、`cmd/batch`、`r2.1-*` 样例、`src/core` 扁平布局、旧验收脚本名）。
+> 结构整理后的目录、统一接口与运行方式见 [ARCHITECTURE.md](ARCHITECTURE.md) 与仓库根 [README.md](../README.md)；正文保留当时原样。
+
 > 第二轮开发已在本仓库继续：当前权威需求是 [docs/DSH-Cairn-Measure-R2.md](docs/DSH-Cairn-Measure-R2.md)，
 > 第二轮接口、分工和验收见 [docs/R2-CONTRACT.md](docs/R2-CONTRACT.md)。本文件保留首轮行为基线；
 > R2 冲突处按 R2，其余兼容。首轮标准已归档到 [docs/archive/Cairn-Measure-v0.1.md](docs/archive/Cairn-Measure-v0.1.md)。

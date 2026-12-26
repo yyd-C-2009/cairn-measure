@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// R2.1 端到端实际导出:从 examples/r2.1-demo.cmeasure 出发,走真实内核采样 + C 的预览模型
-// + D 的编号/引用 + B 的 TikZ/LaTeX 导出,生成 examples/generated/r2.1-demo-*.tex 并用 XeLaTeX
+// 端到端实际导出:从 examples/demo.cmeasure 出发,走真实内核采样 + 预览模型
+// + 标签/引用编号 + TikZ/LaTeX 导出,生成 examples/generated/demo-*.tex 并用 XeLaTeX
 // 实际编译两遍校验。
 //
-// 运行: node scripts/r21-export-live.mjs
+// 运行: node scripts/export-demo.mjs
 // 先决: src/web/js/kernel.js 已由 node scripts/build-kernel.mjs 构建;xelatex 在 PATH 或 TEX_BIN。
 // 说明:与页面导出共用同一批纯模块(computeScatterModel / buildFigureExportModel /
 //       computeNumbering / table_latex / figure_tikz / report_latex),采样容差同页面(1e-6)。
@@ -49,7 +49,7 @@ const hex8 = (h) => (h >>> 0).toString(16).padStart(8, "0");
 const kindPrefix = { table: "tab:", chart: "fig:", layer: "fig:", row: "row:", formula: "form:", result: "res:" };
 const keyFor = (kind, seed) => (kindPrefix[kind] || "ref:") + hex8(fnv1a32(seed));
 
-const demoPath = path.join(root, "examples", "r2.1-demo.cmeasure");
+const demoPath = path.join(root, "examples", "demo.cmeasure");
 const demo = JSON.parse(fs.readFileSync(demoPath, "utf8"));
 const cells = demo.cells.filter((c) => typeof c.source === "string" && c.source.trim() !== "");
 const settings = demo.settings || {};
@@ -77,7 +77,7 @@ if (manifest.length) runReq.labels = manifest;
 if (Object.keys(overlays).length) runReq.overlays = overlays;
 const run = kreq(runReq);
 console.log("\n== 1. 真实内核重放 demo ==");
-ok("r2.1-demo run ok:true,无错误", run.ok === true && (!run.errors || run.errors.length === 0), JSON.stringify(run.errors || run).slice(0, 500));
+ok("demo run ok:true,无错误", run.ok === true && (!run.errors || run.errors.length === 0), JSON.stringify(run.errors || run).slice(0, 500));
 if (run.ok !== true) { console.error("run 失败,无法继续导出"); process.exit(1); }
 const resultById = new Map(run.results.map((r) => [r.id, r]));
 const cellsState = cells.map((c) => Object.assign({}, c, { result: resultById.get(c.id), errors: [], stale: false }));
@@ -154,7 +154,7 @@ ok("c_model 导出模型:4 散点、2 曲线、图例 Observed/模型 A/1.01*t^2
 
 const snippet = kreq({ op: "figure_tikz", language: "0.1", model: modelModel, mode: "snippet" });
 ok("figure_tikz(c_model snippet):ok,含 pgfplots 导言说明与 tikzpicture/axis", snippet.ok && typeof snippet.snippet === "string" && snippet.snippet.includes("pgfplots") && snippet.snippet.includes("\\begin{tikzpicture}") && snippet.snippet.includes("\\begin{axis}"), JSON.stringify(snippet).slice(0, 300));
-if (snippet.ok) fs.writeFileSync(path.join(outDir, "r2.1-demo-model-snippet.tex"), snippet.snippet + "\n", "utf8");
+if (snippet.ok) fs.writeFileSync(path.join(outDir, "demo-tikz-snippet.tex"), snippet.snippet + "\n", "utf8");
 const tikz = snippet.tikz || "";
 const coordBlocks = tikz.match(/coordinates\s*\{/g) || [];
 const legendCount = (tikz.match(/\\addlegendentry/g) || []).length;
@@ -165,11 +165,11 @@ ok("TikZ:散点 only marks、曲线 no marks;无 NaN/Inf/ref[ 原文;caption 未
 const modelOnly = buildFigureExportModel(models.c_model, { cellId: "c_model", caption: "实测散点与两条模型曲线。", labelId: "lbl_model", labelName: "model", number: 2 });
 const modelStandalone = kreq({ op: "figure_tikz", language: "0.1", model: modelOnly, mode: "standalone" });
 ok("figure_tikz(c_model standalone):ok,figure/caption/label 顺序正确", modelStandalone.ok && typeof modelStandalone.standalone === "string" && modelStandalone.standalone.includes("\\begin{figure}") && modelStandalone.standalone.includes("\\begin{document}") && modelStandalone.standalone.indexOf("\\caption") < modelStandalone.standalone.indexOf("\\label"), JSON.stringify(modelStandalone).slice(0, 300));
-if (modelStandalone.ok) fs.writeFileSync(path.join(outDir, "r2.1-demo-model-standalone.tex"), modelStandalone.standalone + "\n", "utf8");
+if (modelStandalone.ok) fs.writeFileSync(path.join(outDir, "demo-chart-standalone.tex"), modelStandalone.standalone + "\n", "utf8");
 const plotOnly = buildFigureExportModel(models.c_plot, { cellId: "c_plot", caption: "sin/cos 在相邻选集点之间按实数自适应加密。", labelId: "lbl_wave", labelName: "wave", number: 3 });
 const plotStandalone = kreq({ op: "figure_tikz", language: "0.1", model: plotOnly, mode: "standalone" });
 ok("figure_tikz(c_plot standalone):ok,含 2 条曲线坐标(仅曲线 no marks)", plotStandalone.ok && typeof plotStandalone.standalone === "string" && ((plotStandalone.tikz || "").match(/no marks/g) || []).length === 2 && ((plotStandalone.tikz || "").match(/only marks/g) || []).length === 0 && ((plotStandalone.tikz || "").match(/\\addlegendentry/g) || []).length === 2, JSON.stringify(plotStandalone).slice(0, 300));
-if (plotStandalone.ok) fs.writeFileSync(path.join(outDir, "r2.1-demo-plot-standalone.tex"), plotStandalone.standalone + "\n", "utf8");
+if (plotStandalone.ok) fs.writeFileSync(path.join(outDir, "demo-plot-standalone.tex"), plotStandalone.standalone + "\n", "utf8");
 
 /* ---------- 5. 整篇 LaTeX 报告:正文/表/图按文档顺序 + 互引 ---------- */
 console.log("\n== 5. 整篇 LaTeX 报告 ==");
@@ -194,12 +194,12 @@ for (const c of cellsState) {
 }
 const reportReq = {
   op: "report_latex", language: "0.1",
-  report: { title: demo.title || "Cairn Measure R2.1 报告", toc: true, blocks, refs },
+  report: { title: demo.title || "Cairn Measure 报告", toc: true, blocks, refs },
 };
 const report = kreq(reportReq);
 ok("report_latex:ok,warnings 不含失效 ref,unresolved 为空", report.ok === true && (!report.unresolved || report.unresolved.length === 0), JSON.stringify(report.unresolved || report).slice(0, 500));
 const tex = report.tex || "";
-if (report.ok) fs.writeFileSync(path.join(outDir, "r2.1-demo-report.tex"), tex, "utf8");
+if (report.ok) fs.writeFileSync(path.join(outDir, "demo-report.tex"), tex, "utf8");
 const blockTypes = blocks.map((b) => b.type).join(",");
 ok("报告 blocks 按文档顺序:2 段正文 + 1 表 + 4 图(含 c_fit/c_model/c_plot/c_poles)", blockTypes === "paragraph,table,figure,figure,figure,figure,paragraph", blockTypes);
 ok("报告环境:ctexart/XeLaTeX、pgfplots、hyperref、tableofcontents、table/figure 数量", tex.includes("ctexart") && tex.includes("pgfplots") && tex.includes("hyperref") && tex.includes("\\tableofcontents") && (tex.match(/\\begin\{table\}/g) || []).length === 1 && (tex.match(/\\begin\{figure\}/g) || []).length === 4, JSON.stringify({ table: (tex.match(/\\begin\{table\}/g) || []).length, fig: (tex.match(/\\begin\{figure\}/g) || []).length }));
@@ -262,16 +262,16 @@ if (!xelatex) {
   }
   const reports = {};
   for (const [file, base] of [
-    ["r2.1-demo-report.tex", "r2.1-demo-report"],
-    ["r2.1-demo-model-standalone.tex", "r2.1-demo-model-standalone"],
-    ["r2.1-demo-plot-standalone.tex", "r2.1-demo-plot-standalone"],
+    ["demo-report.tex", "demo-report"],
+    ["demo-chart-standalone.tex", "demo-chart-standalone"],
+    ["demo-plot-standalone.tex", "demo-plot-standalone"],
   ]) {
     if (!fs.existsSync(path.join(outDir, file))) { ok("编译 " + file + " 存在", false); continue; }
     const r = compileTex(file, base);
     reports[base] = { okRun: r.okRun, pdfSize: r.pdfSize, clean: r.clean, undefinedRef: /undefined references|Reference `[^']*' on page/i.test(r.logText), multiply: /multiply defined/i.test(r.logText) };
     ok("XeLaTeX 两遍编译 " + file + ":成功、PDF 非空", r.okRun && r.pdfSize > 0, (r.lastOut || "").slice(-600));
     ok("编译日志 " + file + ":无 undefined references / multiply defined / PDF-string 警告 / Rerun", r.clean, (r.logText.match(/.{0,100}(undefined|multiply defined|Token not allowed|Rerun to get|^!).{0,120}/im) || [""])[0]);
-    if (base === "r2.1-demo-report") {
+    if (base === "demo-report") {
       const labelsInAux = [...r.auxText.matchAll(/\\newlabel\{((?:fig|tab|row|form|res):[^}]+)\}/g)].map((m) => m[1]);
       const keysWanted = Object.values(refs).map((r) => r.key);
       ok("报告 .aux:全部图/表/layer 引用 key 都定义了 \\label(" + keysWanted.length + " 个)", keysWanted.every((k) => labelsInAux.filter((x) => x === k).length === 1), JSON.stringify({ aux: labelsInAux, wanted: keysWanted }));
@@ -282,8 +282,8 @@ if (!xelatex) {
     }
     try { fs.rmSync(r.tmp, { recursive: true, force: true }); } catch (e) { /* ignore */ }
   }
-  fs.writeFileSync(path.join(outDir, "r2.1-demo-export-verify.json"), JSON.stringify({ generatedAt: new Date().toISOString(), passed, failed, models: Object.keys(models), blocks: blocks.map((b) => b.type), reports, refs }, null, 2) + "\n", "utf8");
+  fs.writeFileSync(path.join(outDir, "demo-export-verify.json"), JSON.stringify({ generatedAt: new Date().toISOString(), passed, failed, models: Object.keys(models), blocks: blocks.map((b) => b.type), reports, refs }, null, 2) + "\n", "utf8");
 }
 
-console.log(`\n[r21-export-live] passed ${passed}, failed ${failed}`);
+console.log(`\n[export-demo] passed ${passed}, failed ${failed}`);
 if (failed) { console.error("failures:\n - " + failures.join("\n - ")); process.exit(1); }

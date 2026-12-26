@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Derive the sin/cos approximations used by src/core/a_math.mbt (R2.1).
+"""Derive the sin/cos approximations used by src/core/numeric/primitives.mbt.
 
 The approximation is an *orthogonal projection* (least-squares polynomial) in
 the integral inner product
@@ -30,7 +30,7 @@ double rounding floor (~1e-16).  Evaluating in double via Horner and the
 high-precision coefficients rounded to double is what the MoonBit code does.
 
 This script is the reproducible source of the hardcoded constants in
-a_math.mbt; it also prints the truncation error, the double evaluation error
+primitives.mbt; it also prints the truncation error, the double evaluation error
 on the reduced interval, and the Cody-Waite pi/2 reduction chunks.
 
 Run:  python scripts/derive-trig-projection.py
@@ -187,7 +187,7 @@ def main() -> None:
         print(f"    k={k:2d}  proj={float(b_cos[k])!r:>26s}  taylor={t!r:>26s}  diff={float(b_cos[k]) - t:+.3e}")
     print()
 
-    # --- Cody-Waite pi/2 chunks for the argument reduction in a_math.mbt ---
+    # --- Cody-Waite pi/2 chunks for the argument reduction in primitives.mbt ---
     # Four leading chunks of <= 24 significant bits.  For |x| <= 2e9,
     # k <= ~1.3e9; c0 = 6588397 * 2^-22, so k*c0 is exact in double while
     # k < 2^53/6588397 ~= 1.37e9 (i.e. |x| < ~2.15e9).  The other chunks are

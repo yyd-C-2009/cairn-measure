@@ -16,6 +16,7 @@ function ok(name, cond, detail) {
   else { failed++; failures.push(name); console.error("  FAIL " + name + (detail === undefined ? "" : " — " + String(detail).replace(/\s+/g, " ").slice(0, 900))); }
 }
 const srv = await startStaticServer();
+const url = srv.url;
 const app = await launchApp({ url: srv.url });
 const { browser, ctx, page, jsErrors, close: closeApp } = app;
 const until = makeUntil(page);

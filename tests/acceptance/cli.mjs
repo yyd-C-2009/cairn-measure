@@ -5,6 +5,8 @@
 import { spawnSync } from "node:child_process";
 import { ROOT as root, buildNativeBatch, findBatch } from "../support/harness.mjs";
 
+const strict = process.env.CAIRN_E2E_STRICT === "1";
+
 let passed = 0;
 let failed = 0;
 let skipped = 0;

@@ -1,5 +1,8 @@
 # Cairn Measure R2.1 · 验收报告
 
+> **历史文档**：本文记录 R2.1 结束时的接口/目录（`web/`、`cmd/batch`、`r2.1-*` 样例、`src/core` 扁平布局、旧验收脚本名）。
+> 结构整理后的目录、统一接口与运行方式见 [ARCHITECTURE.md](ARCHITECTURE.md) 与仓库根 [README.md](../README.md)；正文保留当时原样。
+
 需求：[docs/DSH-Cairn-Measure-R2.1.md](docs/DSH-Cairn-Measure-R2.1.md)。契约/裁决：
 [docs/R2.1-CONTRACT.md](docs/R2.1-CONTRACT.md)。本报告只记录**实际运行过**的证据；未运行项在
 「已知边界/未验证」明确列出，不写成通过。R2.1 保留 R2 全部接口/数据/历史，未改 LICENSE、未 push。

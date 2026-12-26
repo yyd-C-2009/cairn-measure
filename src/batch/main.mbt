@@ -1,6 +1,6 @@
 // D 负责:Cairn Measure 0.1 批量入口(src/batch)。
 //
-// 用法(详见项目根 README-batch.md):
+// 用法(详见 docs/README-batch.md):
 //   batch --text <file|->   UTF-8 多行文本,每行一个 cell(id=行号十进制),
 //                           输出逐行:成功 "id: value_debug",
 //                           失败 "id: [code] message (列 col_start-col_end)"

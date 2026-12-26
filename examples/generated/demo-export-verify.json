@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T11:02:29.554Z",
+  "generatedAt": "2026-12-26T11:56:06.300Z",
   "passed": 34,
   "failed": 0,
   "models": [
@@ -18,9 +18,9 @@
     "paragraph"
   ],
   "reports": {
-    "r2.1-demo-report": {
+    "demo-report": {
       "okRun": true,
-      "pdfSize": 184443,
+      "pdfSize": 184007,
       "clean": true,
       "undefinedRef": false,
       "multiply": false,
@@ -35,16 +35,16 @@
         "fig:cffd7426"
       ]
     },
-    "r2.1-demo-model-standalone": {
+    "demo-chart-standalone": {
       "okRun": true,
-      "pdfSize": 62951,
+      "pdfSize": 62953,
       "clean": true,
       "undefinedRef": false,
       "multiply": false
     },
-    "r2.1-demo-plot-standalone": {
+    "demo-plot-standalone": {
       "okRun": true,
-      "pdfSize": 49348,
+      "pdfSize": 49350,
       "clean": true,
       "undefinedRef": false,
       "multiply": false

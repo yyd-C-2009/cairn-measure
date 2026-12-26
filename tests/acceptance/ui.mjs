@@ -19,6 +19,7 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const near = (a, b, tol = 1e-6) => typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 
 const srv = await startStaticServer();
+const url = srv.url;
 const app = await launchApp({ url: srv.url, contextOptions: { permissions: ["clipboard-read", "clipboard-write"], acceptDownloads: true } });
 const { browser, ctx, page, jsErrors, close: closeApp } = app;
 const until = makeUntil(page);

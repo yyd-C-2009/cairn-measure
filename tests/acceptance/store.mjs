@@ -73,7 +73,9 @@ const c1 = store.commitRevision(demoId, baseRev, nextDoc);
 ok("commitRevision:新修订成功,labels/captions 追加保留", c1.ok === true && c1.revision === baseRev + 1 && store.loadTask(demoId).doc.labels.some((l) => l.id === "lbl_extra") && store.loadTask(demoId).doc.captions.c_y === "加注", JSON.stringify(c1));
 const c2 = store.commitRevision(demoId, baseRev, nextDoc);
 ok("过期修订提交:conflict + copyId 副本,不改服务端最新修订(含 labels/captions)",
-  c2.ok === false && c2.conflict === true && typeof c2.copyId === "string" && store.loadTask(c2.copyId).doc.labels.length === nextDoc.labels.length && store.loadTask(demoId).doc.labels.length === 9, JSON.stringify({ conflict: c2.conflict, copy: c2.copyId }));
+  c2.ok === false && c2.conflict === true && typeof c2.copyId === "string" && store.loadTask(c2.copyId).doc.labels.length === nextDoc.labels.length &&
+  store.loadTask(demoId).revision === baseRev + 1 && store.loadTask(demoId).doc.labels.length === nextDoc.labels.length && store.loadTask(demoId).doc.captions.c_y === "加注",
+  JSON.stringify({ conflict: c2.conflict, copy: c2.copyId, rev: store.loadTask(demoId).revision, n: store.loadTask(demoId).doc.labels.length }));
 const restored = store.restoreRevision(demoId, baseRev);
 const afterRestore = store.loadTask(demoId).doc;
 ok("restoreRevision:旧修订恢复为下一修订,关系字段随快照恢复(无 lbl_extra / 无 c_y 注)",

@@ -1,5 +1,8 @@
 # Cairn Measure 第二轮 · 集成契约（主代理维护）
 
+> **历史文档**：本文记录 R2.1 结束时的接口/目录（`web/`、`cmd/batch`、`r2.1-*` 样例、`src/core` 扁平布局、旧验收脚本名）。
+> 结构整理后的目录、统一接口与运行方式见 [ARCHITECTURE.md](ARCHITECTURE.md) 与仓库根 [README.md](../README.md)；正文保留当时原样。
+
 权威需求：[DSH-Cairn-Measure-R2.md](DSH-Cairn-Measure-R2.md)。首轮历史见
 [archive/Cairn-Measure-v0.1.md](archive/Cairn-Measure-v0.1.md)。R2 与首轮冲突处按 R2；R2
 未改动的旧行为、旧任务与旧测试必须继续成立。计算与语言核心继续使用 MoonBit；离线运行，

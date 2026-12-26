@@ -1,5 +1,8 @@
 # Cairn Measure R2 · 验收报告（主代理）
 
+> **历史文档**：本文记录 R2.1 结束时的接口/目录（`web/`、`cmd/batch`、`r2.1-*` 样例、`src/core` 扁平布局、旧验收脚本名）。
+> 结构整理后的目录、统一接口与运行方式见 [ARCHITECTURE.md](ARCHITECTURE.md) 与仓库根 [README.md](../README.md)；正文保留当时原样。
+
 日期：2026-12-26 ｜ 最终主线：`main`（E 合入后 `42b6ba9`；报告/截图提交见 `git log -1`）
 需求：[DSH-Cairn-Measure-R2.md](docs/DSH-Cairn-Measure-R2.md)；首轮基线：[ACCEPTANCE.md](ACCEPTANCE.md)。
 环境：Windows、MoonBit `0.1.20261218` / moonc `1.0.0-rc3`、Node `24.24.0`、Python `3.14.6`、

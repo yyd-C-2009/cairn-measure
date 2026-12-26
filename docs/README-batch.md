@@ -1,5 +1,8 @@
 # Cairn Measure 0.1 · 批量入口、`.cmeasure` 与页面存储
 
+> **历史文档**：本文记录 R2.1 结束时的接口/目录（`web/`、`cmd/batch`、`r2.1-*` 样例、`src/core` 扁平布局、旧验收脚本名）。
+> 结构整理后的目录、统一接口与运行方式见 [ARCHITECTURE.md](ARCHITECTURE.md) 与仓库根 [README.md](../README.md)；正文保留当时原样。
+
 > D 负责部分的使用说明:`cmd/batch`(批量入口)、`src/core/protocol.mbt`(JSON 协议)、
 > `web/js/store.mjs`(页面存储)、`tests/e2e/*`、`examples/*`。交付期主代理可把本文并入 `README.md`。
 

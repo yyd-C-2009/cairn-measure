@@ -12,7 +12,7 @@ const mode = process.argv.includes("--debug") ? "debug" : "release";
 const moonBin = join(homedir(), ".moon", "bin");
 const env = { ...process.env, Path: `${moonBin};${process.env.Path ?? process.env.PATH ?? ""}` };
 
-// 只构建 src/kernel:cmd/batch 是 native-only(异步 fs),不需要也不能在 js 目标下编译。
+// 只构建 src/kernel:src/batch 是 native-only(异步 fs),不需要也不能在 js 目标下编译。
 const r = spawnSync("moon", ["build", "--target", "js", ...(mode === "release" ? ["--release"] : []), "src/kernel"], {
   cwd: root,
   stdio: "inherit",
