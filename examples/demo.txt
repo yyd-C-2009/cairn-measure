@@ -1,0 +1,16 @@
+# Cairn Measure 0.1 文本批量演示(每行一个 cell,id 为行号)
+# 球密度:四行得到约 (2.417 +/- 0.037) g/cm^3
+m = 81 +/- 0.3 g
+r = 2 +/- 0.01 cm
+rho[m,r] := 3*m/(4*pi*r^3)
+rho[m,r]
+
+# 整数驱动的遍历
+sq[i] := i^2
+sq[1..4]
+
+# 五次方程 solve 与回写公式(§03)
+solve[t^5+t^3==2,t]
+f[x_,y_] := y = Solve[t^5+t^3==x,t]
+f[2,answer]
+answer

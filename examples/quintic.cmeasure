@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "language": "0.1",
+  "id": "quintic-01",
+  "title": "五次方程与回写",
+  "revision": 1,
+  "cells": [
+    {"id": "a", "source": "f[x_,y_] := y = Solve[t^5+t^3==x,t]"},
+    {"id": "b", "source": "f[2,answer]"},
+    {"id": "c", "source": "answer"}
+  ],
+  "settings": {"uncertaintyDigits": 2, "notation": "auto"}
+}
