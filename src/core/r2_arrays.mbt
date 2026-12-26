@@ -300,6 +300,8 @@ fn r2_apply_units(
 /// 其余返回 None,按普通索引处理。
 fn r2_parse_pred(ctx : Ctx, arg : Expr) -> R2Pred? {
   match strip_group(arg) {
+    // A 的箭头谓词:x -> body / {u,v,w} -> body(params 已展平)
+    EArrow(names, body, _) => Some(PNames(names, body))
     EBinop(op, pat, body, _) if op == "->" =>
       match r2_pattern_names(ctx, pat, span_of(arg)) {
         Err(_) => None // 模式不合法:交回普通索引路径给出诊断
@@ -445,6 +447,13 @@ fn r2_bind_names(
   span : Span,
   scope : Map[String, Value],
 ) -> Result[Unit, Diagnostic] {
+  for n in names {
+    if n != "" && reserved_kind(n) is Some(_) {
+      return Err(
+        ctx_diag(ctx, "params", span, "谓词变量不能是保留名:\{n}", ""),
+      )
+    }
+  }
   if names.length() == 1 {
     let n = names[0]
     if n != "" {

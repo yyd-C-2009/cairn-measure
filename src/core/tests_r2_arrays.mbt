@@ -279,12 +279,12 @@ test "数组:嵌套单位统一带行号诊断与空数组" {
   )
   assert_eq(d.code, "dimension")
   assert_true(d.message.contains("第 2 行"))
-  // 空数组
+  // 空数组(变量名避开 A 的常量 e)
   let v = b_eval_ok(ctx, b_arr([]))
   assert_eq(b_shape(v), [0])
   assert_eq(value_debug(v), "{}")
-  ctx.env["e"] = v
-  let d2 = b_err(ctx, b_call("e", [b_int(1)]))
+  ctx.env["ea"] = v
+  let d2 = b_err(ctx, b_call("ea", [b_int(1)]))
   assert_true(d2.message.contains("数组为空"))
 }
 
