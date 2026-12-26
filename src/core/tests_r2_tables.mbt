@@ -184,6 +184,65 @@ fn td_a_syntax_ready() -> Bool {
 }
 
 ///|
+/// 开发期守卫:B 的数组求值钩子是否已接入(EArray → VArray)。
+fn td_b_arrays_ready() -> Bool {
+  match r2_eval_array(td_ctx("probe"), [td_int(1L), td_int(2L)], td_s(), Map([])) {
+    Ok(VArray(_)) => true
+    _ => false
+  }
+}
+
+///|
+fn td_run(cells : Array[(String, String)]) -> RunOutcome {
+  let ins : Array[CellInput] = []
+  for c in cells {
+    ins.push({ id: c.0, source: c.1 })
+  }
+  run_cells(ins)
+}
+
+///|
+fn td_table_val(v : Value) -> TableData raise {
+  match v {
+    VTable(t) => t
+    _ => {
+      fail("期望 VTable,得到 " + value_kind(v))
+      { domain_name: "", columns: [], row_keys: [], source: "", title: "" }
+    }
+  }
+}
+
+///|
+fn td_chart_val(v : Value) -> ChartData raise {
+  match v {
+    VChart(c) => c
+    _ => {
+      fail("期望 VChart,得到 " + value_kind(v))
+      {
+        mode: "",
+        title: "",
+        x_label: "",
+        y_label: "",
+        points: [],
+        skipped_count: 0,
+        skipped_reason: "",
+        x_unit: "",
+        y_unit: "",
+        x_expr: "",
+        y_expr: "",
+        selection: "",
+        source: "",
+        skipped: [],
+        x_min: None,
+        x_max: None,
+        y_min: None,
+        y_max: None,
+      }
+    }
+  }
+}
+
+///|
 /// 统计一行里顶层 " & " 分隔符个数(& 若作为转义 \& 出现在表头文本中,不会被空格包住)。
 fn td_sep_count(line : String) -> Int {
   let parts = line.split(" & ")
@@ -1029,6 +1088,296 @@ test "r2 scatter 公式模式: 已定义迭代器作为选集(VVar/VIter 路径)
   assert_eq(c.points[1].key, "k4")
   assert_eq(td_real_of(Some(c.points[0].x)), 2.0)
   assert_eq(td_real_of(Some(c.points[1].y)), 16.0)
+}
+
+// ======================= 真实内核端到端(A/B 合入后执行) =======================
+
+///|
+fn td_json_object(s : String) -> Map[String, @json.Json] raise {
+  let parsed = Ok(@json.parse(s)) catch { e => Err(e) }
+  match parsed {
+    Ok(@json.Json::Object(m)) => m
+    _ => {
+      fail("响应不是 JSON 对象: " + s)
+      Map([])
+    }
+  }
+}
+
+///|
+fn td_jstr(m : Map[String, @json.Json], key : String) -> String raise {
+  match m.get(key) {
+    Some(@json.Json::String(s)) => s
+    _ => {
+      fail("JSON 缺少字符串字段 " + key)
+      ""
+    }
+  }
+}
+
+///|
+fn td_jarr(m : Map[String, @json.Json], key : String) -> Array[@json.Json] raise {
+  match m.get(key) {
+    Some(@json.Json::Array(a)) => a
+    _ => {
+      fail("JSON 缺少数组字段 " + key)
+      []
+    }
+  }
+}
+
+///|
+test "r2 e2e: 真实内核 table 示例 12 行/缺测/未选中/隐藏列 LaTeX/协议 table_latex" {
+  if !td_a_syntax_ready() || !td_b_arrays_ready() {
+    println("SKIP(r2-d): 真实内核 table 端到端等待 A/B 合入")
+    return
+  }
+  let xsrc = "x = {10,20,30,40,50,60,70,80,90,95,99,102}"
+  let ysrc = "y = {1,2,3,_,5,6,7,8,9,10,11,12}"
+  let tsrc = "table[\n  n in 1..12\n  x[n], x[n] < 100\n  y[n]\n  x[n]/10\n]"
+  let out = td_run([("x", xsrc), ("y", ysrc), ("tbl", tsrc)])
+  assert_eq(out.errors.length(), 0)
+  assert_eq(out.results.length(), 3)
+  let t = td_table_val(out.results[2].value)
+  assert_eq(t.row_keys.length(), 12)
+  assert_eq(t.row_keys.join(","), "1,2,3,4,5,6,7,8,9,10,11,12")
+  assert_eq(t.columns.length(), 5)
+  assert_eq(t.columns[0].key, "n")
+  assert_eq(t.columns[1].key, "c1")
+  assert_eq(t.columns[1].name, "x[n]")
+  assert_eq(t.columns[1].constraint, "x[n] < 100")
+  assert_eq(t.columns[2].name, "y[n]")
+  // 第 12 行:x[n] 约束 false → unselected 且保留 102;y[n] 正常 12
+  assert_eq(display_state_key(t.columns[1].cells[11].state), "unselected")
+  assert_eq(td_real_of(t.columns[1].cells[11].value), 102.0)
+  assert_true(t.columns[1].cells[11].reason.contains("x[n] < 100"))
+  assert_eq(display_state_key(t.columns[2].cells[11].state), "valid")
+  assert_eq(td_real_of(t.columns[2].cells[11].value), 12.0)
+  // 第 4 行 y[n] 缺测、第 5 行 y[n]=5
+  assert_eq(display_state_key(t.columns[2].cells[3].state), "missing")
+  assert_true(t.columns[2].cells[3].value is None)
+  assert_eq(display_state_key(t.columns[2].cells[4].state), "valid")
+  assert_eq(td_real_of(t.columns[2].cells[4].value), 5.0)
+  // x[n]/10:第 4 行有效 4;第 12 行未选中保留 10.2
+  assert_eq(display_state_key(t.columns[3].cells[3].state), "valid")
+  assert_true(td_close(td_real_of(t.columns[3].cells[3].value), 4.0))
+  assert_eq(display_state_key(t.columns[3].cells[11].state), "unselected")
+  assert_true(td_close(td_real_of(t.columns[3].cells[11].value), 10.2))
+  // 所有列 12 格,缺测/未选中不删行、不压缩
+  for col in t.columns {
+    assert_eq(col.cells.length(), 12)
+  }
+  // ---- 默认 LaTeX ----
+  let latex = r2_table_latex(t, r2_latex_options_default())
+  assert_true(latex.contains("\\textbf{n} & \\textbf{x[n]} & \\textbf{y[n]} & \\textbf{x[n]/10}"))
+  let mut row_lines = 0
+  for line in latex.split("\n") {
+    let raw = line.to_owned()
+    let trimmed = raw.trim().to_owned()
+    if trimmed.ends_with("\\\\") && !trimmed.starts_with("\\hline") {
+      row_lines += 1
+      assert_eq(td_sep_count(raw), 3)
+    }
+  }
+  assert_eq(row_lines, 13) // 1 表头 + 12 数据
+  assert_true(latex.contains("\n$4$ & $40$ &  & $4$ \\\\\n"))
+  assert_true(latex.contains("\n$12$ &  & $12$ &  \\\\\n"))
+  assert_true(!latex.contains("102"))
+  assert_true(!latex.contains("\\color"))
+  // ---- 隐藏 n:3 列、仍 12 行、每行 2 个 & ----
+  let opts = r2_latex_options_default()
+  opts.hidden = ["n"]
+  let hidden = r2_table_latex(t, opts)
+  assert_true(!hidden.contains("\\textbf{n}"))
+  let mut hidden_rows = 0
+  for line in hidden.split("\n") {
+    let raw = line.to_owned()
+    let trimmed = raw.trim().to_owned()
+    if trimmed.ends_with("\\\\") && !trimmed.starts_with("\\hline") {
+      hidden_rows += 1
+      assert_eq(td_sep_count(raw), 2)
+    }
+  }
+  assert_eq(hidden_rows, 13)
+  assert_true(hidden.contains("\n$4$ &  & $4$ \\\\\n"))
+  assert_true(!hidden.contains("102"))
+  // 自定义标题/格式/对齐
+  let opts2 = r2_latex_options_default()
+  opts2.titles = {"c1": "位置 & %", "c2": "纵坐标"}
+  opts2.formats = {"c3": "fixed:1"}
+  opts2.hidden = ["n"]
+  let custom = r2_table_latex(t, opts2)
+  assert_true(custom.contains("\\textbf{位置 \\& \\%}"))
+  assert_true(custom.contains("\\textbf{纵坐标}"))
+  assert_true(custom.contains("$4.0$"))
+  // ---- 协议 table_latex(真实解析 + 重放 + 选项)----
+  let req = "{\"op\":\"table_latex\",\"language\":\"0.1\",\"tableId\":\"tbl\",\"cells\":[" +
+    "{\"id\":\"x\",\"source\":\"x = {10,20,30,40,50,60,70,80,90,95,99,102}\"}," +
+    "{\"id\":\"y\",\"source\":\"y = {1,2,3,_,5,6,7,8,9,10,11,12}\"}," +
+    "{\"id\":\"tbl\",\"source\":\"table[\\n  n in 1..12\\n  x[n], x[n] < 100\\n  y[n]\\n  x[n]/10\\n]\"}" +
+    "],\"options\":{\"hidden\":[\"n\"],\"titles\":{\"c1\":\"位置\"},\"formats\":{\"c3\":\"fixed:1\"},\"uncertaintyDigits\":2,\"notation\":\"auto\"}}"
+  let resp = td_json_object(handle_request(req))
+  match resp.get("ok") {
+    Some(@json.Json::True) => ()
+    _ => fail("table_latex 应成功: " + req)
+  }
+  assert_eq(td_jstr(resp, "tableId"), "tbl")
+  let pl = td_jstr(resp, "latex")
+  assert_true(pl.contains("\\textbf{位置}"))
+  assert_true(!pl.contains("\\textbf{n}"))
+  assert_true(pl.contains("$4.0$"))
+  assert_true(!pl.contains("102") && !pl.contains("\\color"))
+  // 错误的 tableId → ok=false + file 诊断
+  let bad = td_json_object(
+    "{\"op\":\"table_latex\",\"language\":\"0.1\",\"tableId\":\"nope\",\"cells\":[{\"id\":\"t\",\"source\":\"table[\\n  n in 1..2\\n  n\\n]\"}]}",
+  )
+  match bad.get("ok") {
+    Some(@json.Json::False) => ()
+    _ => fail("不存在的 tableId 应 ok=false")
+  }
+  assert_eq(td_jarr(bad, "errors").length(), 1)
+}
+
+///|
+test "r2 e2e: 真实内核 scatter 示例 11/10/4 点、按同一行键跳过缺测、手动画布初始化" {
+  if !td_a_syntax_ready() || !td_b_arrays_ready() {
+    println("SKIP(r2-d): 真实内核 scatter 端到端等待 A/B 合入")
+    return
+  }
+  let out = td_run([
+    ("x", "x = {10,20,30,40,50,60,70,80,90,95,99,102}"),
+    ("y", "y = {1,2,3,_,5,6,7,8,9,10,11,12}"),
+    ("s1", "scatter[x[n], y[n], n in 1..12]"),
+    ("s2", "scatter[x[n], y[n], n in (1..12)[i -> x[i] < 100]]"),
+    ("s4", "scatter[cos[t], sin[t], t in {0, 1, 2, 3}]"),
+    ("sm", "scatter[{{1, 2}, {2, 4}, {3, 9}}]"),
+  ])
+  assert_eq(out.errors.length(), 0)
+  assert_eq(out.results.length(), 6)
+  // 第一幅:11 点;y[4] 缺测按同一行键跳过;直接引用原数组不继承表格 x[n]<100 的未选中
+  let c1 = td_chart_val(out.results[2].value)
+  assert_eq(c1.mode, "formula")
+  assert_eq(c1.points.length(), 11)
+  assert_eq(c1.skipped_count, 1)
+  assert_true(c1.skipped_reason.contains("n=4"))
+  assert_true(c1.skipped_reason.contains("y 缺测"))
+  assert_eq(c1.points.map(fn(p) { p.key }).join(","), "1,2,3,5,6,7,8,9,10,11,12")
+  // 第 12 行仍成对存在(102, 12) → 未受表格显示设置影响
+  assert_eq(c1.points[10].key, "12")
+  assert_eq(td_real_of(Some(c1.points[10].x)), 102.0)
+  assert_eq(td_real_of(Some(c1.points[10].y)), 12.0)
+  assert_eq(c1.x_expr, "x[n]")
+  assert_eq(c1.y_expr, "y[n]")
+  assert_eq(c1.selection, "n in 1..12")
+  // 第二幅:筛选选集 → 10 点(x 筛选不重新配对 y);缺测 y[4] 同一行键跳过
+  let c2 = td_chart_val(out.results[3].value)
+  assert_eq(c2.points.length(), 10)
+  assert_eq(c2.skipped_count, 1)
+  assert_true(c2.skipped_reason.contains("n=4"))
+  assert_eq(c2.points.map(fn(p) { p.key }).join(","), "1,2,3,5,6,7,8,9,10,11")
+  // 第三幅:cos/sin 4 点
+  let c4 = td_chart_val(out.results[4].value)
+  assert_eq(c4.points.length(), 4)
+  assert_eq(c4.skipped_count, 0)
+  assert_eq(c4.points.map(fn(p) { p.key }).join(","), "0,1,2,3")
+  assert_true(td_close(td_real_of(Some(c4.points[0].x)), 1.0))
+  assert_true(td_close(td_real_of(Some(c4.points[1].x)), @math.cos(1.0)))
+  assert_true(td_close(td_real_of(Some(c4.points[1].y)), @math.sin(1.0)))
+  // 手动初始化 3 点
+  let cm = td_chart_val(out.results[5].value)
+  assert_eq(cm.mode, "manual")
+  assert_eq(cm.points.length(), 3)
+  assert_eq(cm.points[0].key, "p1")
+  assert_eq(td_real_of(Some(cm.points[2].y)), 9.0)
+  // JSON 形状:New fields
+  let cj = value_to_json(VChart(c1)).stringify()
+  assert_true(cj.contains("\"skippedCount\":1"))
+  assert_true(cj.contains("\"xExpr\":\"x[n]\""))
+  assert_true(cj.contains("\"selection\":\"n in 1..12\""))
+  assert_true(cj.contains("\"xMin\":10"))
+}
+
+///|
+test "r2 e2e: 表格数据源 scatter(x in t)跳过缺测/未选中;数组原键筛选" {
+  if !td_a_syntax_ready() || !td_b_arrays_ready() {
+    println("SKIP(r2-d): 真实内核表格数据源 scatter 端到端等待 A/B 合入")
+    return
+  }
+  let tsrc = "table[\n  n in 1..12\n  x[n], x[n] < 100\n  y[n]\n]"
+  let out = td_run([
+    ("x", "x = {10,20,30,40,50,60,70,80,90,95,99,102}"),
+    ("y", "y = {1,2,3,_,5,6,7,8,9,10,11,12}"),
+    ("tbl", "t = " + tsrc),
+    ("st", "scatter[x[n], y[n], n in t]"),
+  ])
+  assert_eq(out.errors.length(), 0)
+  let c = td_chart_val(out.results[3].value)
+  assert_eq(c.mode, "formula")
+  assert_eq(c.points.length(), 10)
+  assert_eq(c.skipped_count, 2)
+  assert_eq(c.points.map(fn(p) { p.key }).join(","), "1,2,3,5,6,7,8,9,10,11")
+  // 第 4 行 y 缺测跳过;第 12 行 x 未选中跳过
+  assert_true(c.skipped_reason.contains("n=4"))
+  assert_true(c.skipped_reason.contains("y[n]"))
+  assert_true(c.skipped_reason.contains("缺测"))
+  assert_true(c.skipped_reason.contains("n=12"))
+  assert_true(c.skipped_reason.contains("x[n]"))
+  assert_true(c.skipped_reason.contains("未选中"))
+  // 数组列向量按原行键对齐:短列尾留白、不压缩
+  let out2 = td_run([
+    ("a", "a = {1,2,3}"),
+    ("t", "table[\n  t in 1..5\n  a\n]"),
+  ])
+  assert_eq(out2.errors.length(), 0)
+  let t2 = td_table_val(out2.results[1].value)
+  assert_eq(t2.row_keys.join(","), "1,2,3,4,5")
+  assert_eq(display_state_key(t2.columns[1].cells[2].state), "valid")
+  assert_eq(td_real_of(t2.columns[1].cells[2].value), 3.0)
+  assert_eq(display_state_key(t2.columns[1].cells[3].state), "missing")
+  assert_eq(display_state_key(t2.columns[1].cells[4].state), "missing")
+  // 独立遍历与表格行键零交集 → 报错定位列(不按位置压缩拼接)
+  let out3 = td_run([
+    ("a", "a = {1,2,3}"),
+    ("t", "table[\n  t in {10,20}\n  a\n]"),
+  ])
+  assert_eq(out3.errors.length(), 1)
+  assert_eq(out3.results.length(), 1)
+  let d = out3.errors[0]
+  assert_eq(d.code, "params")
+  assert_true(d.message.contains("独立遍历无法对齐"))
+  assert_true(d.message.contains("a"))
+  assert_eq(d.line, 3)
+}
+
+///|
+test "r2 e2e: 已定义迭代器作定义域(n in it / table[it …])与表内约束错误定位" {
+  if !td_a_syntax_ready() || !td_b_arrays_ready() {
+    println("SKIP(r2-d): 真实内核迭代器定义域端到端等待 A/B 合入")
+    return
+  }
+  let out = td_run([
+    ("it", "it = n in 1..4"),
+    ("t1", "table[\n  n in it\n  n*10\n]"),
+    ("t2", "table[\n  it\n  n*10\n]"),
+  ])
+  assert_eq(out.errors.length(), 0)
+  assert_eq(out.results.length(), 3)
+  let t1 = td_table_val(out.results[1].value)
+  assert_eq(t1.row_keys.join(","), "1,2,3,4")
+  assert_eq(td_real_of(t1.columns[1].cells[0].value), 10.0)
+  assert_eq(td_real_of(t1.columns[1].cells[3].value), 40.0)
+  let t2 = td_table_val(out.results[2].value)
+  assert_eq(t2.domain_name, "n")
+  assert_eq(t2.row_keys.join(","), "1,2,3,4")
+  assert_eq(td_real_of(t2.columns[1].cells[2].value), 30.0)
+  // 约束非 Bool 的真实端到端:line 指向约束所在列行
+  let out2 = td_run([("t", "table[\n  n in 1..3\n  n, n + 1\n]")])
+  assert_eq(out2.errors.length(), 1)
+  let d = out2.errors[0]
+  assert_eq(d.code, "params")
+  assert_true(d.message.contains("约束必须返回 true 或 false"))
+  assert_true(d.message.contains("n=1"))
+  assert_eq(d.line, 3)
 }
 
 // ======================= 协议/JSON 层 =======================

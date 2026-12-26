@@ -473,9 +473,13 @@ async function runKernelE2E() {
     eok("E2E: 插入后表格已求值并渲染", await pg.locator("table.r2-table tbody tr").count() === 12, "rows=" + await pg.locator("table.r2-table tbody tr").count());
     await shot(pg, "10-e2e-inserted-table-template.png");
 
-    // 填入完整 §6 示例
-    const demoTable = ["x = {10,20,30,40,50,60,70,80,90,95,99,102}", "y = {1,2,3,_,5,6,7,8,9,10,11,12}", "table[", "  n in 1..12", "  x[n], x[n] < 100", "  y[n]", "  x[n]/10", "]"].join("\n");
-    await fillCell(0, demoTable);
+    // 填入完整 §6 示例:一个单元格一条语句(x、y、table 各自一行)
+    const xSource = "x = {10,20,30,40,50,60,70,80,90,95,99,102}";
+    const ySource = "y = {1,2,3,_,5,6,7,8,9,10,11,12}";
+    const demoTable = ["table[", "  n in 1..12", "  x[n], x[n] < 100", "  y[n]", "  x[n]/10", "]"].join("\n");
+    await fillCell(0, xSource);
+    await fillCell(1, ySource);
+    await fillCell(2, demoTable);
     await pg.waitForFunction(async () => {
       try {
         const t = (await import("/js/page.mjs")).__test;
@@ -485,6 +489,9 @@ async function runKernelE2E() {
     }, null, { timeout: 30000, polling: 150 });
     st = await getSt();
     const tcellE = st.cells.find((c) => c.result && c.result.kind === "table");
+    if (!tcellE) {
+      throw new Error("演示表格没有求值成功: " + JSON.stringify(st.cells.map((c) => ({ s: c.source.slice(0, 30), e: c.errors }))));
+    }
     eok("E2E: 演示表格 12 行、5 列(定义域 + 4 输入列)", tcellE.result.rowKeys.length === 12 && tcellE.result.columns.length === 5, JSON.stringify({ rows: tcellE.result.rowKeys.length, cols: tcellE.result.columns.length }));
     eok("E2E: rowKeys = 1..12", tcellE.result.rowKeys.join(",") === "1,2,3,4,5,6,7,8,9,10,11,12");
     const tblSection = pg.locator(`section.cell[data-cell-id="${tcellE.id}"]`);
@@ -739,8 +746,14 @@ async function runKernelE2E() {
     await pg.reload();
     await pg.waitForSelector("textarea.cell-source");
     await pg.waitForFunction(async () => { try { const t = (await import("/js/page.mjs")).__test; return t.state.kernel.mode === "worker" && t.state.cells.some((c) => c.result); } catch (e) { return false; } }, null, { timeout: 30000, polling: 200 });
-    // 若出现"未提交的草稿"横幅:内容一致则不会;直接等待结果重放完成
-    await pg.waitForFunction(async (n) => { try { const t = (await import("/js/page.mjs")).__test; return t.state.lastRunOk !== false && t.state.cells.filter((c) => c.result).length >= n - 1; } catch (e) { return false; } }, beforeReload.n, { timeout: 30000, polling: 200 });
+    // 等待结果重放完成:散点/表格组件重新出现
+    await pg.waitForFunction(async () => {
+      try {
+        const t = (await import("/js/page.mjs")).__test;
+        const kinds = t.state.cells.filter((c) => c.result).map((c) => c.result.kind);
+        return t.state.running === null && kinds.filter((k) => k === "table").length >= 1 && kinds.filter((k) => k === "scatter").length >= 3;
+      } catch (e) { return false; }
+    }, null, { timeout: 30000, polling: 200 });
     await pg.waitForTimeout(900);
     const stR = await getSt();
     const tableR = stR.cells.find((c) => c.result && c.result.kind === "table");

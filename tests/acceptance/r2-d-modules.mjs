@@ -263,6 +263,14 @@ const tableForChart = {
   ok("normalizeScatterUI: 表格 rows 字符串化", eq(scatterMod.normalizeScatterUI({ table: { tableId: "x", rows: [1, 2] } }).table.rows, ["1", "2"]));
   const st = scatterMod.normalizeScatterUISettings({ a: { mode: "manual", points: [{ x: 1, y: 2 }] }, b: {} });
   ok("scatterUI settings 只留有效项", eq(Object.keys(st), ["a"]));
+  // 只设 xMax / 只设 zoom 的条目不能丢(回归:曾只判断 xMin/yMin)
+  const st2 = scatterMod.normalizeScatterUISettings({ c: { xMax: 20 }, d: { zoom: 2 } });
+  ok("scatterUI settings 保留只设 xMax / 只缩放 的条目", st2.c && st2.c.xMax === 20 && st2.d && st2.d.zoom === 2, JSON.stringify(st2));
+  // extractTablePoints.xKey/yKey 为真实列键(供默认列回写 UI)
+  const kt = scatterMod.extractTablePoints(tableForChart, { tableId: "c_t", xCol: "", yCol: "", rows: null });
+  ok("extractTablePoints 返回解析后的真实列键 c1/c2(默认两列)", kt.xKey === "c1" && kt.yKey === "c2" && kt.points.length === 2, JSON.stringify({ x: kt.xKey, y: kt.yKey }));
+  const kt2 = scatterMod.extractTablePoints(tableForChart, { tableId: "c_t", xCol: "c2", yCol: "c1", rows: null });
+  ok("extractTablePoints 尊重显式列配置(c2 为 x,c1 为 y)", kt2.xKey === "c2" && kt2.yKey === "c1" && kt2.points[0].x === 2 && kt2.points[0].y === 10, JSON.stringify(kt2.points[0]));
 }
 
 console.log(`\n[r2-d-modules] passed ${passed}, failed ${failed}`);

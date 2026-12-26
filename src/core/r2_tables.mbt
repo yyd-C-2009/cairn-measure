@@ -1144,24 +1144,74 @@ fn r2_eval_table(
   scope : Map[String, Value],
 ) -> Result[Value, Diagnostic] {
   // ---- 1. 首行定义域 ----
-  let spec = match r2_parse_domain_text(node.domain_text) {
-    Ok(s) => s
-    Err(msg) =>
-      return Err(
-        {
-          code: "syntax",
-          cell: ctx.cell,
-          line: node.domain_line,
-          col_start: 1,
-          col_end: if node.domain_text.length() + 1 > 2 {
-            node.domain_text.length() + 1
-          } else {
-            2
+  let mut spec : R2DomainSpec = { name: "", collection: "", coll_col: 1 }
+  match r2_parse_domain_text(node.domain_text) {
+    Ok(s) => spec = s
+    Err(msg) => {
+      let dt = r2_trim(node.domain_text)
+      if r2_is_ident(dt) {
+        // 兼容:首行直接写已定义的迭代器变量(`it = n in 1..12` 后 `table[it …]`)。
+        // 与 `n in it` 等价:迭代器自身的绑定名作为定义域变量,行键取 item.key。
+        match parse_expr_source(ctx.cell, dt) {
+          Err(d) =>
+            return Err(
+              r2_map_diag(
+                ctx,
+                d,
+                node.domain_line,
+                1,
+                "table 首行定义域: ",
+                "",
+              ),
+            )
+          Ok(ve) =>
+            match eval_expr(ctx, ve, scope) {
+              Ok(VIter(it)) => {
+                spec = { name: it.name, collection: dt, coll_col: 1 }
+              }
+              Ok(other) =>
+                return Err(
+                  {
+                    code: "params",
+                    cell: ctx.cell,
+                    line: node.domain_line,
+                    col_start: 1,
+                    col_end: dt.length() + 1,
+                    message: "table 首行「\{dt}」不是已定义的迭代器(得到 \{value_kind(other)})",
+                    hint: "首行写成 `n in 1..12`、`n in it`,或先 `it = n in 1..12` 再写 `table[it …]`",
+                  },
+                )
+              Err(d) =>
+                return Err(
+                  r2_map_diag(
+                    ctx,
+                    d,
+                    node.domain_line,
+                    1,
+                    "table 首行定义域: ",
+                    "",
+                  ),
+                )
+            }
+        }
+      } else {
+        return Err(
+          {
+            code: "syntax",
+            cell: ctx.cell,
+            line: node.domain_line,
+            col_start: 1,
+            col_end: if node.domain_text.length() + 1 > 2 {
+              node.domain_text.length() + 1
+            } else {
+              2
+            },
+            message: "table 首行定义域无效:\{msg}",
+            hint: "首行示例:`n in 1..12`、`t in {0.1,0.2,0.5}`、`n in it` 或 `it`(it 为已定义迭代器)",
           },
-          message: "table 首行定义域无效:\{msg}",
-          hint: "首行示例:`n in 1..12`、`t in {0.1,0.2,0.5}`、`n in it`(it 为已定义迭代器)",
-        },
-      )
+        )
+      }
+    }
   }
   let coll_expr = match parse_expr_source(ctx.cell, spec.collection) {
     Err(d) =>

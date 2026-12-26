@@ -147,7 +147,9 @@ export function normalizeScatterUISettings(raw) {
   if (!raw || typeof raw !== "object") return out;
   for (const id of Object.keys(raw)) {
     const ui = normalizeScatterUI(raw[id]);
-    if (ui.mode || ui.title || ui.points || ui.table || ui.xMin !== null || ui.yMin !== null) out[id] = ui;
+    // 注意:只设了 xMax/yMax 或只缩放过的条目也必须保留(不能只判断 xMin/yMin)
+    if (ui.mode || ui.title || ui.points || ui.table || ui.xMin !== null || ui.xMax !== null ||
+      ui.yMin !== null || ui.yMax !== null || ui.zoom !== 1) out[id] = ui;
   }
   return out;
 }
@@ -215,9 +217,9 @@ function rowKeysOf(tableData) {
 }
 
 function pickDefaultColumns(cols) {
-  const real = cols.filter((c) => !(c.key === "n" && cols.length > 1) || true);
-  const list = cols.length ? cols : [];
+  const list = Array.isArray(cols) ? cols : [];
   if (!list.length) return { xCol: "", yCol: "" };
+  // 第一列是定义域列;默认取前两个非定义域列作 x/y(只有一个输入列时两轴同列)
   const nonDomain = list.length > 1 ? list.slice(1) : list;
   if (nonDomain.length >= 2) return { xCol: nonDomain[0].key, yCol: nonDomain[1].key };
   return { xCol: nonDomain[0].key, yCol: nonDomain[0].key };
@@ -230,7 +232,7 @@ function pickDefaultColumns(cols) {
  * @returns {{points:Array, skipped:string[], xUnit:string, yUnit:string, xLabel:string, yLabel:string, totalRows:number, selectedRows:number, error:string}}
  */
 export function extractTablePoints(tableData, tableCfg) {
-  const out = { points: [], skipped: [], xUnit: "", yUnit: "", xLabel: "", yLabel: "", totalRows: 0, selectedRows: 0, error: "" };
+  const out = { points: [], skipped: [], xUnit: "", yUnit: "", xLabel: "", yLabel: "", xKey: "", yKey: "", totalRows: 0, selectedRows: 0, error: "" };
   const cols = tableData && Array.isArray(tableData.columns) ? tableData.columns : [];
   const keys = rowKeysOf(tableData);
   out.totalRows = keys.length;
@@ -243,6 +245,8 @@ export function extractTablePoints(tableData, tableCfg) {
     if (!xCol) xCol = cols.find((c) => c.key === d.xCol) || cols[0];
     if (!yCol) yCol = cols.find((c) => c.key === d.yCol) || cols[0];
   }
+  out.xKey = xCol.key;
+  out.yKey = yCol.key;
   out.xLabel = xCol.name || xCol.key;
   out.yLabel = yCol.name || yCol.key;
   out.xUnit = xCol.unit || "";
@@ -345,10 +349,11 @@ export function computeScatterModel(data, rawUI, tableResults) {
       const cols = (found.data && found.data.columns) || [];
       const cfg2 = cfg || { tableId: found.cellId, xCol: "", yCol: "", rows: null };
       const ext = extractTablePoints(found.data, cfg2);
+      // 用 extractTablePoints 解析出的真实列键(默认两列/无效配置回退后),避免把列名当列键
       model.table = {
         tableId: found.cellId,
-        xCol: cfg2.xCol || (cols.find((c) => c.key === ext.xLabel) || {}).key || (cols[0] && cols[0].key) || "",
-        yCol: cfg2.yCol || (cols.find((c) => c.key === ext.yLabel) || {}).key || (cols[0] && cols[0].key) || "",
+        xCol: ext.xKey || cfg2.xCol || (cols[0] && cols[0].key) || "",
+        yCol: ext.yKey || cfg2.yCol || (cols[0] && cols[0].key) || "",
         rows: Array.isArray(cfg2.rows) ? cfg2.rows.slice() : null,
       };
       model.tableData = found.data;

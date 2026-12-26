@@ -618,7 +618,7 @@ function tableUiOf(cellId) {
 function scatterUiOf(cellId) {
   const ps = state.projectSettings || (state.projectSettings = {});
   if (!ps.scatterUI || typeof ps.scatterUI !== "object") ps.scatterUI = {};
-  if (!ps.scatterUI[cellId] || typeof ps.scatterUI[cellId] !== "object") ps.scatterUI[cellId] = normalizeScatterUI(null);
+  ps.scatterUI[cellId] = normalizeScatterUI(ps.scatterUI[cellId]);
   return ps.scatterUI[cellId];
 }
 
