@@ -33,6 +33,10 @@ priv enum Expr {
   EIndex(Expr, Array[Expr], Span) // 后缀多下标 b[2][3] 的链式索引
   EProperty(Expr, String, Span) // .len / .shape / .clear
   ETable(TableNode, Span) // table[...] 的结构化节点(D 消费)
+  // ---- R2-A 追加(lead 知会):谓词箭头 `x -> body` / `{u,v,w} -> body`。----
+  // params 按序为参数名;解构形式由解析器展平为名字列表。
+  // 求值由 B 在筛选/索引处绑定 params 后对 body 调 eval_expr;独立求值报 params。
+  EArrow(Array[String], Expr, Span)
 }
 
 ///|
@@ -75,6 +79,7 @@ fn span_of(e : Expr) -> Span {
     EIndex(_, _, s) => s
     EProperty(_, _, s) => s
     ETable(_, s) => s
+    EArrow(_, _, s) => s
   }
 }
 

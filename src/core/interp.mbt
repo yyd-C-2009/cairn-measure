@@ -41,6 +41,200 @@ fn empty_scope() -> Map[String, Value] {
 }
 
 ///|
+/// 读取预声明的持续约束信息(供 C 的量纲推断使用)。
+fn lookup_decl(ctx : Ctx, name : String) -> VarInfo? {
+  match ctx.env.get("$decl$\{name}") {
+    Some(VVar(info)) => Some(info)
+    _ => None
+  }
+}
+
+///|
+/// 值的中文类型描述(诊断用)。
+fn describe_value_kind(v : Value) -> String {
+  match v {
+    VInt(_) => "整数"
+    VReal(_) => "实数"
+    VMeasure(_) => "测量量"
+    VSeq(_) => "序列"
+    VFormula(_) => "公式"
+    VBool(_) => "布尔值"
+    VMissing => "缺测"
+    VArray(_) => "数组"
+    VIter(_) => "迭代器"
+    VTable(_) => "表格"
+    VChart(_) => "散点图"
+    VSolution(_) => "解集"
+    VVar(_) => "未赋值声明"
+  }
+}
+
+///|
+fn bool_operand_error(
+  ctx : Ctx,
+  span : Span,
+  opname : String,
+  v : Value,
+) -> Diagnostic {
+  ctx_diag(
+    ctx,
+    "params",
+    span,
+    "\{opname} 的操作数必须是布尔值,收到\{describe_value_kind(v)}",
+    "条件必须是布尔值;数值比较写成 1 < 2 这样的链",
+  )
+}
+
+///|
+/// 值的量纲指纹:数值为 ""(无量纲),测量量按其显示单位。
+fn value_dim_key_of(
+  ctx : Ctx,
+  v : Value,
+  span : Span,
+) -> Result[String, Diagnostic] {
+  match v {
+    VInt(_) | VReal(_) => Ok("")
+    VMeasure(m) =>
+      match unit_dim_key(m.unit) {
+        Err(s) => Err(ctx_diag(ctx, "dimension", span, s, ""))
+        Ok(k) => Ok(k)
+      }
+    other =>
+      Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span,
+          "比较需要数值或测量量,收到\{describe_value_kind(other)}",
+          "",
+        ),
+      )
+  }
+}
+
+///|
+/// 比较用的中心值(VInt/VReal 折成实数;测量量取规范中心)。
+fn value_center_of(v : Value) -> Double {
+  match v {
+    VInt(i) => i.to_double()
+    VReal(d) => d
+    VMeasure(m) => m.center_canonical
+    _ => 0.0
+  }
+}
+
+///|
+/// 显示单位标签(量纲诊断用)。
+fn value_unit_label(v : Value) -> String {
+  match v {
+    VMeasure(m) => b_unit_label(m.unit)
+    _ => "无量纲"
+  }
+}
+
+///|
+/// 单对比较:数值按规范中心比较(同量纲即自动换算);布尔只支持 ==/!=。
+fn compare_pair(
+  ctx : Ctx,
+  op : String,
+  a : Value,
+  b : Value,
+  span : Span,
+) -> Result[Bool, Diagnostic] {
+  match (a, b) {
+    (VBool(x), VBool(y)) =>
+      if op == "==" {
+        Ok(x == y)
+      } else if op == "!=" {
+        Ok(x != y)
+      } else {
+        Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span,
+            "布尔值只能用 == 或 != 比较",
+            "",
+          ),
+        )
+      }
+    (VBool(_), _) | (_, VBool(_)) =>
+      Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span,
+          "比较需要数值或测量量,布尔值只能与布尔值比较",
+          "",
+        ),
+      )
+    _ => {
+      let da = match value_dim_key_of(ctx, a, span) {
+        Err(d) => return Err(d)
+        Ok(k) => k
+      }
+      let db = match value_dim_key_of(ctx, b, span) {
+        Err(d) => return Err(d)
+        Ok(k) => k
+      }
+      if da != db {
+        return Err(
+          ctx_diag(
+            ctx,
+            "dimension",
+            span,
+            "量纲不一致:无法比较 \{value_unit_label(a)} 与 \{value_unit_label(b)}",
+            "先换算成相同单位,如 1 m 与 90 cm",
+          ),
+        )
+      }
+      let ca = value_center_of(a)
+      let cb = value_center_of(b)
+      Ok(match op {
+        "<" => ca < cb
+        "<=" => ca <= cb
+        ">" => ca > cb
+        ">=" => ca >= cb
+        "==" => ca == cb
+        "!=" => ca != cb
+        _ => false
+      })
+    }
+  }
+}
+
+///|
+/// 比较链求值:操作数从左到右各求值一次,相邻对惰性短路(遇假即停,
+/// 不再求值后续操作数)。各相邻量同量纲自动换算,不兼容报 dimension。
+fn eval_compare_chain(
+  ctx : Ctx,
+  operands : Array[Expr],
+  ops : Array[String],
+  span : Span,
+  scope : Map[String, Value],
+) -> Result[Value, Diagnostic] {
+  let mut left = match eval_expr(ctx, operands[0], scope) {
+    Err(d) => return Err(d)
+    Ok(v) => v
+  }
+  for i in 0..<ops.length() {
+    let right = match eval_expr(ctx, operands[i + 1], scope) {
+      Err(d) => return Err(d)
+      Ok(v) => v
+    }
+    let ok = match compare_pair(ctx, ops[i], left, right, span) {
+      Err(d) => return Err(d)
+      Ok(b) => b
+    }
+    if !ok {
+      return Ok(VBool(false))
+    }
+    left = right
+  }
+  Ok(VBool(true))
+}
+
+///|
 /// 内核入口:每个 run 从空环境开始,按序执行;遇错停止,只保留此前结果。
 pub fn run_cells(cells : Array[CellInput]) -> RunOutcome {
   let env : Map[String, Value] = Map([])
@@ -84,10 +278,66 @@ fn exec_stmt(ctx : Ctx, stmt : Stmt) -> Result[Value, Diagnostic] {
       match eval_expr(ctx, e, empty_scope()) {
         Err(d) => Err(d)
         Ok(v) => {
-          ctx.env[name] = v
+          // 预声明的持续量纲约束:可换算,不可改量纲
+          let stored : Value = match ctx.env.get("$decl$\{name}") {
+            Some(VVar(info)) =>
+              if info.unit.length() > 0 {
+                match v {
+                  VMeasure(m) => {
+                    let dk = match unit_dim_key(m.unit) {
+                      Err(s) =>
+                        return Err(ctx_diag(ctx, "dimension", span_of(e), s, ""))
+                      Ok(k) => k
+                    }
+                    if dk != info.dim_key {
+                      return Err(
+                        ctx_diag(
+                          ctx,
+                          "dimension",
+                          span_of(e),
+                          "\{name} 已声明为 \{info.unit_text},赋值量纲必须一致(收到 \{b_unit_label(m.unit)})",
+                          "可换算单位(如 300 cm → 3 m),不能改变量纲",
+                        ),
+                      )
+                    }
+                    match m_convert(m, info.unit) {
+                      Ok(m2) => VMeasure(m2)
+                      Err(s) =>
+                        return Err(
+                          ctx_diag(ctx, "dimension", span_of(e), s, ""),
+                        )
+                    }
+                  }
+                  VInt(_) | VReal(_) =>
+                    return Err(
+                      ctx_diag(
+                        ctx,
+                        "dimension",
+                        span_of(e),
+                        "\{name} 已声明为 \{info.unit_text},赋值需要相同量纲",
+                        "试试 3 \{info.unit_text}",
+                      ),
+                    )
+                  other =>
+                    return Err(
+                      ctx_diag(
+                        ctx,
+                        "params",
+                        span_of(e),
+                        "\{name} 已声明为 \{info.unit_text},不能赋 \{describe_value_kind(other)}",
+                        "",
+                      ),
+                    )
+                }
+              } else {
+                v
+              }
+            _ => v
+          }
+          ctx.env[name] = stored
           // 变量与公式同namespace:后写覆盖同名公式
           let _ = ctx.formulas.remove(name)
-          Ok(v)
+          Ok(stored)
         }
       }
     SDef(name, params, body, span) => {
@@ -119,8 +369,37 @@ fn exec_stmt(ctx : Ctx, stmt : Stmt) -> Result[Value, Diagnostic] {
       Ok(VFormula(FormulaSig::{ name, params, outputs, }))
     }
     SDecl(name, unit, span) => {
-      let _ = (name, unit)
-      Err(ctx_diag(ctx, "syntax", span, "var 声明尚未接入", ""))
+      // var 预声明:未赋值以 VVar(info) 存入 env(读取必须报错,不等于零)。
+      // 持续量纲约束另存于 "$decl$"+名称(用户名不可能含 $,无碰撞),
+      // 供后续赋值校验与 C 的量纲推断读取(lookup_decl)。
+      if ctx.env.get(name) is Some(_) {
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span,
+            "名称 \{name} 已定义,不能重复声明",
+            "如需换算请直接赋值",
+          ),
+        )
+      }
+      let atoms : Array[UnitAtom] = match unit {
+        Some(a) => a
+        None => []
+      }
+      let dk = match unit_dim_key(atoms) {
+        Err(s) => return Err(ctx_diag(ctx, "dimension", span, s, ""))
+        Ok(k) => k
+      }
+      let info : VarInfo = {
+        name,
+        unit: atoms,
+        unit_text: unit_display(atoms),
+        dim_key: dk,
+      }
+      ctx.env[name] = VVar(info)
+      ctx.env["$decl$\{name}"] = VVar(info)
+      Ok(VVar(info))
     }
     SExpr(e) => {
       // 顶层带回写调用:独立语句才允许;语句级没有局部作用域
@@ -236,6 +515,18 @@ fn eval_expr(
         i -= 1
       }
       match ctx.env.get(name) {
+        Some(VVar(info)) => {
+          let _ = info
+          return Err(
+            ctx_diag(
+              ctx,
+              "undefined",
+              span,
+              "\{name} 已声明但尚未赋值",
+              "未赋值不等于 0;先赋值,或作为 solve/nsolve 的未知量使用",
+            ),
+          )
+        }
         Some(v) => return Ok(v)
         None => ()
       }
@@ -252,6 +543,10 @@ fn eval_expr(
       }
       if ascii_eq_ci(name, "pi") {
         return Ok(VReal(pi_value()))
+      }
+      if ascii_eq_ci(name, "e") {
+        // 欧拉常量(与 pi 同路径,忽略 ASCII 大小写);1e-3 词法不受影响
+        return Ok(VReal(2.718281828459045))
       }
       match reserved_kind(name) {
         Some(kind) =>
@@ -271,13 +566,55 @@ fn eval_expr(
       }
     }
     EBinop(op, l, r, span) =>
-      match eval_expr(ctx, l, scope) {
-        Err(d) => Err(d)
-        Ok(lv) =>
-          match eval_expr(ctx, r, scope) {
-            Err(d) => Err(d)
-            Ok(rv) => binop_vals(ctx, op, lv, rv, span)
-          }
+      if op == "&&" {
+        // 短路:左侧为假时右侧不求值
+        match eval_expr(ctx, l, scope) {
+          Err(d) => Err(d)
+          Ok(VBool(false)) => Ok(VBool(false))
+          Ok(VBool(true)) =>
+            match eval_expr(ctx, r, scope) {
+              Err(d) => Err(d)
+              Ok(VBool(b)) => Ok(VBool(b))
+              Ok(other) =>
+                Err(bool_operand_error(ctx, span, "&&/and", other))
+            }
+          Ok(other) => Err(bool_operand_error(ctx, span, "&&/and", other))
+        }
+      } else if op == "||" {
+        // 短路:左侧为真时右侧不求值
+        match eval_expr(ctx, l, scope) {
+          Err(d) => Err(d)
+          Ok(VBool(true)) => Ok(VBool(true))
+          Ok(VBool(false)) =>
+            match eval_expr(ctx, r, scope) {
+              Err(d) => Err(d)
+              Ok(VBool(b)) => Ok(VBool(b))
+              Ok(other) =>
+                Err(bool_operand_error(ctx, span, "||/or", other))
+            }
+          Ok(other) => Err(bool_operand_error(ctx, span, "||/or", other))
+        }
+      } else if op == "xor" {
+        // 二元异或:两侧都求值
+        match eval_expr(ctx, l, scope) {
+          Err(d) => Err(d)
+          Ok(VBool(a)) =>
+            match eval_expr(ctx, r, scope) {
+              Err(d) => Err(d)
+              Ok(VBool(b)) => Ok(VBool(a != b))
+              Ok(other) => Err(bool_operand_error(ctx, span, "xor", other))
+            }
+          Ok(other) => Err(bool_operand_error(ctx, span, "xor", other))
+        }
+      } else {
+        match eval_expr(ctx, l, scope) {
+          Err(d) => Err(d)
+          Ok(lv) =>
+            match eval_expr(ctx, r, scope) {
+              Err(d) => Err(d)
+              Ok(rv) => binop_vals(ctx, op, lv, rv, span)
+            }
+        }
       }
     ENeg(x, span) =>
       match eval_expr(ctx, x, scope) {
@@ -294,10 +631,24 @@ fn eval_expr(
     EProperty(base, property, span) =>
       r2_eval_property(ctx, base, property, span, scope)
     ETable(node, span) => r2_eval_table(ctx, node, span, scope)
-    ECompare(_, _, span) =>
-      Err(ctx_diag(ctx, "syntax", span, "比较链尚未接入", ""))
-    ENot(_, span) =>
-      Err(ctx_diag(ctx, "syntax", span, "逻辑非尚未接入", ""))
+    ENot(x, span) =>
+      match eval_expr(ctx, x, scope) {
+        Err(d) => Err(d)
+        Ok(VBool(b)) => Ok(VBool(!b))
+        Ok(other) => Err(bool_operand_error(ctx, span, "not/!", other))
+      }
+    ECompare(operands, ops, span) =>
+      eval_compare_chain(ctx, operands, ops, span, scope)
+    EArrow(_, _, span) =>
+      Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span,
+          "箭头谓词只能用于数组筛选/迭代参数,不能单独求值",
+          "如 a[x -> x > 0]",
+        ),
+      )
     ERange(_, _, _, span) =>
       Err(
         ctx_diag(
@@ -350,6 +701,17 @@ fn eval_call(
   if ascii_eq_ci(name, "pi") {
     return Err(
       ctx_diag(ctx, "params", span, "pi 是常量,不能作为函数调用", ""),
+    )
+  }
+  if ascii_eq_ci(name, "e") {
+    return Err(
+      ctx_diag(
+        ctx,
+        "params",
+        span,
+        "e 是常量,不能作为函数调用",
+        "指数写 e^x",
+      ),
     )
   }
   match resolve_formula(ctx, name) {
@@ -790,11 +1152,32 @@ fn eval_each(
   span : Span,
   scope : Map[String, Value],
 ) -> Result[Value, Diagnostic] {
+  if args.length() == 2 {
+    // R2 两参形式:each[表达式, 迭代器];迭代器来自 n in collection
+    match eval_expr(ctx, args[1], scope) {
+      Err(d) => return Err(d)
+      Ok(VIter(it)) =>
+        return r2_eval_each_iter(ctx, args[0], VIter(it), span, scope)
+      Ok(other) =>
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span_of(args[1]),
+            "each 两参形式的第二个参数需要是迭代器(n in …)",
+            "试试 each[a[n]^2, n in 1..4]",
+          ),
+        )
+    }
+  }
   if args.length() != 3 {
     return Err(
       ctx_diag(
-        ctx, "params", span, "each 需要三个参数:表达式、索引名、次数",
-        "试试 each[i^2, i, 10]",
+        ctx,
+        "params",
+        span,
+        "each 需要三个参数:表达式、索引名、次数(或两参:表达式、迭代器)",
+        "试试 each[i^2, i, 10] 或 each[a[n]^2, n in 1..4]",
       ),
     )
   }
