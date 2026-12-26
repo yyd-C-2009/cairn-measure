@@ -3,6 +3,9 @@
 // ±(U+00B1)与 +/-(三个码元,中间无空格)都是一个词;.. 是一个词;
 // 注释 # 到行尾;标识符以字母或汉字开头,后接字母/汉字/数字/内部下划线,
 // 恰一个尾随下划线是形参标记(x_ → 名称 x + 标记),x__ 非法。
+// R2 新增:&& || ! != < <= > >= -> @ . { } _ 与显式绝对值标记 l|| r||;
+// 数值后的 e/E 只有在后跟(可选正负号的)数字时才是指数,否则结束数值交给
+// 标识符(2e → 2*e)。u_start/u_end 记录码元偏移,供 table 源文切片。
 
 ///|
 priv enum Tok {
@@ -18,12 +21,28 @@ priv enum Tok {
   TRPar
   TLBrk
   TRBrk
+  TBraceL // {
+  TBraceR // }
   TComma
-  TDotDot
+  TDot // .
+  TDotDot // ..
   TEqEq
   TEq
   TColonEq
   TPm // ± 或 +/-
+  TLess // <
+  TLessEq // <=
+  TGreater // >
+  TGreaterEq // >=
+  TBang // !
+  TBangEq // !=
+  TAmpAmp // &&
+  TBarBar // ||
+  TAbsOpen // l||
+  TAbsClose // r||
+  TArrow // ->
+  TAt // @
+  TMissing // _
   TEof
 }
 
@@ -34,6 +53,8 @@ priv struct Token {
   col_start : Int32
   col_end : Int32
   gap : Bool // 与上一个 token 之间隔有空白或注释
+  u_start : Int32 // 码元起点(源文切片用)
+  u_end : Int32 // 码元终点
 }
 
 ///|
@@ -244,21 +265,38 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
     }
     let tl = st.line
     let tc = st.col
+    let us = st.pos
     let cp = lex_peek_cp(st)
     if cp < 0 {
-      toks.push({ tok: TEof, line: tl, col_start: tc, col_end: tc, gap, })
+      toks.push({
+        tok: TEof,
+        line: tl,
+        col_start: tc,
+        col_end: tc,
+        gap,
+        u_start: us,
+        u_end: us,
+      })
       break
     }
     if cp_is_digit(cp) {
       match lex_number(st, cell) {
         Err(d) => return Err(d)
         Ok(tk) =>
-          toks.push({ tok: tk, line: tl, col_start: tc, col_end: st.col, gap, })
+          toks.push({
+            tok: tk,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
       }
       continue
     }
     if cp_is_ident_start(cp) {
-      match lex_ident(st, cell, tl, tc, gap) {
+      match lex_ident(st, cell, tl, tc, gap, us) {
         Err(d) => return Err(d)
         Ok(tk) => toks.push(tk)
       }
@@ -272,7 +310,15 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
           lex_unit_at(st, st.pos + 2) == 0x2D {
           st.pos += 3
           st.col += 3
-          toks.push({ tok: TPm, line: tl, col_start: tc, col_end: st.col, gap, })
+          toks.push({
+            tok: TPm,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
         } else {
           st.pos += 1
           st.col += 1
@@ -282,23 +328,50 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
             col_start: tc,
             col_end: st.col,
             gap,
+            u_start: us,
+            u_end: st.pos,
           })
         }
       0x2D => {
-        st.pos += 1
-        st.col += 1
-        toks.push({
-          tok: TMinus,
-          line: tl,
-          col_start: tc,
-          col_end: st.col,
-          gap,
-        })
+        // '-' 或 '->'
+        if lex_unit_at(st, st.pos + 1) == 0x3E {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TArrow,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({
+            tok: TMinus,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        }
       }
       0x2A => {
         st.pos += 1
         st.col += 1
-        toks.push({ tok: TStar, line: tl, col_start: tc, col_end: st.col, gap, })
+        toks.push({
+          tok: TStar,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
       }
       0x2F => {
         st.pos += 1
@@ -309,6 +382,8 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
           col_start: tc,
           col_end: st.col,
           gap,
+          u_start: us,
+          u_end: st.pos,
         })
       }
       0x5E => {
@@ -320,27 +395,87 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
           col_start: tc,
           col_end: st.col,
           gap,
+          u_start: us,
+          u_end: st.pos,
         })
       }
       0x28 => {
         st.pos += 1
         st.col += 1
-        toks.push({ tok: TLPar, line: tl, col_start: tc, col_end: st.col, gap, })
+        toks.push({
+          tok: TLPar,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
       }
       0x29 => {
         st.pos += 1
         st.col += 1
-        toks.push({ tok: TRPar, line: tl, col_start: tc, col_end: st.col, gap, })
+        toks.push({
+          tok: TRPar,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
       }
       0x5B => {
         st.pos += 1
         st.col += 1
-        toks.push({ tok: TLBrk, line: tl, col_start: tc, col_end: st.col, gap, })
+        toks.push({
+          tok: TLBrk,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
       }
       0x5D => {
         st.pos += 1
         st.col += 1
-        toks.push({ tok: TRBrk, line: tl, col_start: tc, col_end: st.col, gap, })
+        toks.push({
+          tok: TRBrk,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
+      }
+      0x7B => {
+        st.pos += 1
+        st.col += 1
+        toks.push({
+          tok: TBraceL,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
+      }
+      0x7D => {
+        st.pos += 1
+        st.col += 1
+        toks.push({
+          tok: TBraceR,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
       }
       0x2C => {
         st.pos += 1
@@ -351,6 +486,8 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
           col_start: tc,
           col_end: st.col,
           gap,
+          u_start: us,
+          u_end: st.pos,
         })
       }
       0x2E =>
@@ -364,6 +501,119 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
             col_start: tc,
             col_end: st.col,
             gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({
+            tok: TDot,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        }
+      0x3C => {
+        // '<' 或 '<='
+        if lex_unit_at(st, st.pos + 1) == 0x3D {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TLessEq,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({
+            tok: TLess,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        }
+      }
+      0x3E => {
+        // '>' 或 '>='
+        if lex_unit_at(st, st.pos + 1) == 0x3D {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TGreaterEq,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({
+            tok: TGreater,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        }
+      }
+      0x21 => {
+        // '!' 或 '!='(!= 优先于 !)
+        if lex_unit_at(st, st.pos + 1) == 0x3D {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TBangEq,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({
+            tok: TBang,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        }
+      }
+      0x26 => {
+        // '&&';单个 & 非法
+        if lex_unit_at(st, st.pos + 1) == 0x26 {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TAmpAmp,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
           })
         } else {
           return Err(
@@ -373,11 +623,53 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
               tl,
               tc,
               tc + 1,
-              "意外的符号 .(范围写作 起..终..步)",
+              "非法字符 &(逻辑与写作 &&,或用 and)",
               "",
             ),
           )
         }
+      }
+      0x7C => {
+        // '||';单个 | 非法(绝对值用 ||...|| 或 l||...r||)
+        if lex_unit_at(st, st.pos + 1) == 0x7C {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TBarBar,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
+        } else {
+          return Err(
+            lex_diag(
+              cell,
+              "syntax",
+              tl,
+              tc,
+              tc + 1,
+              "非法字符 |(逻辑或写作 ||,绝对值写作 ||x||)",
+              "",
+            ),
+          )
+        }
+      }
+      0x40 => {
+        st.pos += 1
+        st.col += 1
+        toks.push({
+          tok: TAt,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
+      }
       0x3D =>
         // '=' 或 '=='
         if lex_unit_at(st, st.pos + 1) == 0x3D {
@@ -389,11 +681,21 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
             col_start: tc,
             col_end: st.col,
             gap,
+            u_start: us,
+            u_end: st.pos,
           })
         } else {
           st.pos += 1
           st.col += 1
-          toks.push({ tok: TEq, line: tl, col_start: tc, col_end: st.col, gap, })
+          toks.push({
+            tok: TEq,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
         }
       0x3A =>
         // ':=' 或单独 ':'
@@ -406,6 +708,8 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
             col_start: tc,
             col_end: st.col,
             gap,
+            u_start: us,
+            u_end: st.pos,
           })
         } else {
           return Err(
@@ -423,20 +727,44 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
       0xB1 => {
         st.pos += 1
         st.col += 1
-        toks.push({ tok: TPm, line: tl, col_start: tc, col_end: st.col, gap, })
+        toks.push({
+          tok: TPm,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
       }
-      0x5F =>
-        return Err(
-          lex_diag(
-            cell,
-            "syntax",
-            tl,
-            tc,
-            tc + 1,
-            "下划线不能作为名称开头;形参要写成 name_",
-            "",
-          ),
-        )
+      0x5F => {
+        // '_' 单独出现是显式缺测;后跟名称字符仍是"下划线开头"错误
+        let nxt = lex_unit_at(st, st.pos + 1)
+        if cp_is_ident_cont(nxt) {
+          return Err(
+            lex_diag(
+              cell,
+              "syntax",
+              tl,
+              tc,
+              tc + 1,
+              "下划线不能作为名称开头;形参要写成 name_,缺测写作 _",
+              "",
+            ),
+          )
+        }
+        st.pos += 1
+        st.col += 1
+        toks.push({
+          tok: TMissing,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
+      }
       _ => {
         let w = lex_cp_width(cp)
         let shown = st.src[st.pos:st.pos + w]
@@ -453,6 +781,8 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
 fn lex_number(st : LexSt, cell : String) -> Result[Tok, Diagnostic] {
   // 已知当前位置是数字。整数部分;之后可能是 .小数 或 e/E 指数。
   // mant_i 精确累计整数位(供 ≤15 位的实数与整数路径),mant_d 供长数字。
+  // R2:e/E 只有在后跟(可选正负号的)数字时才是指数,否则结束数值,
+  // 让 e 成为普通标识符(2e → 2*e)。
   let start = st.pos
   let mut mant_i : Int64 = 0L
   let mut mant_d : Double = 0.0
@@ -550,20 +880,8 @@ fn lex_number(st : LexSt, cell : String) -> Result[Tok, Diagnostic] {
         let _ = lex_next_cp(st)
       }
       exp_val = sign * ev
-    } else {
-      // 指数位置指向 'e'
-      return Err(
-        lex_diag(
-          cell,
-          "syntax",
-          st.line,
-          st.col,
-          st.col + 1,
-          "指数不完整,如 1.0e3、1.2e-3",
-          "",
-        ),
-      )
     }
+    // 否则不消费 e:交给标识符(2e → 2*e,不破坏 1e-3)
   }
   let text = st.src[start:st.pos].to_owned()
   if !has_frac && !has_exp {
@@ -608,6 +926,7 @@ fn lex_ident(
   tl : Int32,
   tc : Int32,
   gap : Bool,
+  us : Int32,
 ) -> Result[Token, Diagnostic] {
   let start = st.pos
   while true {
@@ -629,12 +948,31 @@ fn lex_ident(
   }
   let trail = st.pos - end
   if trail == 0 {
+    // R2:显式绝对值标记 l|| / r||(标识符恰为 l/r 且紧邻 ||,无空格)
+    if (text == "l" || text == "r") &&
+      lex_unit_at(st, st.pos) == 0x7C &&
+      lex_unit_at(st, st.pos + 1) == 0x7C {
+      let open = text == "l"
+      st.pos += 2
+      st.col += 2
+      return Ok({
+        tok: if open { TAbsOpen } else { TAbsClose },
+        line: tl,
+        col_start: tc,
+        col_end: st.col,
+        gap,
+        u_start: us,
+        u_end: st.pos,
+      })
+    }
     Ok({
       tok: TIdent(text, false),
       line: tl,
       col_start: tc,
       col_end: st.col,
       gap,
+      u_start: us,
+      u_end: st.pos,
     })
   } else if trail == 1 {
     Ok({
@@ -643,6 +981,8 @@ fn lex_ident(
       col_start: tc,
       col_end: st.col,
       gap,
+      u_start: us,
+      u_end: st.pos,
     })
   } else {
     Err(
