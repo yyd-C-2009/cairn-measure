@@ -49,7 +49,8 @@ fn r2c_eval_math_arg(
 }
 
 ///|
-/// 数学函数对单个实数求值（sqrt/sin/cos 走 @math，旧测试容差内一致）。
+/// 数学函数对单个实数求值（sqrt/sin/cos/tan 走内核实现；R2.1 起 sin/cos
+/// 使用 a_math.mbt 的正交投影多项式，tan = sin/cos；反三角/exp/ln 用 @math）。
 fn r2c_math_real(
   ctx : Ctx,
   fname : String,
@@ -75,21 +76,21 @@ fn r2c_math_real(
       Ok(VReal(r))
     }
     "sin" => {
-      let r = @math.sin(d)
+      let r = trig_sin(d)
       if !d_finite(r) {
         return Err(ctx_diag(ctx, "domain", span, "sin 结果非有限", ""))
       }
       Ok(VReal(r))
     }
     "cos" => {
-      let r = @math.cos(d)
+      let r = trig_cos(d)
       if !d_finite(r) {
         return Err(ctx_diag(ctx, "domain", span, "cos 结果非有限", ""))
       }
       Ok(VReal(r))
     }
     "tan" => {
-      let c = @math.cos(d)
+      let c = trig_cos(d)
       if d_abs(c) <= r2c_tan_pole_eps {
         return Err(
           ctx_diag(
@@ -101,7 +102,7 @@ fn r2c_math_real(
           ),
         )
       }
-      let r = @math.tan(d)
+      let r = trig_sin(d) / c
       if !d_finite(r) {
         return Err(ctx_diag(ctx, "domain", span, "tan 结果非有限", ""))
       }
@@ -1113,9 +1114,9 @@ fn r2c_try_const_number(
                   None
                 }
               }
-              "sin" => Some(@math.sin(x))
-              "cos" => Some(@math.cos(x))
-              "tan" => Some(@math.tan(x))
+              "sin" => Some(trig_sin(x))
+              "cos" => Some(trig_cos(x))
+              "tan" => Some(trig_tan(x))
               "asin" => if x >= -1.0 && x <= 1.0 { Some(@math.asin(x)) } else { None }
               "acos" => if x >= -1.0 && x <= 1.0 { Some(@math.acos(x)) } else { None }
               "atan" => Some(@math.atan(x))
@@ -4140,15 +4141,15 @@ fn r2c_jet_math1(
       }
     }
     "sin" => {
-      val = @math.sin(a.v)
-      deriv = @math.cos(a.v)
+      val = trig_sin(a.v)
+      deriv = trig_cos(a.v)
     }
     "cos" => {
-      val = @math.cos(a.v)
-      deriv = -@math.sin(a.v)
+      val = trig_cos(a.v)
+      deriv = -trig_sin(a.v)
     }
     "tan" => {
-      let c = @math.cos(a.v)
+      let c = trig_cos(a.v)
       if d_abs(c) <= r2c_tan_pole_eps {
         return Err(
           ctx_diag(
@@ -4160,7 +4161,7 @@ fn r2c_jet_math1(
           ),
         )
       }
-      val = @math.sin(a.v) / c
+      val = trig_sin(a.v) / c
       deriv = 1.0 / (c * c)
     }
     "asin" => {

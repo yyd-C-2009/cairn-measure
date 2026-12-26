@@ -797,6 +797,11 @@ fn dispatch(req : Map[String, @json.Json]) -> String {
 /// JSON 协议总入口:解析请求 JSON 并按 op 分派。
 /// 任何输入都返回一条合法 JSON 字符串(绝不抛出、绝不崩溃)。
 pub fn handle_request(request_json : String) -> String {
+  // R2.1 导出协议(figure_tikz / report_latex):由导出模块自行解析;非导出 op → None。
+  match r2_handle_export_request(request_json) {
+    Some(resp) => return resp
+    None => ()
+  }
   let parsed = Ok(@json.parse(request_json)) catch { e => Err(e) }
   match parsed {
     Ok(@json.Json::Object(req)) => dispatch(req)

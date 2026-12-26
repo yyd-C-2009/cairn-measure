@@ -39,13 +39,15 @@
  *       读取路径(loadTask/exportTask/restoreRevision/loadDraft/duplicateTask)做防御性规范化:
  *       非法形状的字段/条目被丢弃而不是让页面崩溃。
  *       草稿(saveDraft/loadDraft)不做严格拒绝,只宽容保留合法形状的可选字段。
- *       labels 校验:id 非空且唯一、name 非空、target{cellId 非空字符串, kind ∈
- *       row|formula|result|table|chart|layer, layerId? 非空字符串}, origin? 字符串。
+ *       labels 校验:id 非空且唯一、name 非空、target{cellId 字符串(空串=目标缺失的
+ *       损坏态,保留), kind ∈ row|formula|result|table|chart|layer,
+ *       layerId? 字符串(空串按缺失处理,保留)}, origin? 字符串。
  *       captions:{cellId: 字符串}。refBindings:{blockKey: [{name: 字符串,
  *       labelId: 字符串|null}]};labelId 缺省按 null(未绑定)规范化。
  *       refBindings 的 labelId 可指向不存在的标签、labels 的 target 可指向已删除的
- *       单元格/图层(失效/孤儿是合法状态,导入不拒绝)。layer kind 缺 layerId 也按
- *       “待修复的失效标签”接受(轻校验;契约 §2 的“layer 必填 layerId”由前端生成时保证)。
+ *       单元格/图层(失效/孤儿是合法状态,导入不拒绝)。layer kind 缺 layerId / layerId:""
+ *       也按“待修复的失效标签”接受并原样保留(轻校验;契约 §2 的“layer 必填 layerId”
+ *       是语义有效性,由 refs/前端按失效原因处理;lead 已裁决不因它拒绝导入)。
  *   - commitRevision 做乐观并发检查:baseRevision ≠ 当前 revision → 返回
  *     {ok:false, conflict:true, serverRevision, serverDoc, copyId}
  *     并把提交内容另存为一份新任务副本(copyId,标题带"（冲突副本）"),
@@ -413,10 +415,13 @@ function normalizeLabelEntry(raw) {
   if (typeof raw.name !== "string" || raw.name.trim() === "") return null;
   const t = raw.target;
   if (!isPlainObject(t)) return null;
-  if (!isNonEmptyString(t.cellId)) return null;
+  // cellId 可为空串(部分/损坏 target 的保留态;由 refs 编号给“标签目标缺少 cellId”);
+  // 只有非字符串才丢弃。kind 仍须是 6 类白名单之一。
+  if (typeof t.cellId !== "string") return null;
   if (typeof t.kind !== "string" || LABEL_KINDS.indexOf(t.kind) < 0) return null;
   const target = { cellId: t.cellId, kind: t.kind };
-  if (isNonEmptyString(t.layerId)) target.layerId = t.layerId;
+  // layerId 字符串原样保留(含空串;D 最终 normalizer 也保留 target 上的字符串 layerId)。
+  if (typeof t.layerId === "string") target.layerId = t.layerId;
   const out = { id: raw.id, name: raw.name, target: target };
   if (typeof raw.origin === "string") out.origin = raw.origin;
   return out;
@@ -525,14 +530,20 @@ function validateLabels(labels, errors) {
     if (!isPlainObject(raw.target)) {
       errors.push(makeDiag("file", where + ".target 必须是对象 {cellId,kind[,layerId]}", ""));
     } else {
-      if (!isNonEmptyString(raw.target.cellId)) {
-        errors.push(makeDiag("file", where + ".target.cellId 必须是非空字符串", "目标单元格可指向已删除的行(孤儿标签是合法状态)"));
+      if (typeof raw.target.cellId !== "string") {
+        errors.push(
+          makeDiag(
+            "file",
+            where + ".target.cellId 必须是字符串",
+            "空串=目标缺失的损坏/待修复态,保留;指向已删除行的孤儿标签也是合法状态",
+          ),
+        );
       }
       if (typeof raw.target.kind !== "string" || LABEL_KINDS.indexOf(raw.target.kind) < 0) {
         errors.push(makeDiag("file", where + ".target.kind 必须是 " + LABEL_KINDS.join("|") + " 之一", ""));
       }
-      if (raw.target.layerId !== undefined && !isNonEmptyString(raw.target.layerId)) {
-        errors.push(makeDiag("file", where + ".target.layerId 必须是非空字符串(可省略)", ""));
+      if (raw.target.layerId !== undefined && typeof raw.target.layerId !== "string") {
+        errors.push(makeDiag("file", where + ".target.layerId 必须是字符串(可省略;空串按缺失处理并保留)", ""));
       }
     }
     if (raw.origin !== undefined && typeof raw.origin !== "string") {

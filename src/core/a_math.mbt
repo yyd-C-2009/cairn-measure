@@ -1,6 +1,10 @@
 // A 的私有数值辅助:.checked Int64 运算、整数幂、双精度幂/sin/cos。
-// 说明:为避免改动共享的 moon.pkg 引入 @math 依赖,这里自带泰勒级数实现
-// (常规范围内误差 < 1.0e-15;超大参数的三角函数归约精度有限,已在 devlog 注明)。
+// 说明:R2.1 起 sin/cos 改为在归约区间 [-π/4, π/4] 上由积分内积
+// <f,g> = ∫_{-1}^{1} f(u) g(u) du 定义的 Legendre 正交投影多项式逼近
+// (不是泰勒展开):系数由 scripts/derive-trig-projection.py 以 80 位精度
+// 投影/换基后舍入为 double,归约用 4 段 24 位 Cody-Waite π/2 拆分。
+// |x| ≤ ~2e9 时误差 ~1e-16(1-2 ulp),更大的有限输入归约精度逐渐受限;
+// 详见 devlog/R2.1-trig.md。exp/ln 仍为自实现级数。
 
 ///|
 fn i64_add_ovf(a : Int64, b : Int64) -> Bool {
@@ -212,69 +216,164 @@ fn d_pow(a : Double, b : Double) -> Result[Double, String] {
   }
 }
 
-///|
-fn trig_sin(x : Double) -> Double {
-  // 归约到 [-π, π] 后泰勒展开
-  let pi = 3.141592653589793
-  let two_pi = 6.283185307179586
-  let mut r = x
-  if d_abs(r) > two_pi {
-    let k = (r / two_pi).to_int64()
-    r = r - k.to_double() * two_pi
-  }
-  if r > pi {
-    r = r - two_pi
-  } else if r < -pi {
-    r = r + two_pi
-  }
+// ===========================================================================
+// R2.1：sin/cos 的正交投影多项式（积分内积 / Legendre 最小二乘逼近）
+//
+//   在归约区间 r ∈ [-π/4, π/4] 上取 u = r/a, a = π/4 ∈ [-1, 1]，
+//   以积分内积 <f,g> = ∫_{-1}^{1} f(u) g(u) du 定义投影：
+//       p(u) = Σ_{n=0}^{15} c_n P_n(u),  c_n = (2n+1)/2 ∫_{-1}^{1} f(u) P_n(u) du
+//   f(u)=sin(a u)（奇函数，仅奇 n 非零）或 cos(a u)（偶函数，仅偶 n 非零）。
+//   把 P_n 展开成 u 的单项式、再用 r = a u 换成 r 的单项式，得到下面的
+//   硬编码系数。系数用 mpmath 80 位精度算好再舍入为 double；截断误差：
+//   sin ~2.6e-21、cos ~1.1e-19，远小于 double 舍入。推导与复现脚本见
+//   scripts/derive-trig-projection.py。
+//
+//   这不等于泰勒系数：高次项由投影公式决定（例如 r^15 的系数是
+//   -7.576005723380719e-13，而 -1/15! = -7.647163731819816e-13），
+//   但两者都逼近 sin/cos 到 1e-16 量级。tests_r2_trig.mbt 用积分数值求积
+//   与 Legendre 反变换验证“系数就是该投影”，并显式对比泰勒系数。
+// ===========================================================================
+
+/// 归约区间上 sin(r) 的投影多项式系数（r 的 1,3,5,...,15 次项）：
+///   sin(r) ≈ r * (c0 + c1 r² + c2 r⁴ + ... + c7 r¹⁴)
+/// 低次项舍入后与泰勒一致；高次项是投影系数（如 c7 = -7.576005723380719e-13）。
+let trig_sin_proj : Array[Double] = [
+  1.0, -0.16666666666666666, 0.008333333333333312, -0.00019841269841246965,
+  2.75573192111056e-06, -2.505210428341498e-08, 1.6058301565481514e-10,
+  -7.576005723380719e-13,
+]
+
+/// 归约区间上 cos(r) 的投影多项式系数（r 的 0,2,4,...,14 次项）：
+///   cos(r) ≈ c0 + c1 r² + c2 r⁴ + ... + c7 r¹⁴
+let trig_cos_proj : Array[Double] = [
+  1.0, -0.5, 0.0416666666666665, -0.0013888888888865924,
+  2.480158728629206e-05, -2.755731371124772e-07, 2.087565932900484e-09,
+  -1.1357152632599607e-11,
+]
+
+/// sin(r), |r| ≤ π/4：对 r² 做 Horner，最后乘 r（奇多项式，无常数项）。
+fn trig_sin_poly(r : Double) -> Double {
   let r2 = r * r
-  let mut term = r
-  let mut s = 0.0
-  let mut n = 1
-  while n <= 40 {
-    s += term
-    term = -term * r2 / ((n + 1).to_double() * (n + 2).to_double())
-    if d_abs(term) < 1.0e-18 && n > 5 {
-      break
-    }
-    n += 2
+  let mut acc = 0.0
+  let mut i = trig_sin_proj.length() - 1
+  while i >= 0 {
+    acc = acc * r2 + trig_sin_proj[i]
+    i -= 1
   }
-  s
+  r * acc
 }
 
-///|
-fn trig_cos(x : Double) -> Double {
-  let pi = 3.141592653589793
-  let two_pi = 6.283185307179586
-  let mut r = x
-  if d_abs(r) > two_pi {
-    let k = (r / two_pi).to_int64()
-    r = r - k.to_double() * two_pi
-  }
-  if r > pi {
-    r = r - two_pi
-  } else if r < -pi {
-    r = r + two_pi
-  }
+/// cos(r), |r| ≤ π/4：对 r² 做 Horner（偶多项式；常数项字面量恰为 1.0）。
+fn trig_cos_poly(r : Double) -> Double {
   let r2 = r * r
-  let mut term = 1.0
-  let mut s = 0.0
-  let mut n = 0
-  while n <= 40 {
-    s += term
-    term = -term * r2 / ((n + 1).to_double() * (n + 2).to_double())
-    if d_abs(term) < 1.0e-18 && n > 5 {
-      break
-    }
-    n += 2
+  let mut acc = 0.0
+  let mut i = trig_cos_proj.length() - 1
+  while i >= 0 {
+    acc = acc * r2 + trig_cos_proj[i]
+    i -= 1
   }
-  s
+  acc
+}
+
+/// Cody-Waite 拆分：π/2 = c0 + c1 + c2 + c3 + 1.27e-29。
+/// 每段 ≤ 24 位有效位；|x| ≲ 2e9（k ≲ 1.3e9）时 k·c_i 在 double 中精确
+/// （c0 = 6588397·2^-22，k·c0 在 k < 2^53/6588397 ≈ 1.37e9 内精确），
+/// 逐项相减可精确到 ~1e-16。|x| 更大时 k·c_i 的舍入使归约误差逐渐增大。
+let trig_pio2_c0 : Double = 1.570796251296997
+let trig_pio2_c1 : Double = 7.549789415861596e-08
+let trig_pio2_c2 : Double = 5.390302529957765e-15
+let trig_pio2_c3 : Double = 3.282003415807913e-22
+
+/// 2/π 的最近 double，用于把 x 归约到最近的 k·(π/2)。
+let trig_two_over_pi : Double = 0.6366197723675814
+
+/// 归约上限：超过此值的有限输入返回 NaN r（数学层报域错误），避免 k 超出
+/// Int64；|x| ≳ 2e15 起归约误差已很大（见 devlog/R2.1-trig.md）。
+let trig_reduce_limit : Double = 1.0e18
+
+/// 把 x 归约为 x = k·(π/2) + r，|r| ≤ π/4（k 取最近整数；恰在平局时取靠零
+/// 一侧，r=±π/4 仍在投影区间内）。非有限或 |x| 过大时 r 返回 NaN。
+fn trig_reduce(x : Double) -> (Int64, Double) {
+  if !d_finite(x) {
+    return (0L, x - x)
+  }
+  if d_abs(x) > trig_reduce_limit {
+    // 有限但超过保护上限：显式返回 NaN（不能用 x - x，那对有限 x 是 0）。
+    let inf = 1.0e308 * 10.0
+    return (0L, inf - inf)
+  }
+  let kf = x * trig_two_over_pi
+  // to_int64 向零截断，再按小数部分四舍五入到最近整数。
+  let mut k = kf.to_int64()
+  let frac = kf - k.to_double()
+  if frac > 0.5 {
+    k += 1L
+  } else if frac < -0.5 {
+    k -= 1L
+  }
+  let kd = k.to_double()
+  // 4 段 Cody-Waite：|x| ≤ ~2e9 时各乘积精确，相减精确（Sterbenz）。
+  let mut r = x - kd * trig_pio2_c0
+  r = r - kd * trig_pio2_c1
+  r = r - kd * trig_pio2_c2
+  r = r - kd * trig_pio2_c3
+  (k, r)
+}
+
+/// k mod 4 的非负余数（MoonBit 的 % 对负数保留被除数符号）。
+fn trig_quadrant(k : Int64) -> Int {
+  let q = k % 4L
+  if q < 0L {
+    let qq = q + 4L
+    qq.to_int()
+  } else {
+    q.to_int()
+  }
+}
+
+/// sin(x)：象限归约后用积分内积投影多项式求值（无 @math.sin 调用）。
+/// 特殊值：sin(0) = 0 精确（奇多项式无常数项）；sin(±π/2) = ±1（来自
+/// cos(r) 的常数项 1.0）；sin(π) 舍入为 ~1.2246e-16（与 libm 一致）。
+fn trig_sin(x : Double) -> Double {
+  let (k, r) = trig_reduce(x)
+  let q = trig_quadrant(k)
+  if q == 0 {
+    trig_sin_poly(r)
+  } else if q == 1 {
+    trig_cos_poly(r)
+  } else if q == 2 {
+    -trig_sin_poly(r)
+  } else {
+    -trig_cos_poly(r)
+  }
+}
+
+/// cos(x)：象限归约后用积分内积投影多项式求值。
+/// 特殊值：cos(0) = 1 精确（常数项字面量 1.0）；cos(π) = -1 精确。
+fn trig_cos(x : Double) -> Double {
+  let (k, r) = trig_reduce(x)
+  let q = trig_quadrant(k)
+  if q == 0 {
+    trig_cos_poly(r)
+  } else if q == 1 {
+    -trig_sin_poly(r)
+  } else if q == 2 {
+    -trig_cos_poly(r)
+  } else {
+    trig_sin_poly(r)
+  }
+}
+
+/// tan(x) = sin(x)/cos(x)，与 sin/cos 同一投影实现；极点由调用方按
+/// |cos(x)| ≤ r2c_tan_pole_eps 判定。
+fn trig_tan(x : Double) -> Double {
+  trig_sin(x) / trig_cos(x)
 }
 
 // ===========================================================================
-// R2-C 扩展：双精度初等函数（用 core 的 @math 实现，精度由平台 libm/JS Math 保证）
-// 与测量量的一阶误差传播（沿用 m_* 的 sources 结构）。
-// 旧的 d_exp/d_ln/trig_sin/trig_cos 保持不动，保证旧数值行为不回归。
+// R2-C 扩展：双精度初等函数（exp/ln/反三角用 core 的 @math 实现，精度由
+// 平台 libm/JS Math 保证）；sin/cos/tan 在 R2.1 中统一改为上面的正交投影
+// 实现。与测量量的一阶误差传播（沿用 m_* 的 sources 结构）。
 // ===========================================================================
 
 ///|
@@ -285,7 +384,7 @@ fn d_e() -> Double {
 
 ///|
 fn d_tan(x : Double) -> Double {
-  @math.tan(x)
+  trig_tan(x)
 }
 
 ///|
@@ -462,8 +561,8 @@ fn r2c_m_tan(m : Measure) -> Result[Measure, String] {
     Ok(_) => ()
   }
   let x = m.center_canonical
-  let c = @math.cos(x)
-  let s = @math.sin(x)
+  let c = trig_cos(x)
+  let s = trig_sin(x)
   if d_abs(c) <= r2c_tan_pole_eps {
     return Err(
       "定义域错误:tan 在 π/2 + kπ 处无定义(或不可导),无法传播不确定度",
