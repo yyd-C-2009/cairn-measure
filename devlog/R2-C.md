@@ -175,12 +175,17 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 
 - 命令（worktree 根目录）：
   `moon check --target-dir target/r2-c` → **0 errors**（仅有既有/未使用告警）；
-  `moon test --target-dir target/r2-c` → **113 passed / 0 failed**（旧 75 全过 +
-  `src/core/tests_r2_numeric.mbt` 新增 38 个测试块：30 个 AST 直调/纯算法 + 8 个
-  `R2C E2E ...` 端到端 run_cells 测试块）。
+  **最终（第二次 merge main 后，A/B 均已合入）**：`moon test --target-dir target/r2-c`
+  → **167 passed / 0 failed**（main 既有 128 + C 的 39 个测试块：30 个 AST 直调/纯算法 +
+  8 个 `R2C E2E ...` 端到端 run_cells 测试块 + 1 个“E2E 前置已合入”断言）。
+  `moon test -f "R2C E2E*"` → **9 passed / 0 failed**（8 个 E2E + 前置断言均实际执行；
+  前置断言 `r2c_e2e_available()==true` 防止把跳过当通过）。
+- 合并前（仅本分支，A/B 未合入）：`moon test --target-dir target/r2-c` →
+  **113 passed / 0 failed**（旧 75 + 30 AST + 8 E2E 跳过）。
 - 注意：A/B 合入 main 之前，`R2C E2E ...` 8 个测试块通过 `r2c_e2e_available()` 检测
-  A 的新语法（`{}` 数组/`var`）是否可用，不可用则**自动跳过**（当前分支它们跳过）；
-  合入后应实际执行（不得再跳过，见 §6.2）。其余测试均为**直接构造 AST** 调用
+  A 的新语法（`{}` 数组/`var`）与 B 的数组求值/索引是否可用，不可用则**自动跳过**；
+  A-only 第一次 merge 后仍跳过；第二次 merge（B 已合入）后全部实际执行并通过（§6.2）。
+  其余测试均为**直接构造 AST** 调用
   `r2_eval_math / r2_dispatch_solve("solve"/"nsolve")` 与直接调用 `r2c_*` 纯 helper。
   `tests_r2_numeric.mbt` 放在 `src/core/`（与旧 `tests_lang.mbt/tests_num.mbt` 同包；
   任务书写的 `tests_r2_numeric.mbt` 采用包内路径）。
@@ -259,11 +264,10 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 
 ## 5. 已知边界（如实标注）
 
-- **正式 `run_cells` 端到端待 merge**：截至本分支最新提交 A/B 尚未合入 main；8 个
-  `R2C E2E ...` 测试块当前自动跳过，其余为 AST 直调/纯算法测试。预集成临时副本里
-  E2E 8/8 通过（§6.1/§7），但**正式全量以 merge 后运行记录为准**。A 若再改
-  `Ctx`/`ECompare`/`SDecl`/`Expr` 结构，需 merge 后适配（已给 4 个 Expr 求值 match
-  加 wildcard 以兼容 EArrow 等新节点）。
+- **`run_cells` 端到端已在第二次 merge 后正式跑通**（§6.2）：`R2C E2E ...` 8/8 实际
+  执行并通过，前置断言证明未跳过；全量 167/167。A 若以后再改
+  `Ctx`/`ECompare`/`SDecl`/`Expr` 结构，仍需适配（已给 4 个 Expr 求值 match 加
+  wildcard 以兼容 EArrow 等新节点）。
 - 新单变量带量纲的 2–5 次多项式已支持（见 §2.3）；>5 次或含超越函数的带量纲一元方程
   报 solve 并建议 nsolve；高次不自动降级到 nsolve。
 - **单变量默认标量**：nsolve 的 `VReal`/`VMeasure` 不携带 iterations/residual/message；
@@ -334,6 +338,22 @@ moon 生成的 `src/core/pkg.generated.mbti`。
   false → 8 个 `R2C E2E ...` 测试块**跳过**（不计为端到端通过）；30 个 AST 直调测试
   与 A 的 R2 语言测试均过。旧 75 + A 新增测试全过。
 - 待 B 合入 main 后第二次 merge，确认 E2E 8/8 真正执行并通过，再填写正式端到端结果。
+
+#### 第二次 merge（A + B 均已合入 main）— 最终结果
+
+- `git merge main` → `6397825`（main 当时 `0c14ba7`，含 A `b5be927`、B `ad40dd4` +
+  lead 接续的 EArrow/集成测试修复）。
+- `moon check --target-dir target/r2-c` → **0 errors**（107 warnings）。
+- `moon test --target-dir target/r2-c` → **167 passed / 0 failed**。
+  - main 既有测试 128 全过（旧 75 + A 的 `tests_r2_lang` + B 的 `tests_r2_arrays`）；
+  - C 39 个测试块全过：30 个 AST 直调/纯算法 + 8 个 `R2C E2E ...` run_cells 端到端 +
+    1 个 `R2C E2E 前置: A 语法与 B 数组/索引已合入` 断言；
+  - `moon test -f "R2C E2E*"` → **9 passed / 0 failed**；前置断言为 true，证明 8 个 E2E
+    是**实际执行**（`solve`/`nsolve` 新语法、`s[x]` 索引、数组广播、特殊测量、错误路径
+    等）而非静默跳过。
+- 第一次 merge 后（仅 A）的 2 个非 C 预检失败（`tests_r2_lang` each 两参、
+  `tests_r2_arrays` 嵌套单位/空数组）在 main `0c14ba7` 已被 lead/B 修复，最终全量通过。
+- 当前分支 HEAD（含本记录）：见 `git log -1`；无 push、未改 main/其他 worktree。
 
 ## 7. 预集成 run_cells 探针脚本（临时副本 target/c-int，未提交）
 

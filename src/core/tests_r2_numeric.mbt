@@ -1678,6 +1678,13 @@ fn r2c_e2e_err(src : String) -> Diagnostic {
 }
 
 ///|
+test "R2C E2E 前置: A 语法与 B 数组/索引已合入（E2E 实际执行而非跳过）" {
+  // A/B 已合入 main 后必须为 true；若为 false，下面的 8 个 E2E 测试块会静默跳过，
+  // 本断言用于防止“把跳过当通过”。
+  assert_true(r2c_e2e_available())
+}
+
+///|
 test "R2C E2E 数学: 新函数/e/数组广播/并列" {
   if !r2c_e2e_available() {
     assert_true(true)
