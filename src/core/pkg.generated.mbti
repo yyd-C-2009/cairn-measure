@@ -1,0 +1,65 @@
+// Generated file, DON'T EDIT IT
+package "yangyiding/cairn-measure/src/core"
+
+// Values
+pub fn protocol_version() -> String
+
+pub fn valid_diag_code(String) -> Bool
+
+// Errors
+
+// Types and methods
+pub struct CellInput {
+  id : String
+  source : String
+}
+
+pub struct CellResult {
+  id : String
+  value : Value
+}
+
+pub struct Diagnostic {
+  code : String
+  cell : String
+  line : Int32
+  col_start : Int32
+  col_end : Int32
+  message : String
+  hint : String
+}
+
+pub struct FormulaSig {
+  name : String
+  params : Array[String]
+  outputs : Array[String]
+}
+
+pub struct Measure {
+  center_canonical : Double
+  sigma_canonical : Double
+  unit : Array[UnitAtom]
+  sources : Map[String, Double]
+}
+
+pub struct RunOutcome {
+  results : Array[CellResult]
+  errors : Array[Diagnostic]
+}
+
+pub struct UnitAtom {
+  name : String
+  power : Int32
+}
+
+pub enum Value {
+  VInt(Int64)
+  VReal(Double)
+  VMeasure(Measure)
+  VSeq(Array[Value])
+  VFormula(FormulaSig)
+}
+
+// Type aliases
+
+// Traits

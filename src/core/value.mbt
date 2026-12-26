@@ -1,0 +1,56 @@
+// 共享类型骨架 — 主代理维护。子代理只能按 CONTRACT.md / api.md 扩展,
+// 不得改动既有字段与函数签名。
+
+///|
+/// 单位原子:精确大小写的单位名(如 "m"、"cm"、"kg")与整数次幂。
+pub struct UnitAtom {
+  name : String
+  power : Int
+}
+
+///|
+/// 测量量内部表示:一律以规范单位 (m, kg, s) 存储。
+/// unit 是显示单位组合(用户书写或约去后的形式)。
+/// sources:源标识 -> 该源在规范单位下的贡献 c_i。
+pub struct Measure {
+  center_canonical : Double
+  sigma_canonical : Double
+  unit : Array[UnitAtom]
+  sources : Map[String, Double]
+}
+
+///|
+/// 公式签名:name 为公式名,params 为形参名(按序),outputs 为输出形参名。
+pub struct FormulaSig {
+  name : String
+  params : Array[String]
+  outputs : Array[String]
+}
+
+///|
+pub enum Value {
+  VInt(Int64)
+  VReal(Double)
+  VMeasure(Measure)
+  VSeq(Array[Value])
+  VFormula(FormulaSig)
+}
+
+///|
+pub struct CellInput {
+  id : String
+  source : String
+}
+
+///|
+pub struct CellResult {
+  id : String
+  value : Value
+}
+
+///|
+/// run_cells 的结果:errors 非空时表示执行失败,状态不得提交。
+pub struct RunOutcome {
+  results : Array[CellResult]
+  errors : Array[Diagnostic]
+}
