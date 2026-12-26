@@ -519,3 +519,115 @@ input, select, textarea {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* ================= R2-D 表格 / 散点图组件 ================= */
+
+.r2-host { width: min(860px, 78vw); max-width: 100%; margin-top: 4px; }
+.cell-result:has(> .r2-host) {
+  width: min(860px, 78vw);
+  margin-top: 22px;
+  padding-top: 4px;
+  text-align: left;
+  white-space: normal;
+  font-family: var(--sans);
+  font-size: 14px;
+  justify-self: stretch;
+  overflow: visible;
+}
+.cell-result:has(> .r2-host) .result-actions {
+  right: 0;
+  top: -28px;
+  opacity: 1;
+  pointer-events: auto;
+  background: transparent;
+  border-color: transparent;
+}
+.r2-render-error { color: var(--err); background: var(--err-soft); border-radius: var(--radius); padding: 8px 10px; margin-top: 6px; }
+.r2-table-root, .r2-scatter-root {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 10px 12px 12px;
+  text-align: left;
+  white-space: normal;
+  color: var(--ink);
+}
+
+/* ---------- 表格 ---------- */
+.r2-table-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; margin-bottom: 6px; }
+.r2-table-caption { font-weight: 600; color: var(--ink); font-size: 13px; }
+.r2-table-legend { font-size: 11px; color: var(--ink-2); }
+.r2-table-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.r2-col-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--paper) 55%, white); font-size: 12px; }
+.r2-col-chip.is-hidden { opacity: 0.72; border-style: dashed; }
+.r2-col-chip-label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
+.r2-col-chip-name { font-family: var(--mono); font-size: 12px; }
+.r2-col-chip input[type="checkbox"] { accent-color: var(--accent); }
+.r2-col-title { width: 96px; font-size: 12px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+.r2-col-format { font-size: 12px; padding: 2px 3px; border: 1px solid var(--line); border-radius: 4px; background: #fff; max-width: 118px; }
+.r2-table-body { overflow-x: auto; }
+table.r2-table { border-collapse: collapse; font-family: var(--mono); font-size: 13px; width: 100%; background: #fff; }
+table.r2-table th { background: #eef2f7; border: 1px solid #cfd8e3; padding: 5px 9px; font-weight: 600; white-space: nowrap; }
+table.r2-table th .r2-th-unit { font-weight: 400; color: var(--ink-2); font-size: 11px; }
+table.r2-table td { border: 1px solid #e1e6ed; padding: 4px 9px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.r2-table th.align-right, table.r2-table td.align-right { text-align: right; }
+table.r2-table th.align-left, table.r2-table td.align-left { text-align: left; }
+table.r2-table th.align-center, table.r2-table td.align-center { text-align: center; }
+table.r2-table tbody tr:nth-child(even) td { background: #fafbfd; }
+table.r2-table td.state-missing { color: var(--ink-3); font-style: italic; }
+table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-linear-gradient(135deg, #f6f3ea, #f6f3ea 4px, #fbf9f2 4px, #fbf9f2 8px); text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.r2-table-foot { margin-top: 5px; font-size: 11px; color: var(--ink-2); }
+.r2-table-tools { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; align-items: center; }
+.r2-table-tools .mini-btn { border: 1px solid var(--line); background: #fff; padding: 5px 10px; border-radius: var(--radius); }
+.r2-latex-wrap { margin-top: 6px; }
+.r2-latex-preview { font-family: var(--mono); font-size: 12px; background: #1f2a35; color: #e8eef5; border-radius: 6px; padding: 10px 12px; max-height: 260px; overflow: auto; white-space: pre; margin: 0; text-align: left; }
+.r2-latex-note { font-size: 11px; color: var(--ink-2); margin-top: 3px; }
+
+/* ---------- 散点图 ---------- */
+.r2-scatter-bar, .r2-scatter-viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 5px; }
+.r2-scatter-field, .r2-range-field, .r2-formula-field { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.r2-field-label { color: var(--ink-2); font-size: 11px; white-space: nowrap; }
+.r2-scatter-root input[type="text"], .r2-scatter-root input[type="number"], .r2-scatter-root select, .r2-scatter-root textarea {
+  border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; font-size: 12px; background: #fff; color: var(--ink);
+}
+.r2-scatter-title { width: 170px; }
+.r2-range-input { width: 74px; font-family: var(--mono); }
+.r2-scatter-viewbar .mini-btn, .r2-manual-controls .mini-btn, .r2-row-btns .mini-btn, .r2-formula-fields .mini-btn { border: 1px solid var(--line); background: #fff; padding: 4px 8px; border-radius: var(--radius); }
+.r2-scatter-viewbar .mini-btn.primary, .r2-manual-controls .mini-btn.primary { border-color: var(--accent); color: var(--accent); }
+.r2-formula-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 4px; }
+.r2-formula-input { width: 150px; font-family: var(--mono); }
+.r2-formula-input.r2-formula-selection { width: 230px; }
+.r2-manual-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 4px; }
+.r2-paste-input { width: min(360px, 100%); min-height: 30px; resize: vertical; font-family: var(--mono); }
+.r2-table-source { margin: 6px 0 4px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.r2-row-picker { display: flex; flex-wrap: wrap; gap: 2px 8px; max-height: 84px; overflow: auto; border: 1px dashed var(--line); border-radius: 5px; padding: 4px 6px; width: 100%; }
+.r2-row-check { display: inline-flex; align-items: center; gap: 2px; font-family: var(--mono); font-size: 11px; }
+.r2-row-btns { display: flex; align-items: center; gap: 6px; }
+.r2-row-info { font-size: 11px; color: var(--ink-2); }
+.r2-scatter-hint { font-size: 11px; color: var(--ink-2); margin: 2px 0 4px; }
+.r2-scatter-warn, .r2-scatter-error { font-size: 12px; color: var(--warn); background: var(--warn-soft); border-radius: 5px; padding: 5px 8px; margin: 4px 0; }
+.r2-scatter-error { color: var(--err); background: var(--err-soft); }
+.r2-plot-host { margin: 4px 0; }
+.r2-scatter-svg { width: 100%; height: auto; max-width: 720px; display: block; cursor: crosshair; user-select: none; touch-action: none; border-radius: 6px; border: 1px solid var(--line); background: #fff; outline: none; }
+.r2-scatter-svg:focus-visible { box-shadow: 0 0 0 2px var(--accent-soft); }
+.r2-point { cursor: grab; transition: r 0.08s; }
+.r2-point:hover, .r2-point:focus { r: 7px; outline: none; stroke: var(--accent); stroke-width: 2.5; }
+.r2-point.selected { stroke: #1b2b3a; stroke-width: 2.5; }
+.r2-point.out-of-view { opacity: 0.35; }
+.r2-scatter-info { font-size: 11px; font-family: var(--mono); color: var(--ink-2); background: color-mix(in srgb, var(--paper) 60%, white); border-radius: 4px; padding: 4px 6px; min-height: 24px; overflow-wrap: anywhere; }
+.r2-scatter-skipped { font-size: 12px; color: var(--ok); margin-top: 4px; overflow-wrap: anywhere; }
+.r2-scatter-skipped.has-skip { color: var(--warn); background: var(--warn-soft); border-radius: 4px; padding: 4px 6px; }
+.r2-points-wrap { margin-top: 7px; }
+.r2-points-title { font-size: 12px; font-weight: 600; margin-bottom: 3px; }
+.r2-points-list { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow: auto; }
+.r2-point-row { display: flex; align-items: center; gap: 5px; font-size: 12px; }
+.r2-point-idx { width: 30px; color: var(--ink-2); font-family: var(--mono); font-size: 11px; }
+.r2-point-input { width: 96px; font-family: var(--mono); }
+.r2-point-input.invalid { border-color: var(--err); background: var(--err-soft); }
+.r2-point-del { border: 1px solid var(--line); padding: 2px 7px; font-size: 11px; }
+.r2-points-empty { font-size: 12px; color: var(--ink-2); }
+@media (max-width: 719px) {
+  .r2-host, .cell-result:has(> .r2-host) { width: 100%; }
+  .r2-col-title { width: 76px; }
+  .r2-formula-input { width: 120px; }
+}

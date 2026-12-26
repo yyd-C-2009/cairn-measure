@@ -13,6 +13,17 @@
  */
 
 import { attachCompletion, collectFormulas } from "./completion.mjs";
+import {
+  renderTable,
+  normalizeTableUISettings,
+  normalizeTableUI,
+  buildTableLatexRequest,
+} from "./r2-table.mjs";
+import {
+  renderScatter,
+  normalizeScatterUISettings,
+  normalizeScatterUI,
+} from "./r2-scatter.mjs";
 
 /* ================= 小工具 ================= */
 
@@ -581,7 +592,34 @@ function cleanSettings(s) {
   if (s.notation && ["auto", "plain", "sci"].indexOf(s.notation) >= 0) out.notation = s.notation;
   if (s.targetUnit) out.targetUnit = String(s.targetUnit);
   if (s.view && ["compact", "expanded"].indexOf(s.view) >= 0) out.view = s.view;
+  // R2-D: 表格列显示/标题/格式设置 与 散点公式/手动点/视图设置 随任务保存。
+  // (store.mjs 的 validateSettings 只校验已知显示字段,未知的 tableUI/scatterUI 会被原样保留;
+  //  这里做白名单规范化,避免把任意结构写进任务。E 若重构 cleanSettings 请保留此二键。)
+  if (s.tableUI !== undefined) {
+    const t = normalizeTableUISettings(s.tableUI);
+    if (Object.keys(t).length) out.tableUI = t;
+  }
+  if (s.scatterUI !== undefined) {
+    const sc = normalizeScatterUISettings(s.scatterUI);
+    if (Object.keys(sc).length) out.scatterUI = sc;
+  }
   return out;
+}
+
+/* ---------- R2-D 表格/散点 Doc 设置访问(存 doc.settings.tableUI / scatterUI) ---------- */
+
+function tableUiOf(cellId) {
+  const ps = state.projectSettings || (state.projectSettings = {});
+  if (!ps.tableUI || typeof ps.tableUI !== "object") ps.tableUI = {};
+  ps.tableUI[cellId] = normalizeTableUI(ps.tableUI[cellId]);
+  return ps.tableUI[cellId];
+}
+
+function scatterUiOf(cellId) {
+  const ps = state.projectSettings || (state.projectSettings = {});
+  if (!ps.scatterUI || typeof ps.scatterUI !== "object") ps.scatterUI = {};
+  if (!ps.scatterUI[cellId] || typeof ps.scatterUI[cellId] !== "object") ps.scatterUI[cellId] = normalizeScatterUI(null);
+  return ps.scatterUI[cellId];
 }
 
 function captureView() {
@@ -841,7 +879,7 @@ function showConflictBanner(r) {
 function docSnapshot() {
   return {
     cells: state.cells.map((c) => ({ id: c.id, source: c.source, display: c.display ? Object.assign({}, c.display) : undefined })),
-    settings: Object.assign({}, state.projectSettings),
+    settings: JSON.parse(JSON.stringify(state.projectSettings || {})),
   };
 }
 
@@ -1163,6 +1201,10 @@ function buildShell() {
   redoBtn.id = "btnRedo";
   redoBtn.title = "重做(Ctrl+Y)";
   redoBtn.addEventListener("click", redo);
+  const insertBtn = el("button", "menu-btn", "插入 ▾");
+  insertBtn.id = "btnInsert";
+  insertBtn.title = "插入表格环境 / 散点图(R2)";
+  insertBtn.addEventListener("click", () => openInsertMenu(insertBtn));
   const taskBtn = el("button", "menu-btn", "任务 ▾");
   taskBtn.id = "btnTasks";
   taskBtn.addEventListener("click", () => openTaskMenu(taskBtn));
@@ -1171,6 +1213,7 @@ function buildShell() {
   dispBtn.addEventListener("click", () => openDisplayMenu(dispBtn));
   actions.appendChild(undoBtn);
   actions.appendChild(redoBtn);
+  actions.appendChild(insertBtn);
   actions.appendChild(taskBtn);
   actions.appendChild(dispBtn);
   bar.appendChild(actions);
@@ -1530,15 +1573,139 @@ function updateCellResult(cell) {
     valueSpan.title = "公式定义(不执行)· 点击复制签名";
     valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
+  } else if (r.kind === "table" || r.kind === "scatter") {
+    // R2-D: 表格/散点由专用组件渲染(见下方 renderTableResult / renderScatterResult)
+    valueSpan = null;
   } else {
     valueSpan = el("span", "result-text unknown", truncate(JSON.stringify(r), 80));
     valueSpan.title = "未知结果类型(防御性展示)";
   }
   if (valueSpan) box.appendChild(valueSpan);
+  if (r.kind === "table") renderTableResult(box, cell, r, eff);
+  else if (r.kind === "scatter") renderScatterResult(box, cell, r, eff);
   actions.appendChild(mkBtn("复制", "复制结果(带单位的可读值)", () => copyText(resultCopyText(r))));
   actions.appendChild(mkBtn("公式", "复制本行 LaTeX", () => copyCellLatex(cell)));
   actions.appendChild(mkBtn(cell.detailsOpen ? "收起" : "详情", "展开来源 / 单位换算 / 误差贡献", () => toggleDetails(cell)));
   box.appendChild(actions);
+}
+
+/* ================= R2-D 表格 / 散点渲染接线 ================= */
+
+/** 当前所有成功表格结果([{cellId, data}]),供散点的表格数据源选择。 */
+function currentTableResults() {
+  const out = [];
+  for (const c of state.cells) {
+    if (c.result && c.result.kind === "table") out.push({ cellId: c.id, data: c.result });
+  }
+  return out;
+}
+
+function renderTableResult(box, cell, r, eff) {
+  const ui = tableUiOf(cell.id);
+  const host = el("div", "r2-host r2-host-table");
+  box.appendChild(host);
+  try {
+    cell._r2Table = renderTable(host, {
+      data: r,
+      ui,
+      cellId: cell.id,
+      eff,
+      requestLatex: async (uiNow) => {
+        // 每次都把当前整页 cells 交给内核重放,再导出该 table 的 LaTeX;
+        // options 带隐藏列/标题/格式/对齐/误差位数 → 核心纯函数 r2_table_latex 处理转义与等量单元格。
+        const payload = buildTableLatexRequest(currentRunPayload().cells, cell.id, uiNow, r, eff);
+        let res;
+        try { res = await kernelRequest("table_latex", payload); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+        let data = null;
+        try { data = JSON.parse(res.response); } catch (e) { data = null; }
+        if (data && data.ok === true && typeof data.latex === "string") return { ok: true, latex: data.latex };
+        const errs = data && Array.isArray(data.errors) ? data.errors : [];
+        const msg = errs.length
+          ? errs.map((e) => ((e && e.message) || "") + ((e && e.hint) ? "(" + e.hint + ")" : "")).join(";")
+          : ((res && res.error) || "LaTeX 生成失败");
+        return { ok: false, error: msg };
+      },
+      copyText,
+      onToast: toast,
+      onChange: () => { scheduleDraft(); commitCurrent({}); },
+    });
+  } catch (e) {
+    host.appendChild(el("div", "r2-render-error", "表格渲染失败:" + String((e && e.message) || e)));
+  }
+}
+
+function renderScatterResult(box, cell, r, eff) {
+  const ui = scatterUiOf(cell.id);
+  const host = el("div", "r2-host r2-host-scatter");
+  box.appendChild(host);
+  try {
+    cell._r2Scatter = renderScatter(host, {
+      data: r,
+      ui,
+      cellId: cell.id,
+      eff,
+      tableResults: currentTableResults(),
+      onChange: () => { scheduleDraft(); commitCurrent({}); },
+      onSourceChange: (source) => {
+        // 界面字段与文本等价:应用公式即重写单元格源码,随后整页重放。
+        cell.source = source;
+        const objs = state.cellEls.get(cell.id);
+        if (objs && objs.source) { objs.source.value = source; autoResize(objs.source); }
+        scheduleDraft();
+        scheduleRun(true);
+      },
+      copyText,
+      toast,
+    });
+  } catch (e) {
+    host.appendChild(el("div", "r2-render-error", "散点图渲染失败:" + String((e && e.message) || e)));
+  }
+}
+
+/* "插入"菜单:R2 表格环境 / 两种散点入口(含表格数据源) */
+const R2_TABLE_TEMPLATE = ["table[", "  n in 1..12", "  n", "  n^2", "]",].join("\n");
+const R2_SCATTER_MANUAL_TEMPLATE = "scatter[{{1, 2}, {2, 4}, {3, 9}}]";
+const R2_SCATTER_FORMULA_TEMPLATE = "scatter[cos[t], sin[t], t in {0, 1, 2, 3}]";
+
+function insertNewCell(source, configure) {
+  let target = state.cells.find((c) => c.source.trim() === "");
+  if (!target) { target = makeCell(""); state.cells.push(target); }
+  target.source = source;
+  renderCells();
+  const objs = state.cellEls.get(target.id);
+  if (objs) { objs.source.value = source; autoResize(objs.source); }
+  if (typeof configure === "function") configure(target);
+  scheduleRun(true);
+  scheduleDraft();
+  return target;
+}
+
+function insertScatterTableSource() {
+  const tables = currentTableResults();
+  return insertNewCell("scatter[]", (cell) => {
+    const ui = scatterUiOf(cell.id);
+    ui.mode = "table";
+    if (tables.length) ui.table = { tableId: tables[0].cellId, xCol: "", yCol: "", rows: null };
+    scheduleDraft();
+  });
+}
+
+function openInsertMenu(anchor) {
+  const node = el("div", "menu-inner");
+  const item = (label, hint, fn) => {
+    const b = el("button", "menu-item", label);
+    b.title = hint || "";
+    b.addEventListener("click", () => { closeMenus(); fn(); });
+    node.appendChild(b);
+    return b;
+  };
+  node.appendChild(el("div", "menu-note", "插入 R2 表格环境 / 散点图"));
+  item("插入表格 table[...]", "自动创建定义域 + 两列示例(可继续编辑)", () => insertNewCell(R2_TABLE_TEMPLATE));
+  item("插入散点图(手动逐点)", "scatter[{{1,2},{2,4},{3,9}}]:可点击画布、拖动、粘贴坐标", () => insertNewCell(R2_SCATTER_MANUAL_TEMPLATE));
+  item("插入散点图(公式模式)", "cos/sin 4 点示例;可改为 scatter[x[n], y[n], n in 1..12]", () => insertNewCell(R2_SCATTER_FORMULA_TEMPLATE));
+  item("插入散点图(表格数据源)", "从现有 table 结果选两列 + 勾选行;缺测/未选中跳过", insertScatterTableSource);
+  openMenu(anchor, node);
+  document.addEventListener("keydown", menuEscapeGuard, { once: true });
 }
 
 /* 目标单位换算(异步,经内核 convertMeasure;缓存,不触发重算) */
@@ -2091,12 +2258,14 @@ function openDisplayMenu(anchor) {
   const projRow = el("div", "pop-actions");
   const asProject = el("button", "btn", "设为本项目设置");
   asProject.addEventListener("click", () => {
-    state.projectSettings = {
+    // 保留表格/散点设置(R2-D),只覆盖显示默认值
+    const prev = state.projectSettings || {};
+    state.projectSettings = Object.assign({}, prev, {
       uncertaintyDigits: state.personal.uncertaintyDigits,
       notation: state.personal.notation,
       targetUnit: state.personal.targetUnit || "",
       view: state.personal.view,
-    };
+    });
     updateAllResults();
     commitCurrent({});
     closeMenus();
@@ -2104,7 +2273,12 @@ function openDisplayMenu(anchor) {
   });
   const clearProject = el("button", "btn", "清除本项目设置");
   clearProject.addEventListener("click", () => {
-    state.projectSettings = {};
+    // 清除显示默认值,但不丢表格/散点设置(R2-D)
+    const prev = state.projectSettings || {};
+    const kept = {};
+    if (prev.tableUI !== undefined) kept.tableUI = prev.tableUI;
+    if (prev.scatterUI !== undefined) kept.scatterUI = prev.scatterUI;
+    state.projectSettings = kept;
     updateAllResults();
     commitCurrent({});
     closeMenus();
