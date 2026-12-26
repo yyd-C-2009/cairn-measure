@@ -443,7 +443,8 @@ test "R2§4 数组/索引/迭代/箭头解析形状(B 钩子未实现则跳过�
 
 ///|
 test "R2§4 each 两参形式:迭代器交给 B 钩子,旧三参保留" {
-  let out = r_run1("each[i^2, n in 1..3]")
+  // 迭代器变量是 n,体须引用 n(集成修正:B 实现后暴露;原体 i^2 引用未绑定名)
+  let out = r_run1("each[n^2, n in 1..3]")
   if r_is_stub(out) {
     assert_true(true)
   } else {
