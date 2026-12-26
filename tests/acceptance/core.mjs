@@ -3,9 +3,7 @@
 // 先决: moon build --target native; node scripts/build-kernel.mjs
 // 真实 run / figure_tikz / report_latex 同时走 native batch 与浏览器内核(src/web/js/kernel.js)。
 import { spawnSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import { ROOT as root, loadKernel, findBatch, DEMO_FILE } from "../support/harness.mjs";
+import { loadKernel, findBatch } from "../support/harness.mjs";
 
 const kernel = loadKernel();
 const batchExe = findBatch();
@@ -397,5 +395,5 @@ console.log("\n== I. 导出协议(图模型/TikZ/LaTeX) ==");
   }
 }
 
-console.log(`\n[r2.1-lead-acceptance] passed ${passed}, failed ${failed}`);
+console.log(`\n[core] passed ${passed}, failed ${failed}`);
 if (failed) { console.error("failures:\n - " + failures.join("\n - ")); process.exit(1); }

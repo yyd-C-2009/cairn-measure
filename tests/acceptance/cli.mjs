@@ -1,9 +1,9 @@
 // Cairn Measure · 原生批量入口功能验收(--text / --json)
 // 运行: node tests/acceptance/cli.mjs
 // 检查: run 请求、球密度 --text/--json、失败诊断与退出码、畸形 JSON、convert/latex 等。
-// 会先按需构建 native batch(target/refactor-final),再通过公共 harness 定位 batch 可执行文件。
+// 会先构建 native batch(默认 _build),再通过公共 harness 定位 batch 可执行文件。
 import { spawnSync } from "node:child_process";
-import { ROOT as root, buildNativeBatch, findBatch } from "../support/harness.mjs";
+import { buildNativeBatch, findBatch } from "../support/harness.mjs";
 
 const strict = process.env.CAIRN_E2E_STRICT === "1";
 
@@ -287,7 +287,7 @@ function testConvertAndLatex() {
 
 /* ------------------------------ 主流程 ------------------------------ */
 
-if (!buildNativeBatch("target/refactor-final")) {
+if (!buildNativeBatch()) {
   console.error("[cli] FAIL:构建 batch 失败");
   process.exit(1);
 }

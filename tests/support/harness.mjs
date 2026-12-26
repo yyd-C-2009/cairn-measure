@@ -24,7 +24,7 @@ const MIME = {
   ".pdf": "application/pdf",
 };
 
-/** 在进程内加载构建好的浏览器内核(web/kernel.js 的 IIFE 适配层)。 */
+/** 在进程内加载构建好的浏览器内核(src/web/js/kernel.js 的 IIFE 适配层)。 */
 export function loadKernel() {
   const require = createRequire(import.meta.url);
   require(KERNEL_JS);
@@ -33,23 +33,19 @@ export function loadKernel() {
   return k;
 }
 
-/** 原生 batch 可执行文件候选:环境变量优先;默认 _build 与常用 target 目录。 */
+/** 原生 batch 可执行文件候选:环境变量优先;默认 _build,兼容 target/refactor-final 预构建。 */
 export function findBatch() {
   if (process.env.CAIRN_BATCH_EXE && fs.existsSync(process.env.CAIRN_BATCH_EXE)) return process.env.CAIRN_BATCH_EXE;
   const names = process.platform === "win32" ? ["batch.exe", "batch"] : ["batch", "batch.exe"];
   const roots = [
     path.join(ROOT, "_build"),
     path.join(ROOT, "target", "refactor-final"),
-    path.join(ROOT, "target", "r21-lead"),
-    path.join(ROOT, "target", "r21-final"),
   ];
   for (const base of roots) {
     for (const profile of ["debug", "release"]) {
-      for (const sub of [["src", "batch"], ["cmd", "batch"]]) {
-        for (const n of names) {
-          const p = path.join(base, "native", profile, "build", ...sub, n);
-          if (fs.existsSync(p)) return p;
-        }
+      for (const n of names) {
+        const p = path.join(base, "native", profile, "build", "src", "batch", n);
+        if (fs.existsSync(p)) return p;
       }
     }
   }
@@ -75,7 +71,7 @@ export function moonEnv() {
 }
 
 /** 构建 native batch(moon build --target native);仅 CLI 验收脚本需要。 */
-export function buildNativeBatch(targetDir = "target/refactor-final") {
+export function buildNativeBatch(targetDir = "_build") {
   const r = spawnSync(moonExe(), ["build", "--target", "native", "--target-dir", targetDir], {
     cwd: ROOT, env: moonEnv(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 600000,
   });

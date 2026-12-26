@@ -3,9 +3,7 @@
 // 先决: moon build --target native; node scripts/build-kernel.mjs
 // 真实 run / table_latex 请求同时走 native batch 与浏览器内核(src/web/js/kernel.js)。
 import { spawnSync } from "node:child_process";
-import fs from "node:fs";
-import path from "node:path";
-import { ROOT as root, loadKernel, findBatch } from "../support/harness.mjs";
+import { loadKernel, findBatch } from "../support/harness.mjs";
 
 const kernel = loadKernel();
 const batchExe = findBatch();
@@ -296,6 +294,6 @@ console.log("\n== R2 §7 两种散点图入口 ==");
   ok("手动散点同轴量纲不兼容报错", r2.ok === false && (e.code === "dimension" || e.code === "params"), JSON.stringify(e));
 }
 
-console.log(`\n[r2-lead-acceptance] passed ${passed}, failed ${failed}`);
+console.log(`\n[regression] passed ${passed}, failed ${failed}`);
 if (failed) { console.error("失败项: " + failures.join(" | ")); process.exit(1); }
 process.exit(0);

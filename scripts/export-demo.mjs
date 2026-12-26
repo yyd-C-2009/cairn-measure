@@ -241,7 +241,7 @@ if (!xelatex) {
 } else {
   function compileTex(fileName, baseName) {
     const src = path.join(outDir, fileName);
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-r21-tex-"));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cairn-export-tex-"));
     const dst = path.join(tmp, baseName + ".tex");
     fs.copyFileSync(src, dst);
     let logText = "", auxText = "", okRun = true, lastOut = "";

@@ -5,9 +5,7 @@
 //  - c_fit(散点+UI图层): fit→fit_副本、u_1→u_2、图层标签 拟合主曲线→拟合主曲线_副本;副本图注图层引用改绑新标签。
 //  - c_obs(表格): obs→obs_副本;fit/model 引用仍指原图。
 //  - 刷新重开后关系保留、图层不重复。
-import fs from "node:fs";
-import path from "node:path";
-import { ROOT as root, DEMO_FILE, startStaticServer, launchApp, makeUntil } from "../support/harness.mjs";
+import { DEMO_FILE, startStaticServer, launchApp, makeUntil } from "../support/harness.mjs";
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -162,5 +160,5 @@ try {
   try { await closeApp(); } catch (e) { /* ignore */ }
   try { await srv.close(); } catch (e) { /* ignore */ }
 }
-console.log(`\n[r2.1-group-copy-browser] passed ${passed}, failed ${failed}`);
+console.log(`\n[copy-group] passed ${passed}, failed ${failed}`);
 if (failed) { console.error("failures:\n - " + failures.join("\n - ")); process.exit(1); }

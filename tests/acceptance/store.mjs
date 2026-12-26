@@ -2,7 +2,7 @@
 // 运行: node tests/acceptance/store.mjs
 // 覆盖: 旧文档兼容、labels/captions/refBindings 全链保留、修订/恢复/冲突副本/草稿/复制/导出/导入重放。
 import fs from "node:fs";
-import { ROOT, DEMO_FILE, loadKernel } from "../support/harness.mjs";
+import { DEMO_FILE, loadKernel } from "../support/harness.mjs";
 
 let passed = 0, failed = 0;
 const failures = [];

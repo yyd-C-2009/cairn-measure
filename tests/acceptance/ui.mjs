@@ -982,7 +982,10 @@ try {
   failed++;
   failures.push("EXCEPTION");
   console.error("EXCEPTION: " + (e && e.stack || e));
-  try { await page.screenshot({ path: path.join(root, "devlog", "r2.1-browser-fail.png"), fullPage: true }); } catch (e2) { /* ignore */ }
+  try {
+    fs.mkdirSync(path.join(root, "target"), { recursive: true });
+    await page.screenshot({ path: path.join(root, "target", "ui-fail.png"), fullPage: true });
+  } catch (e2) { /* ignore */ }
 } finally {
   try { await closeApp(); } catch (e) { /* ignore */ }
   try { await srv.close(); } catch (e) { /* ignore */ }
