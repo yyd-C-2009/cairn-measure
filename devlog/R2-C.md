@@ -175,12 +175,18 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 
 - 命令（worktree 根目录）：
   `moon check --target-dir target/r2-c` → **0 errors**（仅有既有/未使用告警）；
-  `moon test --target-dir target/r2-c` → **105 passed / 0 failed**（旧 75 全过 +
-  `src/core/tests_r2_numeric.mbt` 新增 30 个测试块，含大量子断言）。
-- 注意：A 的解析器合入 main 之前，新增测试全部是**直接构造 AST** 调用
-  `r2_eval_math / r2_dispatch_solve("solve"/"nsolve")` 与直接调用 `r2c_*` 纯 helper；
-  这不等于 `run_cells` 端到端通过。`tests_r2_numeric.mbt` 也在 `src/core/`（与旧
-  `tests_lang.mbt/tests_num.mbt` 同包；任务书写的 `tests_r2_numeric.mbt` 采用包内路径）。
+  `moon test --target-dir target/r2-c` → **113 passed / 0 failed**（旧 75 全过 +
+  `src/core/tests_r2_numeric.mbt` 新增 38 个测试块：30 个 AST 直调/纯算法 + 8 个
+  `R2C E2E ...` 端到端 run_cells 测试块）。
+- 注意：A/B 合入 main 之前，`R2C E2E ...` 8 个测试块通过 `r2c_e2e_available()` 检测
+  A 的新语法（`{}` 数组/`var`）是否可用，不可用则**自动跳过**（当前分支它们跳过）；
+  合入后应实际执行（不得再跳过，见 §6.2）。其余测试均为**直接构造 AST** 调用
+  `r2_eval_math / r2_dispatch_solve("solve"/"nsolve")` 与直接调用 `r2c_*` 纯 helper。
+  `tests_r2_numeric.mbt` 放在 `src/core/`（与旧 `tests_lang.mbt/tests_num.mbt` 同包；
+  任务书写的 `tests_r2_numeric.mbt` 采用包内路径）。
+- `abs` 已按 A 的 R2 绝对值测试要求保留整数：`abs[-3]`→`VInt(3)`、`abs[-3]+abs[-2]`→
+  `VInt(5)`；`VReal`→`VReal`、`VMeasure` 保单位/源、`VArray` 逐项同规则。其它数学
+  函数仍返回 `VReal`（旧 `sqrt[9]` 等行为不变）。
 - 覆盖摘要（自动化测试名均以 `R2C` 开头）：
   - 数学：数值/精确点 `tan pi/4`、反三角、`ln/exp/abs`、`e`；定义域（ln≤0、asin/acos
     越界、tan 极点、exp 溢出）；量纲（带单位给 ln/exp/三角/反三角）；`abs` 2±0.1m
@@ -203,6 +209,11 @@ moon 生成的 `src/core/pkg.generated.mbti`。
   - 公式内引用带 ± 全局量：`g[x_]:=x-a`、`h[x_]:=x^2-a`（a=2±0.1）的
     `solve[{g[x]==0},{x}]` → VSolution VReal 2；`solve[{h[x]==0},{x}]` → VSolution
     + VArray 根 ±√2，均带按中心值标注（`r2c_expr_has_measure_node` 已展开公式体）。
+  - `R2C E2E ...`（8 块，合入前跳过、预集成副本中 8/8 通过）：新数学/数组广播/并列；
+    旧多项式/新线性/`s[x]`；欠定自由变量/矛盾/超定/纯数多项式；带单位声明与
+    `s[d]`/`s[t]`/不覆盖外部/量纲冲突/@cm 单位根；单变量 ± 自动 VSolution 与 `s[x]`；
+    nsolve cos/耦合/带量纲/索引/声明/不覆盖外部；nsolve 配置/取消/公式/测量自动
+    VSolution/带 ± 初值/量纲诊断；错误路径。
   - nsolve：cos[x]==x≈0.7390851332（标量；reportFlag=1 VSolution 含逐式残差/迭代/局部
     声明）；耦合 (2,1)；带量纲 t≈2 s（VMeasure sigma=0）；声明 @s 的 t^2==4s²；初值
     ±1 分别得 ±2（初值相关）；x^2+1==0 报未收敛不伪根；maxIter=1 未收敛；tol=1e-13
@@ -248,9 +259,11 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 
 ## 5. 已知边界（如实标注）
 
-- **尚未跑 `run_cells` 端到端**：截至当前提交 A 的 parser/lexer/interp 与 B 的数组尚未
-  合入 main；以上 103 测试是 AST 直调/纯算法测试。E1–E16 在合并后必须补跑，未跑前不得
-  视为通过。A 若改变 `Ctx`/`ECompare`/`SDecl` 结构，需要 merge 后适配。
+- **正式 `run_cells` 端到端待 merge**：截至本分支最新提交 A/B 尚未合入 main；8 个
+  `R2C E2E ...` 测试块当前自动跳过，其余为 AST 直调/纯算法测试。预集成临时副本里
+  E2E 8/8 通过（§6.1/§7），但**正式全量以 merge 后运行记录为准**。A 若再改
+  `Ctx`/`ECompare`/`SDecl`/`Expr` 结构，需 merge 后适配（已给 4 个 Expr 求值 match
+  加 wildcard 以兼容 EArrow 等新节点）。
 - 新单变量带量纲的 2–5 次多项式已支持（见 §2.3）；>5 次或含超越函数的带量纲一元方程
   报 solve 并建议 nsolve；高次不自动降级到 nsolve。
 - **单变量默认标量**：nsolve 的 `VReal`/`VMeasure` 不携带 iterations/residual/message；
