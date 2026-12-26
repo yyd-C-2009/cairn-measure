@@ -488,11 +488,20 @@ test "R2§6 table[...] 行切分与源文切片(D 消费,求值未实现则跳�
     }
     _ => abort("期望 ETable")
   }
-  let out = r_run1(src)
+  // R2-D 已实装 table 求值:补上 x/y 数组上下文后应得到 12 行 VTable(而非 stub)。
+  let out = r_run_lines([
+    "x = {10,20,30,40,50,60,70,80,90,95,99,102}",
+    "y = {1,2,3,_,5,6,7,8,9,10,11,12}",
+    src,
+  ])
   if r_is_stub(out) {
     assert_true(true)
   } else {
     assert_eq(out.errors.length(), 0)
+    assert_eq(out.results.length(), 3)
+    guard out.results[2].value is VTable(t) else { abort("期望 VTable") }
+    assert_eq(t.row_keys.length(), 12)
+    assert_eq(t.columns.length(), 4)
   }
 }
 
@@ -501,12 +510,21 @@ test "R2§6/§7 table 首行缺域与 scatter 参数原样传递" {
   let d = r_one_err(r_run1("table[\n]"))
   assert_eq(d.code, "syntax")
   assert_true(d.message.contains("定义域"))
-  // scatter 的公式模式参数(含 EIter 第三参)原样进钩子
-  let out = r_run1("scatter[x[n],y[n],n in 1..12]")
+  // scatter 的公式模式参数(含 EIter 第三参)原样进钩子;
+  // R2-D 已实装 scatter 求值:补上 x/y 数组上下文后 y[4]=_ 使 12 行中跳过 1 行 → 11 点。
+  let out = r_run_lines([
+    "x = {10,20,30,40,50,60,70,80,90,95,99,102}",
+    "y = {1,2,3,_,5,6,7,8,9,10,11,12}",
+    "scatter[x[n],y[n],n in 1..12]",
+  ])
   if r_is_stub(out) {
     assert_true(true)
   } else {
     assert_eq(out.errors.length(), 0)
+    assert_eq(out.results.length(), 3)
+    guard out.results[2].value is VChart(c) else { abort("期望 VChart") }
+    assert_eq(c.points.length(), 11)
+    assert_eq(c.skipped_count, 1)
   }
 }
 

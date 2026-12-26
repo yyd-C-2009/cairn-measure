@@ -372,11 +372,14 @@ export function computeScatterModel(data, rawUI, tableResults) {
       model.autoTitle = model.yLabel + " 对 " + model.xLabel + "(表格 " + found.cellId + ")";
     }
   } else if (mode === "formula") {
-    model.xLabel = d.x_expr || d.xLabel || "x";
-    model.yLabel = d.y_expr || d.yLabel || "y";
+    // 内核 VChart JSON 用 camelCase(xExpr/yExpr);兼容内部/测试的 snake_case
+    const dx = d.xExpr || d.x_expr || "";
+    const dy = d.yExpr || d.y_expr || "";
+    model.xLabel = dx || d.xLabel || "x";
+    model.yLabel = dy || d.yLabel || "y";
     model.xUnit = d.xUnit || "";
     model.yUnit = d.yUnit || "";
-    model.autoTitle = d.title || ((d.y_expr || d.yLabel || "") + " 对 " + (d.x_expr || d.xLabel || ""));
+    model.autoTitle = d.title || ((dy || d.yLabel || "") + " 对 " + (dx || d.xLabel || ""));
     if (d.mode !== "formula") {
       model.error = "当前单元格不是公式散点。请把源码写成 scatter[横轴表达式, 纵轴表达式, 变量 in 选集],或切换数据来源。";
     } else {
@@ -740,8 +743,8 @@ export function renderScatter(host, opts) {
         fields.appendChild(w);
         return inp;
       };
-      const xIn = mkField("横轴表达式", "横轴表达式", data.x_expr || "", "r2-formula-x");
-      const yIn = mkField("纵轴表达式", "纵轴表达式", data.y_expr || "", "r2-formula-y");
+      const xIn = mkField("横轴表达式", "横轴表达式", data.xExpr || data.x_expr || "", "r2-formula-x");
+      const yIn = mkField("纵轴表达式", "纵轴表达式", data.yExpr || data.y_expr || "", "r2-formula-y");
       const sIn = mkField("数据选集", "数据选集", data.selection || "", "r2-formula-selection");
       sIn.placeholder = "例如 n in 1..12 或 (1..12)[i -> x[i] < 100]";
       const apply = el("button", "mini-btn primary", "应用公式");

@@ -174,25 +174,9 @@ fn td_bool(b : Bool) -> Expr {
 }
 
 ///|
-/// 开发期守卫:A 的布尔/比较语法是否已接入(parse `n < 4` → ECompare)。
-/// A 合入后恒为 true,这些用例会真实执行;保留守卫只为在 A 之前单独回归 D 的核心。
-fn td_a_syntax_ready() -> Bool {
-  match parse_expr_source("td", "n < 4") {
-    Ok(ECompare(_, _, _)) => true
-    _ => false
-  }
-}
-
-///|
-/// 开发期守卫:B 的数组求值钩子是否已接入(EArray → VArray)。
-fn td_b_arrays_ready() -> Bool {
-  match r2_eval_array(td_ctx("probe"), [td_int(1L), td_int(2L)], td_s(), Map([])) {
-    Ok(VArray(_)) => true
-    _ => false
-  }
-}
-
-///|
+/// 说明:A/B 合入 main 后已移除开发期 SKIP 守卫;本文件全部用例在正式集成分支真实执行。
+/// (td_run/td_table_val/td_chart_val 等辅助函数见上)
+///
 fn td_run(cells : Array[(String, String)]) -> RunOutcome {
   let ins : Array[CellInput] = []
   for c in cells {
@@ -399,10 +383,6 @@ test "r2 table: 范围定义域与逐列求值(无约束)" {
 
 ///|
 test "r2 table: 约束状态/未选中保留原值/广播" {
-  if !td_a_syntax_ready() {
-    println("SKIP(r2-d): 约束用例等待 A 的比较/布尔语法合入")
-    return
-  }
   let ctx = td_ctx("t1")
   let node : TableNode = {
     domain_text: "n in 1..5",
@@ -458,10 +438,6 @@ test "r2 table: 约束状态/未选中保留原值/广播" {
 
 ///|
 test "r2 table: 非序数域/重复域值按位置区分但保留原值" {
-  if !td_a_syntax_ready() || !td_b_arrays_ready() {
-    println("SKIP(r2-d): 花括号非序数域用例等待 A/B(数组字面量求值)合入")
-    return
-  }
   // {1,1,2}:重复值 key 追加 #位置,绑定值仍是原值
   let ctx = td_ctx("t2")
   let dup : TableNode = {
@@ -498,10 +474,6 @@ test "r2 table: 非序数域/重复域值按位置区分但保留原值" {
 
 ///|
 test "r2 table: 显式缺测/短列尾留白不压缩;缺测优先于约束未选中" {
-  if !td_a_syntax_ready() {
-    println("SKIP(r2-d): 短列+约束用例等待 A 的比较/布尔语法合入")
-    return
-  }
   let ctx = td_ctx("t3")
   let node : TableNode = {
     domain_text: "n in 1..5",
@@ -604,10 +576,6 @@ test "r2 table: 独立遍历与表格行键无交集必须报错定位列" {
 
 ///|
 test "r2 table: 约束不是 Bool 报错并带行列" {
-  if !td_a_syntax_ready() {
-    println("SKIP(r2-d): 约束非 Bool 用例等待 A 的比较/布尔语法合入")
-    return
-  }
   let ctx = td_ctx("t6")
   let node : TableNode = {
     domain_text: "n in 1..3",
@@ -675,23 +643,21 @@ test "r2 table: 拼错变量/除零/量纲错误定位到行列且不吞" {
   // 列源文从第 5 列开始;"1 m + 2 s" 里的 '+' 偏移 5 → 单元格第 9 列
   assert_eq(d3.line, 4)
   assert_eq(d3.col_start, 9)
-  // 约束里拼错变量(A 的比较/布尔语法合入后可用)
-  if td_a_syntax_ready() {
-    let ctx4 = td_ctx("t10")
-    let node4 : TableNode = {
-      domain_text: "n in 1..2",
-      domain_line: 1,
-      columns: [td_col("c1", "n", Some("zz < 2"), 2, 3)],
-      raw: "",
-    }
-    let d4 = td_diag_of(r2_eval_table(ctx4, node4, td_s(), Map([])))
-    assert_eq(d4.code, "undefined")
-    // 约束不引用域变量 → 整体求值一次,错误是列级(所有行同错):定位到约束所在列行
-    assert_true(d4.message.contains("列「n」"))
-    assert_true(d4.message.contains("约束"))
-    assert_true(d4.message.contains("zz"))
-    assert_eq(d4.line, 2)
+  // 约束里拼错变量
+  let ctx4 = td_ctx("t10")
+  let node4 : TableNode = {
+    domain_text: "n in 1..2",
+    domain_line: 1,
+    columns: [td_col("c1", "n", Some("zz < 2"), 2, 3)],
+    raw: "",
   }
+  let d4 = td_diag_of(r2_eval_table(ctx4, node4, td_s(), Map([])))
+  assert_eq(d4.code, "undefined")
+  // 约束不引用域变量 → 整体求值一次,错误是列级(所有行同错):定位到约束所在列行
+  assert_true(d4.message.contains("列「n」"))
+  assert_true(d4.message.contains("约束"))
+  assert_true(d4.message.contains("zz"))
+  assert_eq(d4.line, 2)
 }
 
 ///|
@@ -843,10 +809,6 @@ test "r2 table latex: 每种列格式与全部隐藏" {
 
 ///|
 test "r2 table latex: 真实求值表格导出(隐藏 n 仍保留全部行与缺测空位)" {
-  if !td_a_syntax_ready() {
-    println("SKIP(r2-d): 真实表格约束导出用例等待 A 的比较/布尔语法合入")
-    return
-  }
   let ctx = td_ctx("t12")
   let node : TableNode = {
     domain_text: "n in 1..5",
@@ -1129,10 +1091,6 @@ fn td_jarr(m : Map[String, @json.Json], key : String) -> Array[@json.Json] raise
 
 ///|
 test "r2 e2e: 真实内核 table 示例 12 行/缺测/未选中/隐藏列 LaTeX/协议 table_latex" {
-  if !td_a_syntax_ready() || !td_b_arrays_ready() {
-    println("SKIP(r2-d): 真实内核 table 端到端等待 A/B 合入")
-    return
-  }
   let xsrc = "x = {10,20,30,40,50,60,70,80,90,95,99,102}"
   let ysrc = "y = {1,2,3,_,5,6,7,8,9,10,11,12}"
   let tsrc = "table[\n  n in 1..12\n  x[n], x[n] < 100\n  y[n]\n  x[n]/10\n]"
@@ -1245,10 +1203,6 @@ test "r2 e2e: 真实内核 table 示例 12 行/缺测/未选中/隐藏列 LaTeX/
 
 ///|
 test "r2 e2e: 真实内核 scatter 示例 11/10/4 点、按同一行键跳过缺测、手动画布初始化" {
-  if !td_a_syntax_ready() || !td_b_arrays_ready() {
-    println("SKIP(r2-d): 真实内核 scatter 端到端等待 A/B 合入")
-    return
-  }
   let out = td_run([
     ("x", "x = {10,20,30,40,50,60,70,80,90,95,99,102}"),
     ("y", "y = {1,2,3,_,5,6,7,8,9,10,11,12}"),
@@ -1304,10 +1258,6 @@ test "r2 e2e: 真实内核 scatter 示例 11/10/4 点、按同一行键跳过缺
 
 ///|
 test "r2 e2e: 表格数据源 scatter(x in t)跳过缺测/未选中;数组原键筛选" {
-  if !td_a_syntax_ready() || !td_b_arrays_ready() {
-    println("SKIP(r2-d): 真实内核表格数据源 scatter 端到端等待 A/B 合入")
-    return
-  }
   let tsrc = "table[\n  n in 1..12\n  x[n], x[n] < 100\n  y[n]\n]"
   let out = td_run([
     ("x", "x = {10,20,30,40,50,60,70,80,90,95,99,102}"),
@@ -1356,10 +1306,6 @@ test "r2 e2e: 表格数据源 scatter(x in t)跳过缺测/未选中;数组原键
 
 ///|
 test "r2 e2e: 已定义迭代器作定义域(n in it / table[it …])与表内约束错误定位" {
-  if !td_a_syntax_ready() || !td_b_arrays_ready() {
-    println("SKIP(r2-d): 真实内核迭代器定义域端到端等待 A/B 合入")
-    return
-  }
   let out = td_run([
     ("it", "it = n in 1..4"),
     ("t1", "table[\n  n in it\n  n*10\n]"),

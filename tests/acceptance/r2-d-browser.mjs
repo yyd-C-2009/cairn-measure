@@ -486,6 +486,11 @@ async function runDemoImportE2E() {
     const sFormula = byId.c_s_formula && byId.c_s_formula.result;
     const sFilter = byId.c_s_filter && byId.c_s_filter.result;
     const sCos = byId.c_s_cos && byId.c_s_cos.result;
+    {
+      const fsec = pg.locator('section.cell[data-cell-id="c_s_formula"]');
+      await fsec.locator("svg.r2-scatter-svg").waitFor({ timeout: 12000 });
+      eok("演示公式散点: 三字段预填 x[n]/y[n]/n in 1..12(界面与文本等价)", await fsec.getByRole("textbox", { name: "横轴表达式" }).inputValue() === "x[n]" && await fsec.getByRole("textbox", { name: "纵轴表达式" }).inputValue() === "y[n]" && await fsec.getByRole("textbox", { name: "数据选集" }).inputValue() === "n in 1..12", JSON.stringify([await fsec.getByRole("textbox", { name: "横轴表达式" }).inputValue(), await fsec.getByRole("textbox", { name: "纵轴表达式" }).inputValue(), await fsec.getByRole("textbox", { name: "数据选集" }).inputValue()]));
+    }
     eok("演示散点: 手动 3 点 / 公式 11 点跳过 1 / 筛选 10 点跳过 1 / cos-sin 4 点", !!sManual && sManual.points.length === 3 && !!sFormula && sFormula.points.length === 11 && sFormula.skippedCount === 1 && !!sFilter && sFilter.points.length === 10 && sFilter.skippedCount === 1 && !!sCos && sCos.points.length === 4 && sCos.skippedCount === 0, JSON.stringify({ m: sManual && sManual.points && sManual.points.length, f: sFormula && sFormula.points && sFormula.points.length, fs: sFormula && sFormula.skippedCount, fl: sFilter && sFilter.points && sFilter.points.length, c: sCos && sCos.points && sCos.points.length, ef: byId.c_s_formula && byId.c_s_formula.errors, efl: byId.c_s_filter && byId.c_s_filter.errors }));
     for (const [id, name] of [["c_s_manual", "22-demo-scatter-manual.png"], ["c_s_formula", "23-demo-scatter-formula.png"], ["c_s_filter", "24-demo-scatter-filter.png"], ["c_s_cos", "25-demo-scatter-cos.png"], ["c_s_table", "26-demo-scatter-table.png"]]) {
       const sec = pg.locator(`section.cell[data-cell-id="${id}"]`);
@@ -692,6 +697,8 @@ async function runKernelE2E() {
       const cs = pg.locator(`section.cell[data-cell-id="${cosCell.id}"]`);
       await cs.locator("svg.r2-scatter-svg").waitFor({ timeout: 10000 });
       eok("E2E: 公式散点 SVG 4 点、坐标轴名 cos[t]/sin[t]", await cs.locator("circle.r2-point").count() === 4 && (await cs.locator(".r2-axis-x").textContent()) === "cos[t]" && (await cs.locator(".r2-axis-y").textContent()) === "sin[t]", await cs.locator(".r2-axis-x").textContent() + " / " + await cs.locator(".r2-axis-y").textContent());
+      // 界面字段与文本等价:加载后三字段应预填当前源码中的 x/y/选集(回归:camelCase xExpr/yExpr)
+      eok("E2E: 公式界面字段预填(横轴 cos[t]/纵轴 sin[t]/选集 t in {0, 1, 2, 3})", await cs.getByRole("textbox", { name: "横轴表达式" }).inputValue() === "cos[t]" && await cs.getByRole("textbox", { name: "纵轴表达式" }).inputValue() === "sin[t]" && await cs.getByRole("textbox", { name: "数据选集" }).inputValue() === "t in {0, 1, 2, 3}", JSON.stringify([await cs.getByRole("textbox", { name: "横轴表达式" }).inputValue(), await cs.getByRole("textbox", { name: "纵轴表达式" }).inputValue(), await cs.getByRole("textbox", { name: "数据选集" }).inputValue()]));
       // 界面字段与文本等价:改为 scatter[t, t*t, t in 1..5] 并应用
       await cs.getByRole("textbox", { name: "横轴表达式" }).fill("t");
       await cs.getByRole("textbox", { name: "纵轴表达式" }).fill("t*t");
