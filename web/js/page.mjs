@@ -1356,7 +1356,8 @@ function onSourceInput(cell, ta) {
 }
 
 function autoResize(ta) {
-  ta.style.height = "auto";
+  // 先置 0 再量 scrollHeight:避免默认 rows=2 把单行也撑成两行高。
+  ta.style.height = "0px";
   ta.style.height = ta.scrollHeight + "px";
 }
 
@@ -1435,6 +1436,9 @@ function renderCells() {
     } else if (ref.nextElementSibling !== objs.root) {
       container.insertBefore(objs.root, ref.nextElementSibling);
     }
+    // 元素已挂到 DOM 后再量高度:buildCellEls 里首次 autoResize 时还未插入,
+    // scrollHeight 为 0,会把 height 设成 0px(刷新恢复时无 input 事件再修正)。
+    autoResize(objs.source);
     ref = objs.root;
   }
   // 恢复焦点
