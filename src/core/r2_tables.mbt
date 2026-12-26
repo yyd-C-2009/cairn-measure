@@ -2017,6 +2017,62 @@ fn r2_eval_formula_scatter(
   } else {
     ""
   }
+  // ---- R2.1 参数域 / 是否允许叠加连续曲线 ----
+  // 域取实际参数值(表格行排除定义域列 DSUnselected 的行,但保留纵轴缺测行;
+  // 数组/范围/筛选结果已由 r2_collect_rows 过滤),可倒序/乱序/重复。
+  let dom = fg_domain_from_rows(rows, var_name)
+  let can_curve = fg_scatter_can_curve(xexpr, var_name)
+  let curve_reason = if can_curve {
+    ""
+  } else {
+    fg_scatter_curve_reason(xexpr, var_name)
+  }
+  // 域边界换算到横轴显示单位:can_curve 时横轴=参数轴;不可连续(如 t^2)时域仍按参数单位给出。
+  let axis_unit = if can_curve {
+    if points.length() > 0 {
+      x_unit
+    } else {
+      dom.unit
+    }
+  } else {
+    dom.unit
+  }
+  let mut dom_lo = dom.lo
+  let mut dom_hi = dom.hi
+  let mut dom_ok = dom.state == "ok" || dom.state == "single"
+  if can_curve && points.length() > 0 && x_unit != dom.unit && dom_ok {
+    let scale = dom.factor / r2_unit_factor_of(points[0].x)
+    dom_lo = match dom_lo {
+      Some(v) => Some(v * scale)
+      None => None
+    }
+    dom_hi = match dom_hi {
+      Some(v) => Some(v * scale)
+      None => None
+    }
+    match (dom_lo, dom_hi) {
+      (Some(a), Some(b)) =>
+        if !d_finite(a) || !d_finite(b) {
+          dom_ok = false
+          dom_lo = None
+          dom_hi = None
+        }
+      _ => {
+        dom_ok = false
+        dom_lo = None
+        dom_hi = None
+      }
+    }
+  }
+  let (domain_lo, domain_hi) = if dom_ok {
+    (dom_lo, dom_hi)
+  } else {
+    (None, None)
+  }
+  let domain_text = match (domain_lo, domain_hi) {
+    (Some(a), Some(b)) => fg_domain_text(var_name, a, b, axis_unit)
+    _ => ""
+  }
   let _ = span
   Ok(
     VChart({
@@ -2039,13 +2095,13 @@ fn r2_eval_formula_scatter(
       y_min: r2_range_min(yr),
       y_max: r2_range_max(yr),
       chart_kind: "scatter",
-      x_param: "",
-      domain_lo: None,
-      domain_hi: None,
-      domain_unit: "",
-      domain_text: "",
-      can_curve: false,
-      curve_reason: "",
+      x_param: var_name,
+      domain_lo,
+      domain_hi,
+      domain_unit: dom.unit,
+      domain_text,
+      can_curve,
+      curve_reason,
       curves: [],
       auto_x_min: None,
       auto_x_max: None,
