@@ -2,4 +2,13 @@ pkgtype(kind: "executable")
 
 import {
   "yangyiding/cairn-measure/src/core",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
 }
+
+options(
+  experimental: true,
+  "allow-experimental-packages": true,
+)

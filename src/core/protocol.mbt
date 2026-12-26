@@ -1,7 +1,440 @@
 // D 负责的 JSON 协议封装(op run / op latex / op convert)。
-// 骨架仅保证编译;实现见 CONTRACT.md 第 4 节。
+// 依据 CONTRACT.md 第 4 节:请求、响应均为 UTF-8 JSON 字符串。
+// 协议层只做请求解析/校验、调用 A/B 提供的内核入口、组装响应;
+// 不持有任何跨请求状态,每次 run 都从空环境开始(由 run_cells 保证)。
 
 ///|
 pub fn protocol_version() -> String {
   "0.1"
+}
+
+///|
+fn jstr(s : String) -> @json.Json {
+  @json.Json::string(s)
+}
+
+///|
+fn jbool(b : Bool) -> @json.Json {
+  @json.Json::boolean(b)
+}
+
+///|
+fn jnum(d : Double) -> @json.Json {
+  @json.Json::number(d)
+}
+
+///|
+/// 构造 JSON 对象。字段顺序由 Map 决定(JSON 语义与顺序无关)。
+fn jobj(fields : Array[(String, @json.Json)]) -> @json.Json {
+  let m : Map[String, @json.Json] = Map([])
+  for pair in fields {
+    m[pair.0] = pair.1
+  }
+  @json.Json::object(m)
+}
+
+///|
+/// 诊断 -> 协议错误对象(字段固定:code/cell/line/col_start/col_end/message/hint)。
+fn diag_to_json(d : Diagnostic) -> @json.Json {
+  jobj([
+    ("code", jstr(d.code)),
+    ("cell", jstr(d.cell)),
+    ("line", jnum(d.line.to_double())),
+    ("col_start", jnum(d.col_start.to_double())),
+    ("col_end", jnum(d.col_end.to_double())),
+    ("message", jstr(d.message)),
+    ("hint", jstr(d.hint)),
+  ])
+}
+
+///|
+/// 文件级(协议级)诊断:language 不匹配、JSON 畸形、请求字段缺失等。
+fn file_diag(message : String, hint : String) -> Diagnostic {
+  { code: "file", cell: "", line: 1, col_start: 1, col_end: 1, message, hint, }
+}
+
+///|
+/// 只有 ok=false 与 errors 的通用失败响应(latex / convert / 未知 op 用)。
+fn errors_only_response(errors : Array[Diagnostic]) -> String {
+  jobj([
+    ("ok", jbool(false)),
+    ("errors", @json.Json::array(errors.map(fn(d) { diag_to_json(d) }))),
+  ]).stringify()
+}
+
+///|
+/// run 的失败响应:必须带 results(出错前成功项,可为空)与 errors。
+fn run_failure_response(
+  results : Array[@json.Json],
+  errors : Array[Diagnostic],
+) -> String {
+  jobj([
+    ("ok", jbool(false)),
+    ("results", @json.Json::array(results)),
+    ("errors", @json.Json::array(errors.map(fn(d) { diag_to_json(d) }))),
+  ]).stringify()
+}
+
+///|
+/// 把 value_to_json 的 payload 与 id/kind 合并成 CONTRACT 第 4 节的 result 对象。
+/// 与 B 的约定(api.md + 接口对接消息):
+///   VInt   → value_to_json 返回裸 Json::string(十进制串),放进 "value";
+///   VReal  → 返回裸 Json::number,放进 "value";
+///   VMeasure/VSeq/VFormula → 返回 Object({value,uncertainty,unit[,sources]},
+///     {items}, {signature}),直接并入 id/kind。
+/// kind 一律由 value_kind 给出。
+fn cell_result_to_json(r : CellResult) -> @json.Json {
+  let kind = value_kind(r.value)
+  match r.value {
+    VInt(_) | VReal(_) =>
+      jobj([
+        ("id", jstr(r.id)),
+        ("kind", jstr(kind)),
+        ("value", value_to_json(r.value)),
+      ])
+    _ =>
+      match value_to_json(r.value) {
+        @json.Json::Object(m) => {
+          let out : Map[String, @json.Json] = Map([])
+          for k, v in m {
+            out[k] = v
+          }
+          out["id"] = jstr(r.id)
+          out["kind"] = jstr(kind)
+          @json.Json::object(out)
+        }
+        // 兜底:value_to_json 尚未实现(返回 null)时仍保证 id/kind 形状可用。
+        _ => jobj([("id", jstr(r.id)), ("kind", jstr(kind))])
+      }
+  }
+}
+
+///|
+/// 校验 language:
+///   strict=true  → run / latex 请求必须带字符串 "0.1";
+///   strict=false → convert 可省略 language,但若给出则必须为 "0.1"。
+fn language_error(req : Map[String, @json.Json], strict : Bool) -> Diagnostic? {
+  match req.get("language") {
+    Some(@json.Json::String(s)) =>
+      if s == protocol_version() {
+        None
+      } else {
+        Some(
+          file_diag(
+            "不支持的 language 版本 " + s + ":本实现只支持 \"0.1\"",
+            "把 language 改为 \"0.1\"",
+          ),
+        )
+      }
+    Some(_) =>
+      Some(
+        file_diag(
+          "字段 language 必须是字符串 \"0.1\"", "把 language 改为 \"0.1\"",
+        ),
+      )
+    None =>
+      if strict {
+        Some(
+          file_diag(
+            "请求缺少字段 language(应为 \"0.1\")", "示例:{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[]}",
+          ),
+        )
+      } else {
+        None
+      }
+  }
+}
+
+///|
+/// 解析 cells 数组为 Array[CellInput]。任何形状问题都归 file(协议级)错误。
+fn parse_cells(
+  req : Map[String, @json.Json],
+) -> Result[Array[CellInput], String] {
+  let arr = match req.get("cells") {
+    Some(@json.Json::Array(a)) => a
+    Some(_) => return Err("字段 cells 必须是数组")
+    None => return Err("请求缺少字段 cells(应为数组)")
+  }
+  let cells : Array[CellInput] = []
+  let mut i = 0
+  for item in arr {
+    match item {
+      @json.Json::Object(m) => {
+        let id = match m.get("id") {
+          Some(@json.Json::String(s)) => s
+          _ => return Err("cells[" + i.to_string() + "].id 必须是字符串")
+        }
+        if id.is_empty() {
+          return Err("cells[" + i.to_string() + "].id 不能为空")
+        }
+        let source = match m.get("source") {
+          Some(@json.Json::String(s)) => s
+          _ =>
+            return Err("cells[" + i.to_string() + "].source 必须是字符串")
+        }
+        cells.push({ id, source, })
+      }
+      _ =>
+        return Err("cells[" + i.to_string() + "] 必须是对象 {id,source}")
+    }
+    i = i + 1
+  }
+  Ok(cells)
+}
+
+///|
+fn handle_run(req : Map[String, @json.Json]) -> String {
+  match language_error(req, true) {
+    Some(d) => run_failure_response([], [d])
+    None =>
+      match parse_cells(req) {
+        Err(msg) =>
+          run_failure_response([], [
+            file_diag(
+              msg, "请求示例:{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[{\"id\":\"a\",\"source\":\"x = 2\"}]}",
+            ),
+          ])
+        Ok(cells) => {
+          let outcome = run_cells(cells)
+          let results = outcome.results.map(fn(r) { cell_result_to_json(r) })
+          if outcome.errors.length() == 0 {
+            jobj([("ok", jbool(true)), ("results", @json.Json::array(results))]).stringify()
+          } else {
+            run_failure_response(results, outcome.errors)
+          }
+        }
+      }
+  }
+}
+
+///|
+fn handle_latex(req : Map[String, @json.Json]) -> String {
+  match language_error(req, true) {
+    Some(d) => errors_only_response([d])
+    None =>
+      match parse_cells(req) {
+        Err(msg) =>
+          errors_only_response([
+            file_diag(
+              msg, "latex 请求与 run 相同:{\"op\":\"latex\",\"language\":\"0.1\",\"cells\":[...]}",
+            ),
+          ])
+        Ok(cells) => {
+          let items : Array[@json.Json] = []
+          for c in cells {
+            match latex_of_source(c.id, c.source) {
+              Ok(s) =>
+                items.push(jobj([("id", jstr(c.id)), ("latex", jstr(s))]))
+              // 单格失败只影响该格:整体 ok 仍为 true,该项带 error 字段。
+              Err(d) =>
+                items.push(
+                  jobj([("id", jstr(c.id)), ("error", diag_to_json(d))]),
+                )
+            }
+          }
+          jobj([("ok", jbool(true)), ("latex", @json.Json::array(items))]).stringify()
+        }
+      }
+  }
+}
+
+///|
+fn unit_error_code(msg : String) -> String {
+  if msg.contains("未知") || msg.contains("单位名") {
+    "undefined"
+  } else if msg.contains("量纲") {
+    "dimension"
+  } else {
+    "syntax"
+  }
+}
+
+///|
+fn convert_error(code : String, message : String, hint : String) -> String {
+  errors_only_response([
+    { code, cell: "convert", line: 1, col_start: 1, col_end: 1, message, hint, },
+  ])
+}
+
+///|
+/// 解析单位串:空串按无量纲空原子表处理,其余交给 A 的 parse_unit_atoms。
+fn parse_unit_field(text : String) -> Result[Array[UnitAtom], String] {
+  if text.trim().is_empty() {
+    Ok([])
+  } else {
+    parse_unit_atoms(text)
+  }
+}
+
+///|
+fn handle_convert(req : Map[String, @json.Json]) -> String {
+  match language_error(req, false) {
+    Some(d) => errors_only_response([d])
+    None => {
+      let mm = match req.get("measure") {
+        Some(@json.Json::Object(m)) => m
+        Some(_) =>
+          return convert_error(
+            "file", "字段 measure 必须是对象 {value,uncertainty,unit}", "示例:{\"op\":\"convert\",\"measure\":{\"value\":2,\"uncertainty\":0.03,\"unit\":\"cm\"},\"target\":\"mm\"}",
+          )
+        None =>
+          return convert_error(
+            "file", "convert 请求缺少字段 measure", "示例:{\"op\":\"convert\",\"measure\":{\"value\":2,\"uncertainty\":0.03,\"unit\":\"cm\"},\"target\":\"mm\"}",
+          )
+      }
+      let value = match mm.get("value") {
+        Some(@json.Json::Number(d, ..)) => d
+        _ =>
+          return convert_error(
+            "file", "measure.value 必须是 JSON 数字", "示例:{\"value\":2,\"uncertainty\":0.03,\"unit\":\"cm\"}",
+          )
+      }
+      let uncertainty = match mm.get("uncertainty") {
+        None => 0.0
+        Some(@json.Json::Number(d, ..)) => d
+        Some(_) =>
+          return convert_error(
+            "file", "measure.uncertainty 必须是 JSON 数字", "省略 uncertainty 视作 0",
+          )
+      }
+      if uncertainty < 0.0 {
+        return convert_error(
+          "domain", "不确定度不能为负", "uncertainty 应为非负数值",
+        )
+      }
+      let unit = match mm.get("unit") {
+        Some(@json.Json::String(s)) => s
+        _ =>
+          return convert_error(
+            "file", "measure.unit 必须是字符串", "示例:\"cm\"、\"g/cm^3\"",
+          )
+      }
+      let target = match req.get("target") {
+        Some(@json.Json::String(s)) => s
+        _ =>
+          return convert_error(
+            "file", "convert 请求缺少字符串字段 target", "示例:\"mm^3\"、\"g/cm^3\"",
+          )
+      }
+      let src_atoms = match parse_unit_field(unit) {
+        Ok(a) => a
+        Err(msg) =>
+          return convert_error(
+            unit_error_code(msg),
+            msg,
+            "源单位无法解析",
+          )
+      }
+      let tgt_atoms = match parse_unit_field(target) {
+        Ok(a) => a
+        Err(msg) =>
+          return convert_error(
+            unit_error_code(msg),
+            msg,
+            "目标单位无法解析",
+          )
+      }
+      let m = match measure_make(value, uncertainty, src_atoms, "convert") {
+        Ok(m) => m
+        Err(msg) =>
+          return convert_error(
+            unit_error_code(msg),
+            msg,
+            "measure 无法构造",
+          )
+      }
+      let converted = match m_convert(m, tgt_atoms) {
+        Ok(x) => x
+        Err(msg) =>
+          return convert_error(
+            unit_error_code(msg),
+            msg,
+            "换算要求源单位与目标单位量纲一致",
+          )
+      }
+      let (cv, cu, cunit) = m_display(converted)
+      jobj([
+        ("ok", jbool(true)),
+        (
+          "measure",
+          jobj([
+            ("value", jnum(cv)),
+            ("uncertainty", jnum(cu)),
+            ("unit", jstr(cunit)),
+          ]),
+        ),
+      ]).stringify()
+    }
+  }
+}
+
+///|
+fn dispatch(req : Map[String, @json.Json]) -> String {
+  match req.get("op") {
+    Some(@json.Json::String(op)) =>
+      if op == "run" {
+        handle_run(req)
+      } else if op == "latex" {
+        handle_latex(req)
+      } else if op == "convert" {
+        handle_convert(req)
+      } else {
+        errors_only_response([
+          file_diag("不支持的 op:" + op, "支持 run、latex、convert"),
+        ])
+      }
+    Some(_) =>
+      errors_only_response([
+        file_diag("字段 op 必须是字符串", "示例:\"op\":\"run\""),
+      ])
+    None =>
+      errors_only_response([
+        file_diag(
+          "请求缺少字段 op", "示例:{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[]}",
+        ),
+      ])
+  }
+}
+
+///|
+/// JSON 协议总入口:解析请求 JSON 并按 op 分派。
+/// 任何输入都返回一条合法 JSON 字符串(绝不抛出、绝不崩溃)。
+pub fn handle_request(request_json : String) -> String {
+  let parsed = Ok(@json.parse(request_json)) catch { e => Err(e) }
+  match parsed {
+    Ok(@json.Json::Object(req)) => dispatch(req)
+    Ok(_) =>
+      errors_only_response([
+        file_diag(
+          "请求必须是 JSON 对象", "示例:{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[]}",
+        ),
+      ])
+    Err(_) =>
+      errors_only_response([
+        file_diag(
+          "请求不是有效的 JSON", "请检查引号、逗号与括号是否配对;输入必须是 UTF-8 文本",
+        ),
+      ])
+  }
+}
+
+///|
+/// 批量文本入口用:共享类型 CellInput 的字段只允许 core 包内构造,
+/// 因此由协议层提供这个工厂函数给 cmd/batch 使用。
+pub fn make_cell_input(id : String, source : String) -> CellInput {
+  { id, source, }
+}
+
+///|
+/// 判断 handle_request 响应是否为成功(供批量入口 --json 决定退出码)。
+pub fn response_is_ok(response_json : String) -> Bool {
+  let parsed = Ok(@json.parse(response_json)) catch { e => Err(e) }
+  match parsed {
+    Ok(@json.Json::Object(m)) =>
+      match m.get("ok") {
+        Some(@json.Json::True) => true
+        _ => false
+      }
+    _ => false
+  }
 }
