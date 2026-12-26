@@ -1,4 +1,4 @@
-# R2-D 开发记录 · 表格环境、LaTeX 与两种散点图
+﻿# R2-D 开发记录 · 表格环境、LaTeX 与两种散点图
 
 - 分支:`r2/d-table-chart`(从 lead 接口提交 `7afbad8` 分出)
 - worktree:`C:\workspace\Projects\Cairn Measure\.r2-worktrees\d`
@@ -96,7 +96,7 @@
 
 `r2_eval_scatter(ctx, args, span, scope)`:
 
-- `scatter[]` → 空手动图;`scatter[{{1,2},{2,4},{3,9}}]`(或数组变量)→ 手动点。
+- `scatter[{}]` → 空手动图;`scatter[{{1,2},{2,4},{3,9}}]`(或数组变量)→ 手动点。
   坐标对必须是 2 个数值/测量;缺测/布尔/数组元素 → 明确错误;手动模式不做跳过。
 - `scatter[xExpr, yExpr, 选集]` → 公式模式:
   - 选集:`变量 in 集合`(范围/花括号/数组/迭代器/筛选结果/表格变量 `n in t`)或已定义迭代器
@@ -214,7 +214,7 @@ DOM:
   - `插入表格 table[...]` → 模板 `table[\n  n in 1..12\n  n\n  n^2\n]`(复用页面空行或追加)
   - `插入散点图(手动逐点)` → `scatter[{{1, 2}, {2, 4}, {3, 9}}]`
   - `插入散点图(公式模式)` → `scatter[cos[t], sin[t], t in {0, 1, 2, 3}]`
-  - `插入散点图(表格数据源)` → `scatter[]` + `scatterUI[cell].mode="table"`(自动选首个表格)
+  - `插入散点图(表格数据源)` → `scatter[{}]` + `scatterUI[cell].mode="table"`(自动选首个表格)
   - 插入后 `scheduleRun(true)` + `scheduleDraft()`。
 - `updateCellResult`:新增 `r.kind === "table"` → `renderTableResult`;`r.kind === "scatter"` →
   `renderScatterResult`;其它旧 kind 渲染不变。
@@ -291,7 +291,7 @@ DOM:
    若 E 改 `kernelRequest`/worker op 白名单,请保留 `table_latex`(worker 现有 else 分支
    会当 `run` 发,handle_request 按 op 分派即可)。
 7. 若 E 的演示/示例任务需要表格/散点设置,可用上面的 `tableUI/scatterUI` 形状直接写入
-   `doc.settings`;`scatter[]` + `scatterUI[cell].mode="table"` 是表格数据源散点的持久化形态。
+   `doc.settings`;`scatter[{}]` + `scatterUI[cell].mode="table"` 是表格数据源散点的持久化形态。
 8. 注意同一 cell 的 `colkey`= `c1,c2…` 由 A 的 parser 写入 `TableColumnNode.key`;若 A 后续
    改变列 key 约定,只需 UI 与 `tableUI` 键随之更新(定义域列 key 恒为域变量名)。
 
@@ -368,7 +368,7 @@ node tests/acceptance/r2-d-browser.mjs
   含:测量/公式(`m,r,rho`)、§6 缺测表格 `c_tbl`(自定义列标题"位置 x[n]/响应 y[n]")、测量量
   表格 `c_tbl_meas`(单位 `g/cm^3`、误差、`d[k] > 2.4 g/cm^3` 未选中第 4 行)、手动散点
   `c_s_manual`、公式 `c_s_formula`(11 点)、筛选 `c_s_filter`(10 点)、`c_s_cos`(4 点)、
-  表格数据源 `c_s_table`(`scatter[]` + `scatterUI.mode="table"` → 10 点/跳过 2)。lead 可把它
+  表格数据源 `c_s_table`(`scatter[{}]` + `scatterUI.mode="table"` → 10 点/跳过 2)。lead 可把它
   作为 `examples/r2-demo.cmeasure` 的来源或直接复制改名。
 
 当前截图(组件层,均为真实 Chrome 渲染):

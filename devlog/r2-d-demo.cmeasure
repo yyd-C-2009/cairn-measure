@@ -13,12 +13,12 @@
     { "id": "c_y", "source": "y = {1,2,3,_,5,6,7,8,9,10,11,12}" },
     { "id": "c_tbl", "source": "table[\n  n in 1..12\n  x[n], x[n] < 100\n  y[n]\n  x[n]/10\n]" },
     { "id": "c_d", "source": "d = {2.41 +/- 0.03 g/cm^3, 2.52 +/- 0.04 g/cm^3, 2.63 +/- 0.05 g/cm^3, 2.17 +/- 0.02 g/cm^3}" },
-    { "id": "c_tbl_meas", "source": "table[\n  k in 1..4\n  d[k], d[k] > 2.4 g/cm^3\n]" },
+    { "id": "c_tbl_meas", "source": "table[\n  k in 1..4\n  d[k], d[k] > 2.4 g/cm^3\n  d[k] - 2.4 g/cm^3\n]" },
     { "id": "c_s_manual", "source": "scatter[{{1, 2}, {2, 4}, {3, 9}}]" },
     { "id": "c_s_formula", "source": "scatter[x[n], y[n], n in 1..12]" },
     { "id": "c_s_filter", "source": "scatter[x[n], y[n], n in (1..12)[i -> x[i] < 100]]" },
     { "id": "c_s_cos", "source": "scatter[cos[t], sin[t], t in {0, 1, 2, 3}]" },
-    { "id": "c_s_table", "source": "scatter[]" }
+    { "id": "c_s_table", "source": "scatter[{}]" }
   ],
   "settings": {
     "uncertaintyDigits": 2,

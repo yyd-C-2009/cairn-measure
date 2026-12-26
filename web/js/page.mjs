@@ -1682,7 +1682,9 @@ function insertNewCell(source, configure) {
 
 function insertScatterTableSource() {
   const tables = currentTableResults();
-  return insertNewCell("scatter[]", (cell) => {
+  // 用 scatter[{}] 作空手动图初始化(A 的调用语法要求至少一个实参;{} 解析为空数组);
+  // 实际数据由 scatterUI.mode="table" + 表格两列/所选行在前端计算。
+  return insertNewCell("scatter[{}]", (cell) => {
     const ui = scatterUiOf(cell.id);
     ui.mode = "table";
     if (tables.length) ui.table = { tableId: tables[0].cellId, xCol: "", yCol: "", rows: null };
@@ -1703,7 +1705,7 @@ function openInsertMenu(anchor) {
   item("插入表格 table[...]", "自动创建定义域 + 两列示例(可继续编辑)", () => insertNewCell(R2_TABLE_TEMPLATE));
   item("插入散点图(手动逐点)", "scatter[{{1,2},{2,4},{3,9}}]:可点击画布、拖动、粘贴坐标", () => insertNewCell(R2_SCATTER_MANUAL_TEMPLATE));
   item("插入散点图(公式模式)", "cos/sin 4 点示例;可改为 scatter[x[n], y[n], n in 1..12]", () => insertNewCell(R2_SCATTER_FORMULA_TEMPLATE));
-  item("插入散点图(表格数据源)", "从现有 table 结果选两列 + 勾选行;缺测/未选中跳过", insertScatterTableSource);
+  item("插入散点图(表格数据源)", "从现有 table 结果选两列 + 勾选行;缺测/未选中跳过(空手动图 scatter[{}] + 表格源设置)", insertScatterTableSource);
   openMenu(anchor, node);
   document.addEventListener("keydown", menuEscapeGuard, { once: true });
 }

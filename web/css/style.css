@@ -522,10 +522,16 @@ input, select, textarea {
 
 /* ================= R2-D 表格 / 散点图组件 ================= */
 
-.r2-host { width: min(860px, 78vw); max-width: 100%; margin-top: 4px; }
+.r2-host { width: 100%; max-width: 100%; margin-top: 4px; }
+/* 含表格/散点的 cell:整行上下布局(源码在上,结果在下),避免结果的固定宽度挤压源码栏 */
+.cell:has(.r2-host) { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+/* 关键:上下布局下聚焦 cell 会让原"悬浮插入条"出现并下推结果区 → 点击画布/勾选行时坐标错位。
+   对表/图 cell 让插入条始终占位(仅切显隐),保证聚焦不引起任何布局位移。 */
+.cell:has(.r2-host) .insert-bar { display: flex; visibility: hidden; }
+.cell:has(.r2-host):focus-within .insert-bar { visibility: visible; }
 .cell-result:has(> .r2-host) {
-  width: min(860px, 78vw);
-  margin-top: 22px;
+  width: 100%;
+  margin-top: 26px;
   padding-top: 4px;
   text-align: left;
   white-space: normal;
@@ -630,4 +636,5 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
   .r2-host, .cell-result:has(> .r2-host) { width: 100%; }
   .r2-col-title { width: 76px; }
   .r2-formula-input { width: 120px; }
+  .r2-scatter-viewbar .mini-btn, .r2-table-tools .mini-btn { min-height: 36px; }
 }

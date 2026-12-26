@@ -686,7 +686,8 @@ test "r2 table: 拼错变量/除零/量纲错误定位到行列且不吞" {
     }
     let d4 = td_diag_of(r2_eval_table(ctx4, node4, td_s(), Map([])))
     assert_eq(d4.code, "undefined")
-    assert_true(d4.message.contains("表格第 1 行"))
+    // 约束不引用域变量 → 整体求值一次,错误是列级(所有行同错):定位到约束所在列行
+    assert_true(d4.message.contains("列「n」"))
     assert_true(d4.message.contains("约束"))
     assert_true(d4.message.contains("zz"))
     assert_eq(d4.line, 2)
@@ -1141,7 +1142,7 @@ test "r2 e2e: 真实内核 table 示例 12 行/缺测/未选中/隐藏列 LaTeX/
   let t = td_table_val(out.results[2].value)
   assert_eq(t.row_keys.length(), 12)
   assert_eq(t.row_keys.join(","), "1,2,3,4,5,6,7,8,9,10,11,12")
-  assert_eq(t.columns.length(), 5)
+  assert_eq(t.columns.length(), 4)
   assert_eq(t.columns[0].key, "n")
   assert_eq(t.columns[1].key, "c1")
   assert_eq(t.columns[1].name, "x[n]")
@@ -1158,10 +1159,10 @@ test "r2 e2e: 真实内核 table 示例 12 行/缺测/未选中/隐藏列 LaTeX/
   assert_true(t.columns[2].cells[3].value is None)
   assert_eq(display_state_key(t.columns[2].cells[4].state), "valid")
   assert_eq(td_real_of(t.columns[2].cells[4].value), 5.0)
-  // x[n]/10:第 4 行有效 4;第 12 行未选中保留 10.2
+  // x[n]/10:第 4 行有效 4;该列没有约束 → 第 12 行仍有效 10.2(只有 x[n] 列带约束)
   assert_eq(display_state_key(t.columns[3].cells[3].state), "valid")
   assert_true(td_close(td_real_of(t.columns[3].cells[3].value), 4.0))
-  assert_eq(display_state_key(t.columns[3].cells[11].state), "unselected")
+  assert_eq(display_state_key(t.columns[3].cells[11].state), "valid")
   assert_true(td_close(td_real_of(t.columns[3].cells[11].value), 10.2))
   // 所有列 12 格,缺测/未选中不删行、不压缩
   for col in t.columns {
@@ -1181,7 +1182,8 @@ test "r2 e2e: 真实内核 table 示例 12 行/缺测/未选中/隐藏列 LaTeX/
   }
   assert_eq(row_lines, 13) // 1 表头 + 12 数据
   assert_true(latex.contains("\n$4$ & $40$ &  & $4$ \\\\\n"))
-  assert_true(latex.contains("\n$12$ &  & $12$ &  \\\\\n"))
+  // 第 12 行:x[n] 未选中 → 空;y[n]=12;x[n]/10=10.2 有效(该列无约束)
+  assert_true(latex.contains("\n$12$ &  & $12$ & $10.2$ \\\\\n"))
   assert_true(!latex.contains("102"))
   assert_true(!latex.contains("\\color"))
   // ---- 隐藏 n:3 列、仍 12 行、每行 2 个 & ----
@@ -1199,7 +1201,8 @@ test "r2 e2e: 真实内核 table 示例 12 行/缺测/未选中/隐藏列 LaTeX/
     }
   }
   assert_eq(hidden_rows, 13)
-  assert_true(hidden.contains("\n$4$ &  & $4$ \\\\\n"))
+  assert_true(hidden.contains("\n$40$ &  & $4$ \\\\\n"))
+  assert_true(hidden.contains("\n & $12$ & $10.2$ \\\\\n"))
   assert_true(!hidden.contains("102"))
   // 自定义标题/格式/对齐
   let opts2 = r2_latex_options_default()
@@ -1229,7 +1232,9 @@ test "r2 e2e: 真实内核 table 示例 12 行/缺测/未选中/隐藏列 LaTeX/
   assert_true(!pl.contains("102") && !pl.contains("\\color"))
   // 错误的 tableId → ok=false + file 诊断
   let bad = td_json_object(
-    "{\"op\":\"table_latex\",\"language\":\"0.1\",\"tableId\":\"nope\",\"cells\":[{\"id\":\"t\",\"source\":\"table[\\n  n in 1..2\\n  n\\n]\"}]}",
+    handle_request(
+      "{\"op\":\"table_latex\",\"language\":\"0.1\",\"tableId\":\"nope\",\"cells\":[{\"id\":\"t\",\"source\":\"table[\\n  n in 1..2\\n  n\\n]\"}]}",
+    ),
   )
   match bad.get("ok") {
     Some(@json.Json::False) => ()

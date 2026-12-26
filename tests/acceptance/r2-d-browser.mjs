@@ -393,11 +393,15 @@ try {
    * B. 真实内核端到端(需要 A/B 合入:B 数组/索引/迭代器 + A 的 table/scatter 语法)
    * ===================================================================== */
   console.log("\n[B] 真实内核端到端");
-  const kernelReady = await page.evaluate(() => {
+  const kernelReady = await page.evaluate(async () => {
     try {
-      const out = window.CairnMeasure.runCells(JSON.stringify({ op: "run", language: "0.1", cells: [{ id: "probe", source: "x = {10, 20}\ntable[\n  n in 1..2\n  x[n]\n]" }] }));
+      // 页面主线程在 worker 模式下不加载内核;这里显式 import 以探测内核语法能力
+      if (!window.CairnMeasure || typeof window.CairnMeasure.runCells !== "function") await import("/js/kernel.js");
+      if (!window.CairnMeasure || typeof window.CairnMeasure.runCells !== "function") return false;
+      // 探测:内核能否解析并求值 table[...] 与数组(一个单元格一条语句)
+      const out = window.CairnMeasure.runCells(JSON.stringify({ op: "run", language: "0.1", cells: [{ id: "p1", source: "x = {10, 20}" }, { id: "p2", source: "table[\n  n in 1..2\n  x[n]\n]" }] }));
       const j = JSON.parse(out);
-      return !!(j && j.ok === false ? false : j && j.ok === true);
+      return !!(j && j.ok === true && Array.isArray(j.results) && j.results.length === 2 && j.results[1].kind === "table");
     } catch (e) { return false; }
   });
   if (!kernelReady) {
@@ -456,20 +460,20 @@ async function runDemoImportE2E() {
     eok("演示任务: 测量/方程结果保留(rho≈2.417)", !!byId.c_rho_val && Math.abs(Number(byId.c_rho_val.result.value) - 2.4171656982081604) < 1e-9, JSON.stringify(byId.c_rho_val && byId.c_rho_val.result));
     // 表格样例
     const t1 = byId.c_tbl && byId.c_tbl.result;
-    eok("演示表格 c_tbl: 12 行 5 列", !!t1 && t1.kind === "table" && t1.rowKeys.length === 12 && t1.columns.length === 5, JSON.stringify({ r: t1 && t1.rowKeys && t1.rowKeys.length, c: t1 && t1.columns && t1.columns.length, e: byId.c_tbl && byId.c_tbl.errors }));
+    eok("演示表格 c_tbl: 12 行 4 列(定义域 + 3 输入列)", !!t1 && t1.kind === "table" && t1.rowKeys.length === 12 && t1.columns.length === 4, JSON.stringify({ r: t1 && t1.rowKeys && t1.rowKeys.length, c: t1 && t1.columns && t1.columns.length, e: byId.c_tbl && byId.c_tbl.errors }));
     const t1s = pg.locator('section.cell[data-cell-id="c_tbl"]');
     await t1s.locator("table.r2-table").waitFor({ timeout: 15000 });
     const ths = await t1s.locator("table.r2-table thead th").allTextContents();
-    eok("演示表格: 自定义列标题生效(位置 x[n]/响应 y[n])", JSON.stringify(ths) === JSON.stringify(["位置 x[n]", "响应 y[n]", "y[n]", "x[n]/10"]), JSON.stringify(ths));
+    eok("演示表格: 自定义列标题生效(n/位置 x[n]/响应 y[n]/x[n]/10)", JSON.stringify(ths) === JSON.stringify(["n", "位置 x[n]", "响应 y[n]", "x[n]/10"]), JSON.stringify(ths));
     eok("演示表格: 12 行、第 12 行 x[n] unselected 102、第 4 行 y[n] missing、第 5 行 5", await t1s.locator("table.r2-table tbody tr").count() === 12 && await t1s.locator('tr[data-row-key="12"] td[data-col-key="c1"]').getAttribute("data-state") === "unselected" && (await t1s.locator('tr[data-row-key="12"] td[data-col-key="c1"]').textContent()).includes("102") && await t1s.locator('tr[data-row-key="4"] td[data-col-key="c2"]').getAttribute("data-state") === "missing" && (await t1s.locator('tr[data-row-key="5"] td[data-col-key="c2"]').textContent()).trim() === "5");
     await t1s.screenshot({ path: path.join(SHOT, "20-demo-table.png") });
     // 测量表格
     const t2 = byId.c_tbl_meas && byId.c_tbl_meas.result;
-    eok("演示测量表格 c_tbl_meas: 4 行 3 列、单位 g/cm^3、第 4 行 d>2.4 未选中保留 2.17", !!t2 && t2.kind === "table" && t2.rowKeys.length === 4 && t2.columns.length === 3 && t2.columns[1].unit === "g/cm^3" && t2.columns[2].cells[3].state === "unselected" && Math.abs(t2.columns[2].cells[3].value.value - 2.17) < 1e-12, JSON.stringify(t2 ? { r: t2.rowKeys.length, c: t2.columns.length, u: t2.columns[1].unit, st: t2.columns[2].cells[3].state, e: byId.c_tbl_meas.errors } : byId.c_tbl_meas.errors));
+    eok("演示测量表格 c_tbl_meas: 4 行 3 列、单位 g/cm^3、第 4 行 d[k]>2.4 未选中保留 2.17", !!t2 && t2.kind === "table" && t2.rowKeys.length === 4 && t2.columns.length === 3 && t2.columns[1].unit === "g/cm^3" && t2.columns[1].cells[3].state === "unselected" && Math.abs(t2.columns[1].cells[3].value.value - 2.17) < 1e-12 && t2.columns[2].cells[3].state === "valid", JSON.stringify(t2 ? { r: t2.rowKeys.length, c: t2.columns.length, u: t2.columns[1].unit, st: t2.columns[1].cells[3].state, e: byId.c_tbl_meas.errors } : byId.c_tbl_meas.errors));
     if (t2) {
       const t2s = pg.locator('section.cell[data-cell-id="c_tbl_meas"]');
       await t2s.locator("table.r2-table").waitFor({ timeout: 10000 });
-      eok("演示测量表格: 渲染误差/单位/d[k]>2.4 未选中", (await t2s.locator('tr[data-row-key="1"] td[data-col-key="c1"]').textContent()).includes("(2.41 ± 0.03) g/cm^3") && await t2s.locator('tr[data-row-key="4"] td[data-col-key="c2"]').getAttribute("data-state") === "unselected" && (await t2s.locator('tr[data-row-key="4"] td[data-col-key="c2"]').textContent()).includes("⊘"), await t2s.locator('tr[data-row-key="4"] td[data-col-key="c2"]').textContent());
+      eok("演示测量表格: 渲染误差/单位/d[k]>2.4 未选中", (await t2s.locator('tr[data-row-key="1"] td[data-col-key="c1"]').textContent()).includes("(2.410 ± 0.030) g/cm^3") && await t2s.locator('tr[data-row-key="4"] td[data-col-key="c1"]').getAttribute("data-state") === "unselected" && (await t2s.locator('tr[data-row-key="4"] td[data-col-key="c1"]').textContent()).includes("⊘"), await t2s.locator('tr[data-row-key="4"] td[data-col-key="c1"]').textContent());
       // LaTeX: 未选中行输出空单元格,单位与 ± 自动
       await t2s.getByRole("button", { name: "预览 LaTeX" }).click();
       await pg.waitForFunction(() => { const pre = document.querySelector('section.cell[data-cell-id="c_tbl_meas"] pre.r2-latex-preview'); return pre && pre.getAttribute("data-latex-ok") === "1"; }, null, { timeout: 15000 });
@@ -568,7 +572,7 @@ async function runKernelE2E() {
       try {
         const t = (await import("/js/page.mjs")).__test;
         const c = t.state.cells.find((c) => c.result && c.result.kind === "table");
-        return c && c.result.rowKeys && c.result.rowKeys.length === 12 && c.result.columns.length === 5;
+        return c && c.result.rowKeys && c.result.rowKeys.length === 12 && c.result.columns.length === 4;
       } catch (e) { return false; }
     }, null, { timeout: 30000, polling: 150 });
     st = await getSt();
@@ -576,7 +580,7 @@ async function runKernelE2E() {
     if (!tcellE) {
       throw new Error("演示表格没有求值成功: " + JSON.stringify(st.cells.map((c) => ({ s: c.source.slice(0, 30), e: c.errors }))));
     }
-    eok("E2E: 演示表格 12 行、5 列(定义域 + 4 输入列)", tcellE.result.rowKeys.length === 12 && tcellE.result.columns.length === 5, JSON.stringify({ rows: tcellE.result.rowKeys.length, cols: tcellE.result.columns.length }));
+    eok("E2E: 演示表格 12 行、4 列(定义域 + 3 输入列)", tcellE.result.rowKeys.length === 12 && tcellE.result.columns.length === 4, JSON.stringify({ rows: tcellE.result.rowKeys.length, cols: tcellE.result.columns.length }));
     eok("E2E: rowKeys = 1..12", tcellE.result.rowKeys.join(",") === "1,2,3,4,5,6,7,8,9,10,11,12");
     const tblSection = pg.locator(`section.cell[data-cell-id="${tcellE.id}"]`);
     await tblSection.locator("table.r2-table").waitFor({ timeout: 10000 });
@@ -603,7 +607,7 @@ async function runKernelE2E() {
     let latex = await tblSection.locator("pre.r2-latex-preview").textContent();
     eok("E2E LaTeX: 隐藏 n 后 3 列 → 每行 2 个 &", latex.split("\n").filter((l) => l.trim().endsWith("\\\\") && !l.trim().startsWith("\\hline")).every((l) => l.split(" & ").length - 1 === 2), latex.slice(0, 500));
     eok("E2E LaTeX: 12 行数据全部保留(含缺测/未选中)", (() => { const rows = latex.split("\n").filter((l) => l.trim().endsWith("\\\\") && !l.trim().startsWith("\\textbf") && !l.trim().startsWith("\\hline")); return rows.length === 12; })(), "rows=" + latex.split("\n").filter((l) => l.trim().endsWith("\\\\")).length);
-    eok("E2E LaTeX: 缺测/未选中输出空单元格,不输出 102/7 等", latex.includes("$4$ & $40$ &  & $4$ \\\\") && !latex.includes("102") && !latex.includes("\\color"), latex);
+    eok("E2E LaTeX: 缺测/未选中输出空单元格,不输出 102/7 等", latex.includes("$40$ &  & $4$ \\\\") && latex.includes(" & $12$ & $10.2$ \\\\") && !latex.includes("102") && !latex.includes("\\color"), latex);
     eok("E2E LaTeX: 隐藏列不输出(无 \\textbf{n})", !latex.includes("\\textbf{n}"));
     eok("E2E LaTeX: 表头含单位与转义", latex.includes("\\textbf{x[n]}") && latex.includes("\\textbf{y[n]}") && latex.includes("\\textbf{x[n]/10}"), latex.slice(0, 300));
     await shot(pg, "12-e2e-table-hidden-latex.png");
@@ -612,7 +616,8 @@ async function runKernelE2E() {
     await tblSection.getByRole("button", { name: "复制 LaTeX" }).click();
     await pg.waitForTimeout(600);
     let clip = await pg.evaluate(() => navigator.clipboard.readText());
-    eok("E2E LaTeX: 复制到剪贴板 = 预览文本", clip === latex, JSON.stringify(clip.slice(0, 120)));
+    // Windows 剪贴板会把 LF 规范成 CRLF;比较前统一换行
+    eok("E2E LaTeX: 复制到剪贴板 = 预览文本", clip.replace(/\r\n/g, "\n") === latex.replace(/\r\n/g, "\n"), JSON.stringify(clip.slice(0, 120)));
     // 下载 .tex
     {
       const dlP = pg.waitForEvent("download", { timeout: 15000 });
@@ -636,7 +641,7 @@ async function runKernelE2E() {
     latex = await tblSection.locator("pre.r2-latex-preview").textContent();
     eok("E2E LaTeX: 自定义标题转义 &/%", latex.includes("\\textbf{位置 \\& \\%}"));
     eok("E2E LaTeX: 列格式 fixed:1 生效(x[4]/10=4.0)", latex.includes("$4.0$"), latex.split("\n").find((l) => l.startsWith("$4$")));
-    eok("E2E LaTeX: 恢复 n 后每行 3 个 &、5 列", (() => { const rows = latex.split("\n").filter((l) => l.trim().endsWith("\\\\") && !l.trim().startsWith("\\hline")); return rows.length === 13 && rows.every((l) => l.split(" & ").length - 1 === 3); })(), "rowlines=" + latex.split("\n").filter((l) => l.trim().endsWith("\\\\")).length);
+    eok("E2E LaTeX: 恢复 n 后每行 3 个 &、4 列", (() => { const rows = latex.split("\n").filter((l) => l.trim().endsWith("\\\\") && !l.trim().startsWith("\\hline")); return rows.length === 13 && rows.every((l) => l.split(" & ").length - 1 === 3); })(), "rowlines=" + latex.split("\n").filter((l) => l.trim().endsWith("\\\\")).length);
     // 恢复标题/格式,便于持久化与后续
     await tblSection.getByRole("textbox", { name: "列 x[n] 标题" }).fill("");
     await tblSection.getByRole("textbox", { name: "列 x[n] 标题" }).press("Tab");
@@ -748,8 +753,8 @@ async function runKernelE2E() {
     await pg.waitForTimeout(800);
     st = await getSt();
     const tableCell = st.cells.find((c) => c.result && c.result.kind === "table");
-    const tsrc = st.cells.find((c) => c.source === "scatter[]");
-    eok("E2E: 插入表格数据源散点(scatter[] + UI 选表格)", !!tsrc && !!tsrc.result, tsrc ? JSON.stringify(tsrc.errors) : "missing");
+    const tsrc = st.cells.find((c) => c.source === "scatter[{}]");
+    eok("E2E: 插入表格数据源散点(scatter[{}] + UI 选表格)", !!tsrc && !!tsrc.result, tsrc ? JSON.stringify(tsrc.errors) : "missing");
     if (tsrc && tableCell) {
       const ts = pg.locator(`section.cell[data-cell-id="${tsrc.id}"]`);
       await ts.locator("svg.r2-scatter-svg").waitFor({ timeout: 10000 });
@@ -770,7 +775,7 @@ async function runKernelE2E() {
       await ts.getByRole("button", { name: "清空所选行" }).click();
       await pg.waitForTimeout(250);
       eok("E2E: 清空所选行 → 0 点", await ts.locator("circle.r2-point").count() === 0);
-      for (const key of ["1", "2", "3", "4"]) { await ts.getByRole("checkbox", { name: "行 " + key }).check(); await pg.waitForTimeout(200); }
+      for (const key of ["1", "2", "3", "4"]) { await ts.getByRole("checkbox", { name: "行 " + key, exact: true }).check(); await pg.waitForTimeout(200); }
       await pg.waitForFunction(async (id) => { try { const t = (await import("/js/page.mjs")).__test; const m = t.state.cells.find((c) => c.id === id)._r2Scatter.getModel(); return m.points.length === 3 && m.skippedCount === 1; } catch (e) { return false; } }, tsrc.id, { timeout: 15000, polling: 150 });
       eok("E2E: 所选行 1–4 → 3 点、跳过 1(行 4 y 缺测)", true);
       await ts.getByRole("button", { name: "全选行" }).click();
@@ -857,7 +862,7 @@ async function runKernelE2E() {
       eok("E2E 持久化: 公式散点单元格源码恢复并求值", !!cosR.result && cosR.result.points.length === 5);
       eok("E2E 持久化: 自定义纵轴范围 30 恢复", await pg.evaluate(async (id) => { const t = (await import("/js/page.mjs")).__test; const c = t.state.cells.find((c) => c.id === id); return c && c._r2Scatter && c._r2Scatter.getModel().yHi === 30; }, cosR.id));
     }
-    const tsrcR = stR.cells.find((c) => c.source === "scatter[]");
+    const tsrcR = stR.cells.find((c) => c.source === "scatter[{}]");
     if (tsrcR && tableR) {
       await pg.waitForFunction(async (id) => { try { const t = (await import("/js/page.mjs")).__test; const c = t.state.cells.find((c) => c.id === id); return c && c._r2Scatter && c._r2Scatter.getModel().mode === "table" && c._r2Scatter.getModel().points.length === 10; } catch (e) { return false; } }, tsrcR.id, { timeout: 15000, polling: 150 });
       eok("E2E 持久化: 表格数据源(10 点/跳过 2)恢复并可继续编辑", await pg.locator(`section.cell[data-cell-id="${tsrcR.id}"] circle.r2-point`).count() === 10);

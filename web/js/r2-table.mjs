@@ -419,7 +419,7 @@ export function renderTable(host, opts) {
     titleInput.type = "text";
     titleInput.className = "r2-col-title";
     titleInput.value = cu.title;
-    titleInput.placeholder = name;
+    titleInput.placeholder = "自定义标题";
     titleInput.setAttribute("data-col-key", col.key);
     titleInput.setAttribute("aria-label", "列 " + name + " 标题");
     titleInput.title = "自定义表头标题(留空=使用列名 " + name + ")";
