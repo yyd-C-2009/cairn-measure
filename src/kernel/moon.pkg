@@ -1,0 +1,9 @@
+import {
+  "yangyiding/cairn-measure/src/core",
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "iife" } },
+)
