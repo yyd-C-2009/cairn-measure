@@ -4995,7 +4995,9 @@ fn r2c_nsolve_success_value(
     msg = msg +
       "；输入含带 ± 不确定度的测量值：按测量中心值求解，不传播不确定度、不伪造解的误差（解不附带不确定度）"
   }
-  if n == 1 && !report {
+  // 单变量默认返回标量；但若读入了带非零 ± 不确定度的测量值（used_measure），
+  // 必须返回 VSolution 以携带“按测量中心值求解、不传播不确定度”的明确标注。
+  if n == 1 && !report && !used_measure {
     return Ok(vars[0].value)
   }
   let _ = whole_span
