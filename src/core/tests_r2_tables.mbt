@@ -458,8 +458,8 @@ test "r2 table: 约束状态/未选中保留原值/广播" {
 
 ///|
 test "r2 table: 非序数域/重复域值按位置区分但保留原值" {
-  if !td_a_syntax_ready() {
-    println("SKIP(r2-d): 花括号非序数域用例等待 A 的数组字面量/布尔语法合入")
+  if !td_a_syntax_ready() || !td_b_arrays_ready() {
+    println("SKIP(r2-d): 花括号非序数域用例等待 A/B(数组字面量求值)合入")
     return
   }
   // {1,1,2}:重复值 key 追加 #位置,绑定值仍是原值

@@ -283,6 +283,8 @@ fn r2_expr_text(e : Expr) -> String {
       } else {
         "table[...]"
       }
+    // A 追加:谓词箭头 `i -> body` / `{u,v} -> body`(用于数组筛选/迭代参数)
+    EArrow(params, body, _) => params.join(",") + " -> " + r2_expr_text(body)
   }
 }
 
@@ -339,6 +341,13 @@ fn r2_expr_uses_name(e : Expr, name : String) -> Bool {
       r2_expr_uses_name(base, name) || r2_any_uses_name(args, name)
     EProperty(base, _, _) => r2_expr_uses_name(base, name)
     ETable(_, _) => false
+    // A 追加:箭头参数在体内遮蔽;只有参数列表不含 name 时才看 body
+    EArrow(params, body, _) =>
+      if params.contains(name) {
+        false
+      } else {
+        r2_expr_uses_name(body, name)
+      }
   }
 }
 
