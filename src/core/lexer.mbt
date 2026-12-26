@@ -24,6 +24,22 @@ priv enum Tok {
   TEq
   TColonEq
   TPm // ± 或 +/-
+  TAndAnd // &&
+  TOrOr // ||(逻辑或,或绝对值的隐式开/闭)
+  TLAbs // l|| 显式绝对值开符
+  TRAbs // r|| 显式绝对值闭符
+  TBang // ! 逻辑非
+  TNe // !=
+  TAt // @ 显式单位标记
+  TLBrace // {
+  TRBrace // }
+  TArrow // ->
+  TLt // <
+  TGt // >
+  TLe // <=
+  TGe // >=
+  TDot // .(属性访问;'..' 仍是 TDotDot)
+  TMissing // 显式缺测 _(单独出现;形参尾缀是 TIdent 的 marker)
   TEof
 }
 
@@ -206,6 +222,111 @@ fn lex_diag(
 }
 
 ///|
+/// 行尾/下一行开头能否自动续行:行尾为运算符、箭头、in/and/or/xor/not、@、var
+/// 或未闭合的开括号等。括号内、显式/隐式绝对值未闭合时在调用处另行放行。
+fn tok_can_continue(prev : Tok) -> Bool {
+  match prev {
+    TPlus
+    | TMinus
+    | TStar
+    | TSlash
+    | TCaret
+    | TEq
+    | TColonEq
+    | TEqEq
+    | TNe
+    | TLt
+    | TGt
+    | TLe
+    | TGe
+    | TAndAnd
+    | TOrOr
+    | TBang
+    | TArrow
+    | TAt
+    | TPm
+    | TComma
+    | TLPar
+    | TLBrk
+    | TLBrace
+    | TLAbs => true
+    TIdent(name, false) =>
+      ascii_lower_kw(name, "and") ||
+      ascii_lower_kw(name, "or") ||
+      ascii_lower_kw(name, "xor") ||
+      ascii_lower_kw(name, "not") ||
+      ascii_lower_kw(name, "in") ||
+      ascii_lower_kw(name, "var")
+    _ => false
+  }
+}
+
+///|
+fn ascii_lower_kw(a : String, lower_b : String) -> Bool {
+  if a.length() != lower_b.length() {
+    return false
+  }
+  for i in 0..<a.length() {
+    let x = a[i].to_int()
+    let y = lower_b[i].to_int()
+    let xl = if x >= 0x41 && x <= 0x5A { x + 32 } else { x }
+    if xl != y {
+      return false
+    }
+  }
+  true
+}
+
+///|
+/// R2 自动续行边界:括号/数组/绝对值未闭合,或行尾为运算符、箭头时允许换行;
+/// 其它顶层换行即语句结束。一个单元格只能包含一个语句,故换行后还有内容时报错。
+/// 注释已被词法跳过,不参与配对。
+fn lex_validate_newlines(
+  cell : String,
+  toks : Array[Token],
+) -> Result[Unit, Diagnostic] {
+  let n = toks.length()
+  let mut depth = 0
+  let mut explicit_abs = 0
+  let mut or_tokens = 0
+  let mut i = 0
+  while i < n {
+    let cur = toks[i]
+    if i > 0 && cur.line > toks[i - 1].line {
+      let prev = toks[i - 1]
+      let cur_is_closer = match cur.tok {
+        TRPar | TRBrk | TRBrace | TComma | TArrow | TEof => true
+        _ => false
+      }
+      let open_abs = explicit_abs > 0 || or_tokens % 2 == 1
+      if depth == 0 && !open_abs && !cur_is_closer && !tok_can_continue(prev.tok) {
+        return Err(
+          lex_diag(
+            cell,
+            "syntax",
+            cur.line,
+            cur.col_start,
+            cur.col_end,
+            "换行后还有内容:一个单元格只能包含一个语句",
+            "只有括号/数组/绝对值未闭合,或行尾为运算符、箭头时才自动续行;多条语句请分到不同单元格",
+          ),
+        )
+      }
+    }
+    match cur.tok {
+      TLPar | TLBrk | TLBrace => depth += 1
+      TRPar | TRBrk | TRBrace => if depth > 0 { depth -= 1 }
+      TLAbs => explicit_abs += 1
+      TRAbs => if explicit_abs > 0 { explicit_abs -= 1 }
+      TOrOr => or_tokens += 1
+      _ => ()
+    }
+    i += 1
+  }
+  Ok(())
+}
+
+///|
 fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
   let st : LexSt = { src, len: src.length(), pos: 0, line: 1, col: 1, }
   let toks : Array[Token] = []
@@ -257,6 +378,16 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
       }
       continue
     }
+    // 显式绝对值标记 l|| / r||:先于普通标识符识别(仅小写 l/r 紧邻 ||)。
+    if (cp == 0x6C || cp == 0x72) &&
+      lex_unit_at(st, st.pos + 1) == 0x7C &&
+      lex_unit_at(st, st.pos + 2) == 0x7C {
+      st.pos += 3
+      st.col += 3
+      let tok = if cp == 0x6C { TLAbs } else { TRAbs }
+      toks.push({ tok, line: tl, col_start: tc, col_end: st.col, gap, })
+      continue
+    }
     if cp_is_ident_start(cp) {
       match lex_ident(st, cell, tl, tc, gap) {
         Err(d) => return Err(d)
@@ -284,17 +415,29 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
             gap,
           })
         }
-      0x2D => {
-        st.pos += 1
-        st.col += 1
-        toks.push({
-          tok: TMinus,
-          line: tl,
-          col_start: tc,
-          col_end: st.col,
-          gap,
-        })
-      }
+      0x2D =>
+        // '-' 或 '->'
+        if lex_unit_at(st, st.pos + 1) == 0x3E {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TArrow,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({
+            tok: TMinus,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+          })
+        }
       0x2A => {
         st.pos += 1
         st.col += 1
@@ -342,6 +485,28 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
         st.col += 1
         toks.push({ tok: TRBrk, line: tl, col_start: tc, col_end: st.col, gap, })
       }
+      0x7B => {
+        st.pos += 1
+        st.col += 1
+        toks.push({
+          tok: TLBrace,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+        })
+      }
+      0x7D => {
+        st.pos += 1
+        st.col += 1
+        toks.push({
+          tok: TRBrace,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+        })
+      }
       0x2C => {
         st.pos += 1
         st.col += 1
@@ -354,12 +519,63 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
         })
       }
       0x2E =>
-        // '.' 或 '..'
+        // '.'、'..' 或属性访问
         if lex_unit_at(st, st.pos + 1) == 0x2E {
           st.pos += 2
           st.col += 2
           toks.push({
             tok: TDotDot,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({ tok: TDot, line: tl, col_start: tc, col_end: st.col, gap, })
+        }
+      0x3C =>
+        // '<' 或 '<='
+        if lex_unit_at(st, st.pos + 1) == 0x3D {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TLe,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({ tok: TLt, line: tl, col_start: tc, col_end: st.col, gap, })
+        }
+      0x3E =>
+        // '>' 或 '>='
+        if lex_unit_at(st, st.pos + 1) == 0x3D {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TGe,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({ tok: TGt, line: tl, col_start: tc, col_end: st.col, gap, })
+        }
+      0x26 =>
+        // '&&'(单个 & 无效)
+        if lex_unit_at(st, st.pos + 1) == 0x26 {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TAndAnd,
             line: tl,
             col_start: tc,
             col_end: st.col,
@@ -373,11 +589,64 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
               tl,
               tc,
               tc + 1,
-              "意外的符号 .(范围写作 起..终..步)",
+              "单独的 & 无效,逻辑与写作 && 或 and",
               "",
             ),
           )
         }
+      0x7C =>
+        // '||'(单个 | 无效);l|| / r|| 已在标识符前处理
+        if lex_unit_at(st, st.pos + 1) == 0x7C {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TOrOr,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+          })
+        } else {
+          return Err(
+            lex_diag(
+              cell,
+              "syntax",
+              tl,
+              tc,
+              tc + 1,
+              "单独的 | 无效,逻辑或写作 || 或 or;绝对值显式写法为 l|| … r||",
+              "",
+            ),
+          )
+        }
+      0x21 =>
+        // '!=' 必须先于 '!' 识别
+        if lex_unit_at(st, st.pos + 1) == 0x3D {
+          st.pos += 2
+          st.col += 2
+          toks.push({
+            tok: TNe,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+          })
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({
+            tok: TBang,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+          })
+        }
+      0x40 => {
+        st.pos += 1
+        st.col += 1
+        toks.push({ tok: TAt, line: tl, col_start: tc, col_end: st.col, gap, })
+      }
       0x3D =>
         // '=' 或 '=='
         if lex_unit_at(st, st.pos + 1) == 0x3D {
@@ -426,17 +695,31 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
         toks.push({ tok: TPm, line: tl, col_start: tc, col_end: st.col, gap, })
       }
       0x5F =>
-        return Err(
-          lex_diag(
-            cell,
-            "syntax",
-            tl,
-            tc,
-            tc + 1,
-            "下划线不能作为名称开头;形参要写成 name_",
-            "",
-          ),
-        )
+        // 单独 '_' 是显式缺测;后接标识符字符时仍是非法名称开头。
+        if lex_unit_at(st, st.pos + 1) >= 0 &&
+          cp_is_ident_cont(lex_unit_at(st, st.pos + 1)) {
+          return Err(
+            lex_diag(
+              cell,
+              "syntax",
+              tl,
+              tc,
+              tc + 1,
+              "下划线不能作为名称开头;形参要写成 name_",
+              "",
+            ),
+          )
+        } else {
+          st.pos += 1
+          st.col += 1
+          toks.push({
+            tok: TMissing,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+          })
+        }
       _ => {
         let w = lex_cp_width(cp)
         let shown = st.src[st.pos:st.pos + w]
@@ -446,7 +729,10 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
       }
     }
   }
-  Ok(toks)
+  match lex_validate_newlines(cell, toks) {
+    Err(d) => Err(d)
+    Ok(_) => Ok(toks)
+  }
 }
 
 ///|
@@ -551,18 +837,9 @@ fn lex_number(st : LexSt, cell : String) -> Result[Tok, Diagnostic] {
       }
       exp_val = sign * ev
     } else {
-      // 指数位置指向 'e'
-      return Err(
-        lex_diag(
-          cell,
-          "syntax",
-          st.line,
-          st.col,
-          st.col + 1,
-          "指数不完整,如 1.0e3、1.2e-3",
-          "",
-        ),
-      )
+      // e/E 后不是合法指数(如 `2e`、`2e+`):不消耗 e,交回标识符/隐式乘法。
+      // 这样 e 常量可写 2e = 2*e,同时 1e-3、1.2e+4 仍是科学计数。
+      ()
     }
   }
   let text = st.src[start:st.pos].to_owned()

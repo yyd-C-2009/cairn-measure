@@ -419,9 +419,14 @@ test "未定义名称与未知单位" {
   let d1 = t_one_err(t_run1("q"))
   assert_eq(d1.code, "undefined")
   assert_eq(d1.message, "未定义的名称 q")
+  // R2 supersedes: 数值后未知名称是变量乘法(不是单位),未定义应报未定义名称。
   let d2 = t_one_err(t_run1("2 xx"))
   assert_eq(d2.code, "undefined")
-  assert_true(d2.message.contains("未知的单位 xx"))
+  assert_true(d2.message.contains("未定义的名称 xx"))
+  // 显式 @ 单位仍按未知单位诊断。
+  let d3 = t_one_err(t_run1("2 @xx"))
+  assert_eq(d3.code, "undefined")
+  assert_true(d3.message.contains("未知的单位 xx"))
 }
 
 ///|
@@ -474,17 +479,20 @@ test "形参标记:x__ 非法、下划线开头非法、表达式中的标记非
 }
 
 ///|
-test "数值与单位之间需要空格;隐式乘法禁止" {
+test "R2 隐式乘法:相邻因子与索引链;单位仍需空格(取代首轮禁止规则)" {
   let d1 = t_one_err(t_run1("2cm"))
   assert_eq(d1.code, "syntax")
   assert_true(d1.message.contains("空格"))
-  let d2 = t_one_err(t_run1("2(3)"))
-  assert_eq(d2.code, "syntax")
-  assert_true(d2.message.contains("隐式乘法"))
-  let d3 = t_one_err(t_run1("f[1][2]"))
-  assert_eq(d3.code, "syntax")
+  // R2: 直接相邻括号是隐式乘法。
+  assert_eq(t_int(t_run1("2(3)").results[0].value), 6L)
+  // R2: 第二个 [] 是索引后缀链: EIndex(ECall("f",[1]),[2])。
+  match parse_expr_source("t", "f[1][2]") {
+    Ok(EIndex(ECall("f", _, _), _, _)) => assert_true(true)
+    _ => abort("f[1][2] 应解析为 EIndex(ECall(f,[1]),[2])")
+  }
   let d4 = t_one_err(t_run1("2 3"))
   assert_eq(d4.code, "syntax")
+  assert_true(d4.message.contains("缺运算符"))
 }
 
 ///|

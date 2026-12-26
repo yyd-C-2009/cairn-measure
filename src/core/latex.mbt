@@ -87,20 +87,50 @@ fn lx_escape(s : String) -> String {
 }
 
 ///|
-/// 渲染优先级:等式/范围 0、加减 1、乘除 2、幂 3、原子 4。
+/// 渲染优先级:箭头 -5、或 -4、异或 -3、与 -2、逻辑非 -1、等式/范围/比较 0、
+/// 加减 1、乘除 2、幂 3、原子 4。旧算术/等式渲染不变。
 fn lx_prec(e : Expr) -> Int32 {
   match e {
     EEq(_, _, _) => 0
     ERange(_, _, _, _) => 0
+    ECompare(_, _, _) => 0
+    ENot(_, _) => -1
     EBinop(op, _, _, _) =>
       if op == "+" || op == "-" {
         1
       } else if op == "^" {
         3
+      } else if op == "*" || op == "/" {
+        2
+      } else if op == "&&" {
+        -2
+      } else if op == "xor" {
+        -3
+      } else if op == "||" {
+        -4
+      } else if op == "->" {
+        -5
       } else {
         2
       }
     _ => 4
+  }
+}
+
+///|
+fn lx_cmp(op : String) -> String {
+  if op == "<" {
+    "<"
+  } else if op == ">" {
+    ">"
+  } else if op == "<=" {
+    "\\le "
+  } else if op == ">=" {
+    "\\ge "
+  } else if op == "!=" {
+    "\\ne "
+  } else {
+    "="
   }
 }
 
@@ -123,6 +153,8 @@ fn lx_expr(e : Expr) -> String {
       // 内置常量 pi 排版为 \pi(用户不可定义同名,见保留名规则)
       if ascii_eq_ci(n, "pi") {
         "\\pi"
+      } else if ascii_eq_ci(n, "e") {
+        "e"
       } else {
         lx_name(n)
       }
@@ -137,6 +169,16 @@ fn lx_expr(e : Expr) -> String {
         "\{lx(l, 1)} - \{lx(r, 2)}"
       } else if op == "*" {
         "\{lx(l, 2)} \\cdot \{lx(r, 2)}"
+      } else if op == "&&" {
+        "\{lx(l, -2)} \\land \{lx(r, -1)}"
+      } else if op == "xor" {
+        "\{lx(l, -3)} \\oplus \{lx(r, -2)}"
+      } else if op == "||" {
+        "\{lx(l, -4)} \\lor \{lx(r, -3)}"
+      } else if op == "->" {
+        "\{lx(l, -5)} \\to \{lx(r, -4)}"
+      } else if op == "/" {
+        "\{lx(l, 2)} / \{lx(r, 3)}"
       } else {
         "\{lx(l, 2)} / \{lx(r, 3)}"
       }
@@ -148,6 +190,56 @@ fn lx_expr(e : Expr) -> String {
       }
     }
     EEq(l, r, _) => "\{lx(l, 0)} = \{lx(r, 0)}"
+    EBool(b, _) => if b { "\\text{true}" } else { "\\text{false}" }
+    EMissing(_) => "\\_"
+    ECompare(operands, ops, _) => {
+      if operands.length() == 0 {
+        "\\text{?}"
+      } else {
+        let b = StringBuilder()
+        b.write_string(lx(operands[0], 1))
+        for i in 0..<ops.length() {
+          if i + 1 < operands.length() {
+            b.write_string(" ")
+            b.write_string(lx_cmp(ops[i]))
+            b.write_string(" ")
+            b.write_string(lx(operands[i + 1], 1))
+          }
+        }
+        b.to_string()
+      }
+    }
+    ENot(x, _) => "\\neg " + lx(x, 1)
+    EIter(name, coll, _) =>
+      "\{lx_name(name)} \\in \{lx(coll, 0)}"
+    EArray(items, _) => {
+      let b = StringBuilder()
+      b.write_string("\\{")
+      for i, it in items {
+        if i > 0 {
+          b.write_string(", ")
+        }
+        b.write_string(lx_expr(it))
+      }
+      b.write_string("\\}")
+      b.to_string()
+    }
+    EIndex(base, args, _) => {
+      let b = StringBuilder()
+      b.write_string(lx(base, 4))
+      b.write_string("[")
+      for i, a in args {
+        if i > 0 {
+          b.write_string(", ")
+        }
+        b.write_string(lx_expr(a))
+      }
+      b.write_string("]")
+      b.to_string()
+    }
+    EProperty(base, prop, _) =>
+      "\{lx(base, 4)}.\\text{\{prop}}"
+    ETable(_, _) => "\\text{[table]}"
     EMeasure(center, sigma, ct, st, atoms, _, _) => {
       let _ = center
       let b = StringBuilder()
@@ -164,6 +256,8 @@ fn lx_expr(e : Expr) -> String {
     ECall(name, args, _) =>
       if ascii_eq_ci(name, "sqrt") && args.length() == 1 {
         "\\sqrt{\{lx_expr(args[0])}}"
+      } else if ascii_eq_ci(name, "abs") && args.length() == 1 {
+        "\\left|\{lx_expr(args[0])}\\right|"
       } else if ascii_eq_ci(name, "sin") && args.length() == 1 {
         "\\sin(\{lx_expr(args[0])})"
       } else if ascii_eq_ci(name, "cos") && args.length() == 1 {
