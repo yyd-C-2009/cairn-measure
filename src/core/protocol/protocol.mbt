@@ -822,7 +822,7 @@ pub fn handle_request(request_json : String) -> String {
 
 ///|
 /// 批量文本入口用:共享类型 CellInput 的字段只允许 core 包内构造,
-/// 因此由协议层提供这个工厂函数给 cmd/batch 使用。
+/// 因此由协议层提供这个工厂函数给 src/batch 使用。
 pub fn make_cell_input(id : String, source : String) -> CellInput {
   { id, source, }
 }

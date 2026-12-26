@@ -1,5 +1,5 @@
 // R2.1 导出核心(Agent B):figure export model → TikZ / snippet / standalone,
-// report model → 整篇 LaTeX(ctexart+article)。协议封装见 r2_export_protocol.mbt。
+// report model → 整篇 LaTeX(ctexart+article)。协议封装见 export_protocol.mbt。
 //
 // 设计要点(详见 devlog/R2.1-B.md 与 docs/R2.1-CONTRACT.md §7):
 //   - 所有用户文本都经 rx_escape(r2_tex_escape + 控制字符归一化)转义,用户公式

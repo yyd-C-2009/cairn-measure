@@ -1,7 +1,7 @@
 // R2.1 导出(Agent B):TikZ 片段 / 独立图 / 整篇 LaTeX 报告的解析模型。
 //
-// 本文件只定义数据结构;JSON 解析在 r2_export.mbt,协议封装在
-// r2_export_protocol.mbt。唯一对外入口是
+// 本文件只定义数据结构;JSON 解析在 tikz_latex.mbt,协议封装在
+// export_protocol.mbt。唯一对外入口是
 //   r2_handle_export_request(request_json : String) -> String?
 // 请求/响应字段见 docs/R2.1-CONTRACT.md §7 与 devlog/R2.1-B.md。
 //

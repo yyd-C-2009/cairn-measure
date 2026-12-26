@@ -553,7 +553,7 @@ pub fn m_sin(a : Measure) -> Result[Measure, String] {
     return Err("量纲错误:sin 只接受无量纲数(弧度)")
   }
   let x = a.center_canonical
-  // R2.1：sin/cos 统一走 a_math.mbt 的积分内积正交投影实现（非泰勒）。
+  // R2.1：sin/cos 统一走 primitives.mbt 的积分内积正交投影实现（非泰勒）。
   let center = trig_sin(x)
   let deriv = trig_cos(x)
   if !center.is_finite() || !deriv.is_finite() {
@@ -589,7 +589,7 @@ pub fn m_cos(a : Measure) -> Result[Measure, String] {
     return Err("量纲错误:cos 只接受无量纲数(弧度)")
   }
   let x = a.center_canonical
-  // R2.1：sin/cos 统一走 a_math.mbt 的积分内积正交投影实现（非泰勒）。
+  // R2.1：sin/cos 统一走 primitives.mbt 的积分内积正交投影实现（非泰勒）。
   let center = trig_cos(x)
   let deriv = -trig_sin(x)
   if !center.is_finite() || !deriv.is_finite() {

@@ -9,7 +9,7 @@
 //   (d) 测量量路径 m_sin/m_cos/r2c_m_tan 与 tan 极点；
 //   (e) run_cells 端到端 sin/cos/tan、误差传播、nsolve、scatter。
 //
-// 生产实现见 a_math.mbt；系数由 scripts/derive-trig-projection.py 生成。
+// 生产实现见 primitives.mbt；系数由 scripts/derive-trig-projection.py 生成。
 
 // ---------------------------------------------------------------------------
 // 独立参考：高精度（mpmath 80 位）积分内积投影得到的 Legendre 系数 c_n。

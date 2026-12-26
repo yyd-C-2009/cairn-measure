@@ -1,5 +1,5 @@
 // B 负责:数组/数列/迭代器实现与解释器钩子。A 的 eval_expr/eval_call 只调用
-// 这些入口;B 不需要修改 interp.mbt。测试放 tests_r2_arrays.mbt。
+// 这些入口;B 不需要修改 interp.mbt。测试放 arrays_wbtest.mbt。
 //
 // 语义要点(R2 §4 / R2-CONTRACT §4-B):
 //   - {…} 构造 VArray(ArrayData);VSeq 仍是第一轮序列,旧逐项规则不变。

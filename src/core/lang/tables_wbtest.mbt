@@ -1,6 +1,6 @@
 // D 负责:R2 §6 表格 / §7 散点 / LaTeX / 协议 JSON 的单元测试。
 // 说明:
-//  - 需要 B(数组/索引/迭代器)或 A(ETable/EIter 解析)的端到端用例在 tests_r2_d_e2e.mbt
+//  - 需要 B(数组/索引/迭代器)或 A(ETable/EIter 解析)的端到端用例在 arrays_wbtest.mbt / tables_wbtest.mbt
 //    或 web 行为测试中;这里先用内部 AST 构造直接驱动 r2_eval_table / r2_eval_scatter,
 //    使得表格求值、LaTeX、散点核心在 A/B 合入前就能独立回归。
 //  - 所有辅助函数以 td_ 前缀命名,避免与同包其他测试重名。

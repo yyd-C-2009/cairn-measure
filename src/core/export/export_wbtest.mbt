@@ -1,4 +1,4 @@
-// R2.1 导出(Agent B)单元测试:tests_r2_export.mbt
+// R2.1 导出(Agent B)单元测试:export_wbtest.mbt
 // 直接调用 r2_handle_export_request(不依赖 protocol.mbt 的接线),解析 JSON 响应
 // 断言行为。覆盖:转义(含恶意 TeX 不变命令)、ASCII key 稳定/唯一、caption→label、
 // 图/表环境、片段/独立与 ctex/article 选择、marker/颜色/线型白名单、多段曲线

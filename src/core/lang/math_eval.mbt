@@ -50,7 +50,7 @@ fn r2c_eval_math_arg(
 
 ///|
 /// 数学函数对单个实数求值（sqrt/sin/cos/tan 走内核实现；R2.1 起 sin/cos
-/// 使用 a_math.mbt 的正交投影多项式，tan = sin/cos；反三角/exp/ln 用 @math）。
+/// 使用 primitives.mbt 的正交投影多项式，tan = sin/cos；反三角/exp/ln 用 @math）。
 fn r2c_math_real(
   ctx : Ctx,
   fname : String,

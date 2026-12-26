@@ -25,7 +25,7 @@ pub(all) enum Value {
   VChart(ChartData)
   VSolution(SolutionData)
   VVar(VarInfo)
-  // ---- R2.1 追加:ref["名"] 的表达式句柄(见 r2_figure_types.mbt) ----
+  // ---- R2.1 追加:ref["名"] 的表达式句柄(见 types.mbt) ----
   VRef(RefHandle)
 }
 
@@ -147,7 +147,7 @@ pub(all) struct IterState {
 
 // D 负责:表格 AST/结果与散点图结果的共享数据。字段/构造器只由 D 修改。
 // 追加字段原则:保留 lead 冻结的原有字段名/顺序/语义,只在末尾追加并同步本模块
-// 全部构造处与 builtin.mbt 的 JSON 输出。
+// 全部构造处与 serialize.mbt 的 JSON 输出。
 
 ///|
 /// 表格源文中的一列定义(先表达式,后可选约束),行号/列号指向源文。
