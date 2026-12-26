@@ -108,6 +108,16 @@ test "R2 集成·布尔短路与比较链" {
   assert_true(rev.message.contains("转向") || rev.hint.contains("&&"))
   let rev2 = li_err(li_run(["1 < x == y > 2"]))
   assert_eq(rev2.code, "syntax")
+  // 布尔值不能被静默折算为数值参与算术。
+  let bad_arith = li_err(li_run(["true + 1"]))
+  assert_eq(bad_arith.code, "params")
+  assert_true(bad_arith.message.contains("需要数值"))
+  let bad_arith2 = li_err(li_run(["2 * false"]))
+  assert_eq(bad_arith2.code, "params")
+  // 缺测参与顶层算术应传播为缺测,不能当 0。
+  let miss = li_run(["_ + 1"])
+  li_ok(miss)
+  assert_true(li_val(miss, 0) is VMissing)
 }
 
 ///|

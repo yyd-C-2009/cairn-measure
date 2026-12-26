@@ -1518,6 +1518,23 @@ fn scalar_binop(
   if a is VFormula(_) || b is VFormula(_) {
     return Err(ctx_diag(ctx, "params", span, "公式名不能参与运算", ""))
   }
+  // 第二轮:缺测传播;其余非数值类型(布尔、迭代器、解/声明等)不得被静默折算成 0。
+  if a is VMissing || b is VMissing {
+    return Ok(VMissing)
+  }
+  let a_numeric = a is VInt(_) || a is VReal(_) || a is VMeasure(_)
+  let b_numeric = b is VInt(_) || b is VReal(_) || b is VMeasure(_)
+  if !a_numeric || !b_numeric {
+    return Err(
+      ctx_diag(
+        ctx,
+        "params",
+        span,
+        "运算符 \{op} 需要数值或测量量,收到 \{value_kind(a)} 与 \{value_kind(b)}",
+        "",
+      ),
+    )
+  }
   // 测量量参与:走 B 的测量算术(纯数折算成无量纲测量)
   let a_meas = a is VMeasure(_)
   let b_meas = b is VMeasure(_)
