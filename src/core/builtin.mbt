@@ -132,6 +132,8 @@ pub fn value_to_json(v : Value) -> @json.Json {
     VTable(t) => {
       let obj : Map[String, @json.Json] = Map([])
       obj["domain"] = @json.Json::string(t.domain_name)
+      obj["title"] = @json.Json::string(t.title)
+      obj["source"] = @json.Json::string(t.source)
       let cols : Array[@json.Json] = []
       for col in t.columns {
         let co : Map[String, @json.Json] = Map([])
@@ -141,6 +143,9 @@ pub fn value_to_json(v : Value) -> @json.Json {
         co["constraint"] = @json.Json::string(col.constraint)
         co["unit"] = @json.Json::string(col.unit)
         co["hidden"] = @json.Json::boolean(col.hidden)
+        co["title"] = @json.Json::string(col.title)
+        co["format"] = @json.Json::string(col.format)
+        co["align"] = @json.Json::string(col.align)
         let cells : Array[@json.Json] = []
         for cell in col.cells {
           let co2 : Map[String, @json.Json] = Map([])
@@ -164,6 +169,7 @@ pub fn value_to_json(v : Value) -> @json.Json {
         keys.push(@json.Json::string(k))
       }
       obj["rowKeys"] = @json.Json::array(keys)
+      obj["rowCount"] = @json.Json::number(t.row_keys.length().to_double())
       @json.Json::object(obj)
     }
     VChart(c) => {
@@ -174,6 +180,33 @@ pub fn value_to_json(v : Value) -> @json.Json {
       obj["yLabel"] = @json.Json::string(c.y_label)
       obj["skippedCount"] = @json.Json::number(c.skipped_count.to_double())
       obj["skippedReason"] = @json.Json::string(c.skipped_reason)
+      obj["xUnit"] = @json.Json::string(c.x_unit)
+      obj["yUnit"] = @json.Json::string(c.y_unit)
+      obj["xExpr"] = @json.Json::string(c.x_expr)
+      obj["yExpr"] = @json.Json::string(c.y_expr)
+      obj["selection"] = @json.Json::string(c.selection)
+      obj["source"] = @json.Json::string(c.source)
+      let sk : Array[@json.Json] = []
+      for s in c.skipped {
+        sk.push(@json.Json::string(s))
+      }
+      obj["skipped"] = @json.Json::array(sk)
+      match c.x_min {
+        Some(v) => obj["xMin"] = @json.Json::number(v)
+        None => obj["xMin"] = @json.Json::null()
+      }
+      match c.x_max {
+        Some(v) => obj["xMax"] = @json.Json::number(v)
+        None => obj["xMax"] = @json.Json::null()
+      }
+      match c.y_min {
+        Some(v) => obj["yMin"] = @json.Json::number(v)
+        None => obj["yMin"] = @json.Json::null()
+      }
+      match c.y_max {
+        Some(v) => obj["yMax"] = @json.Json::number(v)
+        None => obj["yMax"] = @json.Json::null()
+      }
       let pts : Array[@json.Json] = []
       for pt in c.points {
         let po : Map[String, @json.Json] = Map([])

@@ -369,6 +369,156 @@ fn handle_convert(req : Map[String, @json.Json]) -> String {
 }
 
 ///|
+/// 把 JSON 对象读成 String → String 映射(忽略非字符串值),用于 LaTeX 选项。
+fn r2_read_str_map(j : @json.Json?) -> Map[String, String] {
+  let m : Map[String, String] = Map([])
+  match j {
+    Some(@json.Json::Object(o)) =>
+      for k, v in o {
+        match v {
+          @json.Json::String(s) => m[k] = s
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  m
+}
+
+///|
+/// 把 JSON 数组读成字符串数组(忽略非字符串项)。
+fn r2_read_str_array(j : @json.Json?) -> Array[String] {
+  let out : Array[String] = []
+  match j {
+    Some(@json.Json::Array(a)) =>
+      for item in a {
+        match item {
+          @json.Json::String(s) => out.push(s)
+          _ => ()
+        }
+      }
+    _ => ()
+  }
+  out
+}
+
+///|
+/// 解析 table_latex 的 options 字段(全部可省略;形状不对的字段忽略)。
+fn parse_table_latex_options(req : Map[String, @json.Json]) -> TableLatexOptions {
+  let def = r2_latex_options_default()
+  match req.get("options") {
+    Some(@json.Json::Object(o)) => {
+      let ud = match o.get("uncertaintyDigits") {
+        Some(@json.Json::Number(d, ..)) =>
+          if d >= 1.0 && d <= 6.0 && d == d.to_int().to_double() {
+            d.to_int()
+          } else {
+            def.uncertainty_digits
+          }
+        _ => def.uncertainty_digits
+      }
+      let notation = match o.get("notation") {
+        Some(@json.Json::String(s)) =>
+          if s == "plain" || s == "sci" || s == "auto" {
+            s
+          } else {
+            def.notation
+          }
+        _ => def.notation
+      }
+      let title = match o.get("title") {
+        Some(@json.Json::String(s)) => s
+        _ => ""
+      }
+      {
+        hidden: r2_read_str_array(o.get("hidden")),
+        titles: r2_read_str_map(o.get("titles")),
+        formats: r2_read_str_map(o.get("formats")),
+        align: r2_read_str_map(o.get("align")),
+        uncertainty_digits: ud,
+        notation,
+        title,
+      }
+    }
+    _ => def
+  }
+}
+
+///|
+/// op = "table_latex":从 cells 中重放并找到 table 结果,按显示层选项导出 UTF-8 LaTeX
+/// tabular(纯核心函数 r2_table_latex)。请求:
+///   {"op":"table_latex","language":"0.1","cells":[...],"tableId":"c_x",
+///    "options":{"hidden":["n"],"titles":{"c1":"位置"},"formats":{"c2":"fixed:2"},
+///               "align":{"c0":"center"},"uncertaintyDigits":2,"notation":"auto"}}
+/// 响应:{ok:true,tableId,latex} 或 {ok:false,errors}。
+/// 只做显示导出,不修改任何单元格、不触发提交;隐藏列/缺测/未选中不输出数值。
+fn handle_table_latex(req : Map[String, @json.Json]) -> String {
+  match language_error(req, false) {
+    Some(d) => errors_only_response([d])
+    None =>
+      match parse_cells(req) {
+        Err(msg) =>
+          errors_only_response([
+            file_diag(
+              msg, "table_latex 请求与 run 相同,另可带 tableId 与 options:{\"op\":\"table_latex\",\"language\":\"0.1\",\"cells\":[...],\"tableId\":\"c_x\",\"options\":{\"hidden\":[\"n\"]}}",
+            ),
+          ])
+        Ok(cells) => {
+          let outcome = run_cells(cells)
+          let want = match req.get("tableId") {
+            Some(@json.Json::String(s)) => s
+            _ => ""
+          }
+          let tables : Array[(String, TableData)] = []
+          for r in outcome.results {
+            match r.value {
+              VTable(t) => tables.push((r.id, t))
+              _ => ()
+            }
+          }
+          let mut picked : (String, TableData)? = None
+          if want != "" {
+            for pair in tables {
+              if pair.0 == want {
+                picked = Some(pair)
+              }
+            }
+          } else if tables.length() > 0 {
+            picked = Some(tables[tables.length() - 1])
+          }
+          match picked {
+            Some(pair) => {
+              let (tid, t) = pair
+              let opts = parse_table_latex_options(req)
+              let latex = r2_table_latex(t, opts)
+              jobj([
+                ("ok", jbool(true)),
+                ("tableId", jstr(tid)),
+                ("latex", jstr(latex)),
+              ]).stringify()
+            }
+            None =>
+              if outcome.errors.length() > 0 {
+                errors_only_response(outcome.errors)
+              } else {
+                errors_only_response([
+                  file_diag(
+                    if want != "" {
+                      "tableId「\{want}」没有对应的表格(table)结果"
+                    } else {
+                      "cells 中没有表格(table)结果可导出"
+                    },
+                    "请确认包含 table[...] 单元格且能成功求值;可省略 tableId 以取最后一个表格",
+                  ),
+                ])
+              }
+          }
+        }
+      }
+  }
+}
+
+///|
 fn dispatch(req : Map[String, @json.Json]) -> String {
   match req.get("op") {
     Some(@json.Json::String(op)) =>
@@ -378,9 +528,11 @@ fn dispatch(req : Map[String, @json.Json]) -> String {
         handle_latex(req)
       } else if op == "convert" {
         handle_convert(req)
+      } else if op == "table_latex" {
+        handle_table_latex(req)
       } else {
         errors_only_response([
-          file_diag("不支持的 op:" + op, "支持 run、latex、convert"),
+          file_diag("不支持的 op:" + op, "支持 run、latex、convert、table_latex"),
         ])
       }
     Some(_) =>
