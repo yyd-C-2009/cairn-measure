@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <!-- 顶栏:标题(可重命名)/保存状态/运行状态/撤销重做/任务与显示菜单(page.mjs 填充) -->
+  <!-- 顶栏:标题(可重命名)/保存状态/运行状态/撤销重做/插入/任务/显示/收起全部详情(page.mjs 填充) -->
   <header id="topbar" aria-label="工具栏"></header>
 
   <!-- 横幅区:草稿恢复/冲突/取消/导入错误等非模态提示 -->
@@ -23,6 +23,8 @@
 
   <!-- 补全弹层(不抢焦点;Enter 默认提交原文) -->
   <div id="completionPopup" class="hidden" role="listbox" aria-label="输入提示"></div>
+
+  <!-- F1 符号说明弹层(page.mjs 惰性创建并填充;非模态,不抢焦点,Esc 保留原光标) -->
 
   <!-- 开发期 mock 徽标:仅在真实内核 window.CairnMeasure 缺失时显示 -->
   <div id="mockBadge" class="hidden" title="真实内核 web/js/kernel.js 未接入,当前为开发用 mock">MOCK</div>

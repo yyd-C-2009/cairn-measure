@@ -12,7 +12,22 @@
  * 约束:纯原生 ES Module,无框架;不使用 console;内核响应一律防御性解析。
  */
 
-import { attachCompletion, collectFormulas } from "./completion.mjs";
+import { attachCompletion, collectFormulas, offsetAtPoint, pointForOffset } from "./completion.mjs";
+import {
+  buildSymbolIndex,
+  resolveAt,
+  completeAt,
+  analyzeUnitAmbiguities,
+  rewriteAmbiguousUnit,
+  lineDetailModel,
+  summarizeResult,
+  solutionSummary,
+  solutionStatusLabel,
+  solutionVarText,
+  identifierAt,
+  maskSource,
+  lineAtOffset,
+} from "./r2-interactions.mjs";
 import {
   renderTable,
   normalizeTableUISettings,
@@ -152,7 +167,7 @@ function trimExp(s) {
   if (!m) return s;
   const mant = m[1].replace(/(\.[0-9]*?)0+$/, "$1").replace(/\.$/, "");
   const ex = String(parseInt(m[2], 10));
-  return mant + "e" + (m[2][0] === "-" ? "-" : "+") + ex;
+  return mant + "e" + (m[2][0] === "-" ? "-" : "+") + String(Math.abs(parseInt(m[2], 10)));
 }
 
 function needsSci(v) {
@@ -203,8 +218,29 @@ function resultCopyText(r) {
     const f = fmtMeasure(Number(r.value), Number(r.uncertainty), String(r.unit || ""), { uncertaintyDigits: eff.uncertaintyDigits, notation: "plain" });
     return f.copy;
   }
-  if (r.kind === "sequence" && Array.isArray(r.items)) return "[" + r.items.map(resultCopyText).join(", ") + "]";
+  if (r.kind === "bool") return r.value ? "true" : "false";
+  if (r.kind === "missing") return "_";
+  if (r.kind === "declaration") {
+    return "var " + String(r.name || "?") + (r.unit ? " @ " + r.unit : "") + (r.assigned ? "" : " (未赋值)");
+  }
+  if (r.kind === "iterator") {
+    const n = Array.isArray(r.items) ? r.items.length : 0;
+    return String(r.variable || "?") + " in " + String(r.source || "?") + " (" + n + " 项)";
+  }
+  if (r.kind === "solution") return solutionSummary(r).copy;
+  if (r.kind === "sequence" && Array.isArray(r.items)) {
+    // R2 新 kind 在序列/数组内也要干净显示(missing→_、bool→true/false、嵌套 solution 可读)
+    const open = Array.isArray(r.shape) ? "{" : "[";
+    const close = open === "{" ? "}" : "]";
+    return open + r.items.map(resultCopyText).join(", ") + close;
+  }
   if (r.kind === "formula") return String(r.signature || "");
+  if (r.kind === "table") {
+    const rows = Array.isArray(r.rowKeys) ? r.rowKeys.length : 0;
+    const cols = Array.isArray(r.columns) ? r.columns.length : 0;
+    return "表格 " + rows + " 行 × " + cols + " 列";
+  }
+  if (r.kind === "scatter") return "散点图 " + (Array.isArray(r.points) ? r.points.length : 0) + " 点";
   return JSON.stringify(r);
 }
 
@@ -248,6 +284,11 @@ const state = {
   convertCache: new Map(), // key → {done, ok, measure?|error?}
   convertCells: new Map(), // key → Set(cellId)
   cellEls: new Map(),      // id → {root, source, result, errors, details, editor}
+  // ---- R2-E 交互状态(仅会话态;注释/符号在 source 与内核结果中,无需另存) ----
+  lastCaret: null,         // {cellId, start, end, line}:最近一次真实文本光标
+  lastPointer: null,       // {x, y}:最近鼠标位置(F1 悬停优先)
+  f1: null,                // {doc, cellId, offset, from, origin}:当前 F1 符号说明
+  detailOrigins: new Map(),// cellId → {start,end}:Ctrl+D/详情打开前的计算行光标
 };
 
 /* ---------- 显示设置解析:行内 > 项目 > 个人 > 默认 ---------- */
@@ -438,14 +479,15 @@ async function performRun(explicit) {
   state.longTimer = setTimeout(() => {
     if (state.running && state.running.gen === gen) setRunStatus("运行中…", true);
   }, LONG_RUN_MS);
+  const payload = currentRunPayload();
   let res;
-  try { res = await kernelRequest("run", currentRunPayload()); }
+  try { res = await kernelRequest("run", payload); }
   catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
   clearTimeout(state.longTimer);
   if (!state.running || state.running.gen !== gen) return; // 已被更新的请求或取消取代
   state.running = null;
   setRunStatus("", false);
-  handleRunResponse(res, !!explicit);
+  handleRunResponse(res, !!explicit, payload);
 }
 
 function cancelPendingRunSilently() {
@@ -482,7 +524,7 @@ function cancelRunByUser() {
 }
 
 /* 防御性解析运行响应;失败 cell 标记旧值,禁止把旧值当新结果 */
-function handleRunResponse(res, explicit) {
+function handleRunResponse(res, explicit, payload) {
   let data = null;
   if (res && typeof res.response === "string") {
     try { data = JSON.parse(res.response); } catch (e) { data = null; }
@@ -517,16 +559,22 @@ function handleRunResponse(res, explicit) {
       errByCell.get(id).push(e);
     } else stray.push(e);
   }
+  // R2-E:记录每个结果对应的「被执行的源码」;源码被再次编辑但尚未重跑时,
+  // 符号表据此只使用已成功执行的前缀(不把旧结果当新源码的当前值)。
+  const payloadSrc = new Map();
+  if (payload && Array.isArray(payload.cells)) {
+    for (const p of payload.cells) if (p && p.id !== undefined) payloadSrc.set(String(p.id), String(p.source == null ? "" : p.source));
+  }
   for (const c of state.cells) {
     const empty = c.source.trim() === "";
     const r = byId.get(c.id);
     c.errors = errByCell.get(c.id) || [];
     const hadOld = !!c.result; // 本次运行前是否已有显示结果
-    if (r) { c.result = r; c.stale = false; }
-    else if (empty) { c.result = null; c.stale = false; }
-    else if (ok) { c.result = null; c.stale = false; } // 注释行等无输出
-    else if (hadOld) { c.stale = true; }               // 保留旧显示并标注“旧值”
-    else { c.result = null; c.stale = false; }         // 从未有结果(如出错行本身):只显示错误
+    if (r) { c.result = r; c.stale = false; c._executedSource = payloadSrc.has(c.id) ? payloadSrc.get(c.id) : c.source; }
+    else if (empty) { c.result = null; c.stale = false; c._executedSource = undefined; }
+    else if (ok) { c.result = null; c.stale = false; c._executedSource = undefined; } // 注释行等无输出
+    else if (hadOld) { c.stale = true; c._executedSource = undefined; }               // 保留旧显示并标注“旧值”
+    else { c.result = null; c.stale = false; c._executedSource = undefined; }         // 从未有结果(如出错行本身):只显示错误
   }
   if (stray.length) {
     const wrap = el("div", "banner-err");
@@ -765,10 +813,18 @@ function docCellsKey(cells) {
   return JSON.stringify((cells || []).map((c) => [c && c.id, c && c.source]));
 }
 
+/* 切换任务/撤销重做时收起会话态符号弹层与光标映射;注释/设置本身在 source/doc 中保留 */
+function resetInteractionState() {
+  if (state.f1) closeF1Popup({ restoreFocus: false });
+  state.lastCaret = null;
+  state.detailOrigins.clear();
+}
+
 async function openTask(id) {
   const loaded = await storeCallAsync("loadTask", id);
   if (!loaded || !loaded.doc) { toast("任务读取失败"); return; }
   const doc = loaded.doc;
+  resetInteractionState();
   state.taskId = id;
   state.revision = loaded.revision;
   state.cancelledGen = -1;
@@ -787,6 +843,7 @@ async function openTask(id) {
 
 function applyDocData(doc, opts) {
   opts = opts || {};
+  resetInteractionState();
   const cellsIn = Array.isArray(doc.cells) ? doc.cells : [];
   state.cells = []; // 先清空:makeCell 的 id 去重基于当前 cells,保留文档原 id
   state.cells = cellsIn
@@ -829,6 +886,7 @@ async function checkDraftAfterOpen(id) {
 
 function newTask() {
   if (state.storeAvailable && state.taskId) saveDraftNow();
+  resetInteractionState();
   state.taskId = null;
   state.revision = null;
   state.title = "未命名任务";
@@ -838,6 +896,7 @@ function newTask() {
   state.undoStack = [];
   state.redoStack = [];
   state.lastRunOk = null;
+  state.lastCommitted = null;
   state.cells = [makeCell("")];
   hideBanner("draft"); hideBanner("conflict"); hideBanner("cancelled"); hideBanner("stray"); hideBanner("runfatal");
   refreshTitle();
@@ -890,6 +949,7 @@ function pushUndo(doc) {
 }
 
 function applySnapshot(snap, redoDirection) {
+  resetInteractionState();
   state.cells = []; // 先清空:保证快照内 cell id 原样复用(撤销后 id 不漂移)
   state.cells = (snap.cells || []).map((c) => makeCell(c.source, c.id, c.display));
   state.projectSettings = Object.assign({}, snap.settings || {});
@@ -1097,6 +1157,9 @@ function removeCell(id) {
   const [c] = state.cells.splice(idx, 1);
   const objs = state.cellEls.get(id);
   if (objs) { objs.root.remove(); state.cellEls.delete(id); }
+  if (state.f1 && state.f1.cellId === id) closeF1Popup({ restoreFocus: false });
+  state.detailOrigins.delete(id);
+  if (state.lastCaret && state.lastCaret.cellId === id) state.lastCaret = null;
   if (!state.cells.length) state.cells.push(makeCell(""));
   return c;
 }
@@ -1105,6 +1168,7 @@ function moveCell(id, delta) {
   const idx = state.cells.findIndex((c) => c.id === id);
   const j = idx + delta;
   if (idx < 0 || j < 0 || j >= state.cells.length) return;
+  if (state.f1) closeF1Popup({ restoreFocus: false });
   const [c] = state.cells.splice(idx, 1);
   state.cells.splice(j, 0, c);
   renderCells();
@@ -1211,11 +1275,19 @@ function buildShell() {
   const dispBtn = el("button", "menu-btn", "显示 ▾");
   dispBtn.id = "btnDisplay";
   dispBtn.addEventListener("click", () => openDisplayMenu(dispBtn));
+  // R2-E:始终可达的一键收起全部详情(F1 / Ctrl+D / 旧展开);只关面板,不动计算行/图表/草稿。
+  const collapseBtn = el("button", "menu-btn collapse-btn", "收起全部详情");
+  collapseBtn.id = "btnCollapseAll";
+  collapseBtn.type = "button";
+  collapseBtn.setAttribute("aria-label", "收起全部详情");
+  collapseBtn.title = "收起全部详情(F1 / Ctrl+D / 各行展开):只关闭详情与符号弹层,不清空计算行、图表、草稿或撤销历史";
+  collapseBtn.addEventListener("click", () => collapseAllDetails());
   actions.appendChild(undoBtn);
   actions.appendChild(redoBtn);
   actions.appendChild(insertBtn);
   actions.appendChild(taskBtn);
   actions.appendChild(dispBtn);
+  actions.appendChild(collapseBtn);
   bar.appendChild(actions);
 
   const file = $("importFile");
@@ -1225,6 +1297,8 @@ function buildShell() {
     const layer = $("menuLayer");
     if (layer && !layer.classList.contains("hidden") && !layer.contains(ev.target)) closeMenus();
   });
+  document.addEventListener("mousemove", onPointerMove, { passive: true });
+  document.addEventListener("mousedown", onDocMouseDown);
   document.addEventListener("keydown", globalKeydown);
   window.addEventListener("pagehide", () => { saveDraftNow(); });
   window.addEventListener("beforeunload", () => { saveDraftNow(); });
@@ -1278,6 +1352,7 @@ function buildCellEls(cell) {
   const bDetails = el("button", "mini-btn", "详情");
   bDetails.title = "展开 / 收起详情";
   bDetails.addEventListener("click", () => toggleDetails(cell));
+  bDetails.setAttribute("aria-expanded", "false");
   const bUp = el("button", "mini-btn icon", "↑");
   bUp.title = "上移";
   bUp.addEventListener("click", () => moveCell(cell.id, -1));
@@ -1335,20 +1410,28 @@ function buildCellEls(cell) {
   const errors = el("div", "cell-errors");
   main.appendChild(errors);
 
+  // R2-E:同名单位歧义预览说明 + 一键改写入口(不改变核心计算;2 m 仍为米)
+  const ambiguity = el("div", "cell-ambiguity hidden");
+  main.appendChild(ambiguity);
+
   const editorHost = el("div", "cell-editor-host");
   main.appendChild(editorHost);
 
   const details = el("div", "cell-details hidden");
+  details.tabIndex = -1;
+  details.setAttribute("role", "region");
+  details.setAttribute("aria-label", "当前行详情");
   main.appendChild(details);
 
   const result = el("div", "cell-result");
   root.appendChild(main);
   root.appendChild(result);
 
-  const objs = { root, main, source: ta, result, errors, details, editorHost, completion: null };
+  const objs = { root, main, source: ta, result, errors, ambiguity, details, editorHost, completion: null, cellDetailsBtn: bDetails };
   objs.completion = attachCompletion(ta, {
     popup: $("completionPopup"),
     getFormulas: () => collectFormulas(state.cells),
+    getContext: (taNow, caret) => getCompletionContext(cell, taNow, caret),
     onEdit: () => { onSourceInput(cell, ta); },
   });
   autoResize(ta);
@@ -1356,11 +1439,25 @@ function buildCellEls(cell) {
 }
 
 function wireCellEvents(cell, ta) {
+  const markCaret = () => {
+    state.lastCaret = {
+      cellId: cell.id,
+      start: ta.selectionStart,
+      end: ta.selectionEnd,
+      line: lineAtOffset(maskSource(ta.value), ta.selectionStart),
+    };
+    state.lastFocusedCell = cell.id;
+  };
   ta.addEventListener("input", () => {
+    markCaret();
     if (ta.dataset.composing === "1") { cell.source = ta.value; autoResize(ta); return; }
     onSourceInput(cell, ta);
   });
-  ta.addEventListener("compositionstart", () => { ta.dataset.composing = "1"; });
+  ta.addEventListener("compositionstart", () => {
+    ta.dataset.composing = "1";
+    const objs = state.cellEls.get(cell.id);
+    if (objs && objs.completion) objs.completion.hide();
+  });
   ta.addEventListener("compositionend", () => {
     ta.dataset.composing = "0";
     onSourceInput(cell, ta);
@@ -1368,10 +1465,21 @@ function wireCellEvents(cell, ta) {
     if (objs && objs.completion) objs.completion.handleInput();
   });
   ta.addEventListener("keydown", (e) => {
+    // R2-E:输入法组合期间一律不拦截(确认键/Tab/Esc/方向键交给 IME 与浏览器);
+    // 不提交当前格(否则中文确认回车会误把未完成输入提交)。
+    if (e.isComposing || e.keyCode === 229 || ta.dataset.composing === "1") {
+      const objs = state.cellEls.get(cell.id);
+      if (objs && objs.completion) objs.completion.hide();
+      return;
+    }
     const objs = state.cellEls.get(cell.id);
     if (objs && objs.completion) {
       const r = objs.completion.handleKeydown(e);
-      if (r === "accepted" || r === "dismissed" || r === "nav") return;
+      if (r === "accepted" || r === "dismissed" || r === "nav") {
+        // Esc 只关当前补全弹层:标记后 globalKeydown 不再继续关详情/F1
+        if (r === "dismissed") e.__cmCompletionClosed = true;
+        return;
+      }
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -1386,14 +1494,26 @@ function wireCellEvents(cell, ta) {
       pasteTransaction(cell, ta, text);
     }
   });
-  ta.addEventListener("focus", () => { state.lastFocusedCell = cell.id; });
+  ta.addEventListener("focus", () => { state.lastFocusedCell = cell.id; markCaret(); });
+  ta.addEventListener("keyup", markCaret);
+  ta.addEventListener("mouseup", markCaret);
+  ta.addEventListener("select", markCaret);
+  ta.addEventListener("click", markCaret);
 }
 
 function onSourceInput(cell, ta) {
   cell.source = ta.value;
+  state.lastCaret = {
+    cellId: cell.id,
+    start: ta.selectionStart,
+    end: ta.selectionEnd,
+    line: lineAtOffset(maskSource(ta.value), ta.selectionStart),
+  };
+  if (state.f1) closeF1Popup({ restoreFocus: false });
   autoResize(ta);
   const objs = state.cellEls.get(cell.id);
   if (objs && objs.completion) objs.completion.handleInput();
+  try { updateCellAmbiguity(cell, buildSymbolIndex(state.cells)); } catch (e) { /* 提示失败不影响输入 */ }
   scheduleRun(false); // 预览运行(去抖)
   scheduleDraft();
 }
@@ -1497,10 +1617,13 @@ function renderCells() {
 /* ---------- 结果渲染 ---------- */
 
 function updateAllResults() {
+  let symIndex = null;
+  try { symIndex = buildSymbolIndex(state.cells); } catch (e) { symIndex = null; }
   for (const c of state.cells) {
     updateCellResult(c);
     updateCellErrors(c);
     if (c.detailsOpen) buildDetails(c);
+    try { updateCellAmbiguity(c, symIndex || buildSymbolIndex(state.cells)); } catch (e) { /* 提示失败不影响计算 */ }
   }
 }
 
@@ -1509,7 +1632,7 @@ function updateCellResult(cell) {
   if (!objs) return;
   const box = objs.result;
   box.textContent = "";
-  box.classList.remove("is-stale");
+  box.classList.remove("is-stale", "has-solution");
   const r = cell.result;
   const eff = effectiveDisplay(cell);
   box.classList.toggle("expanded", eff.view === "expanded");
@@ -1563,11 +1686,42 @@ function updateCellResult(cell) {
   } else if (r.kind === "sequence") {
     const items = Array.isArray(r.items) ? r.items : [];
     const shown = eff.view === "expanded" ? items : items.slice(0, 8);
-    const text = "[" + shown.map(resultCopyText).join(", ") + (items.length > shown.length ? ", … 共 " + items.length + " 项" : "") + "]";
+    // R2 新 kind(missing/bool/声明/解结构)在数组内也走 resultCopyText 的干净显示(missing → _)
+    const open = Array.isArray(r.shape) ? "{" : "[";
+    const close = open === "{" ? "}" : "]";
+    const text = open + shown.map(resultCopyText).join(", ") + (items.length > shown.length ? ", … 共 " + items.length + " 项" : "") + close;
     valueSpan = el("span", "result-text seq", text);
-    valueSpan.title = "序列(" + items.length + " 项)· 点击复制全部";
+    valueSpan.title = "数组/序列(" + items.length + " 项" + (Array.isArray(r.shape) && r.shape.length ? " · 形状 " + r.shape.join("×") : "") + ")· 点击复制全部";
     valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
+  } else if (r.kind === "bool") {
+    valueSpan = el("span", "result-text bool", r.value ? "true" : "false");
+    valueSpan.title = "布尔值 · 点击复制";
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
+  } else if (r.kind === "missing") {
+    valueSpan = el("span", "result-text missing", "_");
+    valueSpan.title = "缺测(_):保留位置,不等于 0";
+    valueSpan.addEventListener("click", () => copyText("_"));
+    valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
+  } else if (r.kind === "declaration") {
+    const unitPart = r.unit ? " @ " + r.unit : "";
+    valueSpan = el("span", "result-text declaration", "var " + String(r.name || "?") + unitPart + (r.assigned ? " · 已赋值" : " · 未赋值"));
+    valueSpan.title = "预声明变量;未赋值不等于零(点击复制;双击展开详情)";
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
+  } else if (r.kind === "iterator") {
+    const n = Array.isArray(r.items) ? r.items.length : 0;
+    valueSpan = el("span", "result-text iterator", String(r.variable || "?") + " in " + String(r.source || "?") + " · " + n + " 项");
+    valueSpan.title = "迭代器(可复用;变量局部绑定,不泄漏)· 点击复制";
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
+  } else if (r.kind === "solution") {
+    // 解结构:主摘要直接可见(status / 各分量名称=数值+单位 / 自由变量 / 残差·迭代 / 初值提示);
+    // 完整 message 折叠在 <details> 内。
+    valueSpan = buildSolutionSummaryEl(r);
+    valueSpan.title = "解结构 · 双击展开详情";
+    valueSpan.addEventListener("dblclick", (ev) => { if (!(ev.target && ev.target.closest && ev.target.closest("details"))) toggleDetails(cell); });
   } else if (r.kind === "formula") {
     valueSpan = el("span", "result-text formula", String(r.signature || "(公式)"));
     valueSpan.title = "公式定义(不执行)· 点击复制签名";
@@ -1583,10 +1737,85 @@ function updateCellResult(cell) {
   if (valueSpan) box.appendChild(valueSpan);
   if (r.kind === "table") renderTableResult(box, cell, r, eff);
   else if (r.kind === "scatter") renderScatterResult(box, cell, r, eff);
+  else if (r.kind === "solution") box.classList.add("has-solution");
   actions.appendChild(mkBtn("复制", "复制结果(带单位的可读值)", () => copyText(resultCopyText(r))));
   actions.appendChild(mkBtn("公式", "复制本行 LaTeX", () => copyCellLatex(cell)));
-  actions.appendChild(mkBtn(cell.detailsOpen ? "收起" : "详情", "展开来源 / 单位换算 / 误差贡献", () => toggleDetails(cell)));
+  const detBtn = mkBtn(cell.detailsOpen ? "收起" : "详情", "展开当前行注释 / 符号 / 值 / 量纲 / 形状与结果详情", () => toggleDetails(cell));
+  detBtn.dataset.detailsToggle = "1";
+  detBtn.setAttribute("aria-expanded", cell.detailsOpen ? "true" : "false");
+  actions.appendChild(detBtn);
   box.appendChild(actions);
+}
+
+/* ---------- R2 新结果 kind 渲染:解结构摘要 ---------- */
+
+function solutionHintText(r) {
+  const status = String(r && r.status || "");
+  const msg = String(r && r.message || "");
+  const bits = [];
+  if (status === "underdetermined") bits.push("欠定:无穷多解,自由变量可任取(下表给出一组特解)。");
+  if (status === "inconsistent") bits.push("方程组矛盾,无解;请检查方程是否冲突或数据是否抄错。");
+  if (/按测量中心值求解/.test(msg) || /按测量中心值/.test(msg)) bits.push("按测量中心值求解:不传播、不伪造解的误差。");
+  if (status === "nsolve" || /初值相关/.test(msg) || /局部数值解/.test(msg)) bits.push("初值相关的局部数值解,不保证找到全部根或任意初值都收敛。");
+  if (/病态/.test(msg) || status === "ill_conditioned") bits.push("病态/接近奇异:结果对数据扰动敏感,请谨慎解读。");
+  if (/未收敛|不收敛/.test(msg) || status === "no_convergence") bits.push("数值迭代未收敛,请检查初值/方程或放宽条件。");
+  if (status === "unique" && /代回|校验/.test(msg)) bits.push("已做量纲检查;结果已代回原式校验。");
+  if (!bits.length && status === "unique") bits.push("唯一解(已做符号量纲检查)。");
+  return bits.join(" ");
+}
+
+function buildSolutionSummaryEl(r) {
+  const wrap = el("div", "result-text solution solution-summary");
+  wrap.dataset.status = String(r.status || "");
+  const s = solutionSummary(r);
+  const head = el("div", "solution-head");
+  head.appendChild(el("span", "solution-badge", s.statusLabel));
+  if (r.status) head.appendChild(el("span", "solution-status-raw", "(" + r.status + ")"));
+  wrap.appendChild(head);
+  const vbox = el("div", "solution-vars");
+  if (s.vars && s.vars.length) {
+    for (const v of s.vars) {
+      const row = el("div", "solution-var", solutionVarText(v));
+      row.dataset.var = String(v && v.name != null ? v.name : "");
+      row.dataset.state = String(v && v.state != null ? v.state : "");
+      vbox.appendChild(row);
+    }
+  } else {
+    vbox.appendChild(el("div", "solution-var none", s.statusLabel === "无解(矛盾)" ? "无解:没有满足全部方程的解" : "没有解分量"));
+  }
+  wrap.appendChild(vbox);
+  if (s.freeVars && s.freeVars.length) {
+    const fr = el("div", "solution-free", "自由变量: " + s.freeVars.join(", "));
+    fr.dataset.freeVars = s.freeVars.join(",");
+    wrap.appendChild(fr);
+  }
+  if (typeof r.iterations === "number" || typeof r.residual === "number") {
+    const met = el("div", "solution-metrics");
+    met.dataset.iterations = typeof r.iterations === "number" ? String(r.iterations) : "";
+    met.dataset.residual = typeof r.residual === "number" ? String(r.residual) : "";
+    const parts = [];
+    if (typeof r.residual === "number") parts.push("残差 " + fmtReal(r.residual, "auto"));
+    if (typeof r.iterations === "number") parts.push("迭代 " + r.iterations + " 次");
+    met.textContent = parts.join(" · ");
+    wrap.appendChild(met);
+  }
+  const hintText = solutionHintText(r);
+  if (hintText) {
+    const hint = el("div", "solution-hint", hintText);
+    hint.setAttribute("role", "note");
+    wrap.appendChild(hint);
+  }
+  const msg = String(r.message || "");
+  if (msg) {
+    const det = document.createElement("details");
+    det.className = "solution-message";
+    const sum = el("summary", "", "方程/求解说明与初值提示(展开)");
+    det.appendChild(sum);
+    const body = el("div", "solution-message-body", msg);
+    det.appendChild(body);
+    wrap.appendChild(det);
+  }
+  return wrap;
 }
 
 /* ================= R2-D 表格 / 散点渲染接线 ================= */
@@ -1798,15 +2027,93 @@ function locateError(cell, e) {
   objs.root.scrollIntoView({ block: "nearest" });
 }
 
-/* ---------- 详情面板 ---------- */
+/* ---------- 详情面板(R2-E:Ctrl+D 当前行详情 + 旧结果详情合一) ---------- */
 
-function toggleDetails(cell) {
-  cell.detailsOpen = !cell.detailsOpen;
+function saveOriginForCell(cell, objs) {
+  const ta = objs.source;
+  let org;
+  if (document.activeElement === ta) org = { start: ta.selectionStart, end: ta.selectionEnd };
+  else if (state.lastCaret && state.lastCaret.cellId === cell.id) org = { start: state.lastCaret.start, end: state.lastCaret.end };
+  else org = { start: ta.selectionStart, end: ta.selectionEnd };
+  state.detailOrigins.set(cell.id, org);
+}
+
+function updateDetailsToggleButtons(cell) {
   const objs = state.cellEls.get(cell.id);
   if (!objs) return;
-  objs.details.classList.toggle("hidden", !cell.detailsOpen);
-  if (cell.detailsOpen) buildDetails(cell);
-  updateCellResult(cell);
+  const btns = objs.result.querySelectorAll("[data-details-toggle]");
+  btns.forEach((b) => {
+    b.textContent = cell.detailsOpen ? "收起" : "详情";
+    b.setAttribute("aria-expanded", cell.detailsOpen ? "true" : "false");
+  });
+  if (objs.cellDetailsBtn) objs.cellDetailsBtn.setAttribute("aria-expanded", cell.detailsOpen ? "true" : "false");
+}
+
+function restoreCellFocus(cell) {
+  const objs = state.cellEls.get(cell.id);
+  if (!objs) return;
+  const ta = objs.source;
+  const origin = state.detailOrigins.get(cell.id);
+  ta.focus();
+  if (origin) {
+    try {
+      const s = Math.max(0, Math.min(ta.value.length, origin.start));
+      const e = Math.max(s, Math.min(ta.value.length, origin.end));
+      ta.setSelectionRange(s, e);
+    } catch (e) { /* 忽略 */ }
+  }
+  state.lastCaret = { cellId: cell.id, start: ta.selectionStart, end: ta.selectionEnd, line: lineAtOffset(maskSource(ta.value), ta.selectionStart) };
+  state.lastFocusedCell = cell.id;
+}
+
+function openCellDetails(cell, opts) {
+  opts = opts || {};
+  const objs = state.cellEls.get(cell.id);
+  if (!objs) return;
+  if (opts.origin) state.detailOrigins.set(cell.id, { start: opts.origin.start, end: opts.origin.end });
+  else if (!cell.detailsOpen) saveOriginForCell(cell, objs);
+  const line = Math.max(1, Math.floor(Number(opts.line || cell.detailsLine) || 1));
+  cell.detailsOpen = true;
+  cell.detailsLine = line;
+  objs.details.classList.remove("hidden");
+  buildDetails(cell);
+  updateDetailsToggleButtons(cell);
+  if (opts.focus) {
+    try { objs.details.focus({ preventScroll: true }); } catch (e) { try { objs.details.focus(); } catch (e2) { /* 忽略 */ } }
+    try { objs.details.scrollIntoView({ block: "nearest" }); } catch (e3) { /* 忽略 */ }
+  }
+}
+
+function closeCellDetails(cell, opts) {
+  opts = opts || {};
+  const objs = state.cellEls.get(cell.id);
+  cell.detailsOpen = false;
+  cell.detailsLine = null;
+  if (!objs) return;
+  objs.details.classList.add("hidden");
+  updateDetailsToggleButtons(cell);
+  if (opts.restoreFocus) restoreCellFocus(cell);
+}
+
+function toggleDetails(cell) {
+  if (cell.detailsOpen) { closeCellDetails(cell, { restoreFocus: false }); return; }
+  const line = state.lastCaret && state.lastCaret.cellId === cell.id ? state.lastCaret.line : undefined;
+  openCellDetails(cell, { line, focus: false });
+}
+
+function effectiveDetailsLine(cell) {
+  const mask = maskSource(cell.source);
+  const n = mask.lines.length;
+  if (cell.detailsLine && cell.detailsLine >= 1 && cell.detailsLine <= n) return cell.detailsLine;
+  try {
+    const idx = buildSymbolIndex(state.cells);
+    const ci = idx.cells.findIndex((c) => c.id === cell.id);
+    const a = idx.analyses[ci];
+    if (a && a.topDef) return Math.min(a.topDef.line, n);
+  } catch (e) { /* 忽略 */ }
+  if (state.lastCaret && state.lastCaret.cellId === cell.id) return Math.min(state.lastCaret.line || 1, n);
+  const ne = mask.lines.find((l) => l.raw.trim() !== "");
+  return ne ? ne.index : 1;
 }
 
 function buildDetails(cell) {
@@ -1814,8 +2121,148 @@ function buildDetails(cell) {
   if (!objs) return;
   const box = objs.details;
   box.textContent = "";
+  const line = effectiveDetailsLine(cell);
+  box.setAttribute("data-cell-id", cell.id);
+  box.setAttribute("data-details-line", String(line));
+  box.setAttribute("aria-label", "第 " + line + " 行详情");
+  const r2 = el("div", "r2-line-details");
+  try { buildR2LineDetails(r2, cell, line); } catch (e) {
+    r2.appendChild(el("div", "det-note", "行详情生成失败:" + String((e && e.message) || e)));
+  }
+  box.appendChild(r2);
+  const legacy = el("div", "legacy-details");
+  buildLegacyDetails(legacy, cell);
+  box.appendChild(legacy);
+}
+
+/* 符号卡片:注释/签名/值或未赋值/类型/量纲/形状/定义位置/解释/改写与跳转。
+ * 全部用 textContent 写入 → 注释里的 HTML 只作为文本显示,不解析。 */
+function appendSymbolCard(host, doc, opts) {
+  opts = opts || {};
+  const card = el("div", "r2-sym-card" + (opts.popup ? " sym-popup-card" : "") + (opts.compact ? " compact" : ""));
+  card.dataset.symbol = doc.name || "";
+  card.dataset.symbolKind = doc.kind || "";
+  card.dataset.valueState = doc.valueState || "";
+  card.dataset.unit = doc.unit || "";
+  card.dataset.shape = doc.shape || "";
+  card.dataset.defLine = doc.defLine ? String(doc.defLine) : "";
+  card.dataset.defCellId = doc.defCellId || "";
+  const head = el("div", "r2-sym-head");
+  head.appendChild(el("span", "r2-sym-name", doc.name || "?"));
+  head.appendChild(el("span", "r2-sym-kind", doc.kindLabel || doc.kind || ""));
+  if (doc.stateLabel) head.appendChild(el("span", "r2-sym-state", doc.stateLabel));
+  card.appendChild(head);
+  if (doc.comment) {
+    const cw = el("div", "r2-sym-comment");
+    cw.appendChild(el("span", "r2-sym-label", "注释"));
+    cw.appendChild(el("pre", "r2-comment-text", doc.comment));
+    card.appendChild(cw);
+  }
+  const kv = (label, value, cls) => {
+    if (value === undefined || value === null || value === "") return null;
+    const row = el("div", "r2-sym-row" + (cls ? " " + cls : ""));
+    row.appendChild(el("span", "r2-sym-label", label));
+    row.appendChild(el("span", "r2-sym-val", String(value)));
+    card.appendChild(row);
+    return row;
+  };
+  if (doc.signature && !(doc.kind === "variable" && doc.signature === doc.name)) kv("签名", doc.signature, "sig");
+  kv("类型", doc.typeLabel || "—");
+  if (doc.valueText) kv(doc.kind === "unit" ? "说明" : "值/状态", doc.valueText + (doc.stateLabel ? " · " + doc.stateLabel : ""), "value");
+  else if (doc.stateLabel) kv("状态", doc.stateLabel, "value");
+  kv("量纲", doc.dim || "—");
+  kv("形状", doc.shape || "—");
+  if (doc.defLocation && doc.defLocation !== "—") kv("定义位置", doc.defLocation, "def");
+  if (doc.declaration) kv("预声明", "var " + doc.name + (doc.declaration.unit ? " @" + doc.declaration.unit : "") + " · " + (doc.declaration.defLocation || ""));
+  if (doc.ambiguity && doc.ambiguity.message) {
+    const amb = el("div", "r2-sym-ambiguity", doc.ambiguity.message);
+    amb.setAttribute("role", "note");
+    card.appendChild(amb);
+  }
+  if (!opts.compact) {
+    const shown = new Set();
+    for (const n of (doc.notes || [])) {
+      if (!n || shown.has(n)) continue;
+      if (doc.ambiguity && n === doc.ambiguity.message) continue;
+      if (doc.comment && n === doc.comment) continue;
+      shown.add(n);
+      card.appendChild(el("div", "r2-sym-note", n));
+    }
+  }
+  if (doc.rewrite && typeof opts.onRewrite === "function") {
+    const b = el("button", "btn r2-rewrite-btn", doc.rewrite.label || "改写为显式乘法");
+    b.type = "button";
+    b.dataset.action = "rewrite-unit";
+    b.title = "一键把该处单位读取改写为对同名变量的显式引用(只改这一处;核心对 2 m 的读法不变)";
+    b.addEventListener("mousedown", (ev) => ev.preventDefault());
+    b.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); opts.onRewrite(doc.rewrite); });
+    card.appendChild(b);
+  }
+  if (doc.defCellId && typeof opts.onJump === "function") {
+    const b = el("button", "mini-btn r2-jump-btn", "跳到定义");
+    b.type = "button";
+    b.dataset.action = "jump-def";
+    b.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); opts.onJump(doc); });
+    card.appendChild(b);
+  }
+  host.appendChild(card);
+  return card;
+}
+
+function renderTableColumnInfo(host, col) {
+  const box = el("div", "r2-table-col-info");
+  box.dataset.colKey = col.key || "";
+  box.dataset.isDomain = col.isDomain ? "1" : "0";
+  box.appendChild(el("div", "det-sub", col.isDomain ? "表格定义域(首行)" : "表格列(第 " + col.index + " 列)"));
+  const kv = (k, v) => { if (v) box.appendChild(el("div", "det-kv", k + ": " + v)); };
+  kv("列键", col.key || "(定义域)");
+  kv("源码", col.source || col.rawLine);
+  if (col.constraint) kv("约束", col.constraint);
+  if (col.unit) kv("单位", col.unit);
+  if (col.doc) kv("注释", col.doc);
+  host.appendChild(box);
+}
+
+function buildR2LineDetails(host, cell, line) {
+  const index = buildSymbolIndex(state.cells);
+  const model = lineDetailModel(index, cell.id, line);
+  if (!model) { host.appendChild(el("div", "det-note", "无行详情。")); return; }
+  host.appendChild(el("div", "det-title", "当前行详情 · 第 " + model.line + " 行" + (model.lineCount > 1 ? " / 共 " + model.lineCount + " 行" : "")));
+  if (model.isEmpty) { host.appendChild(el("div", "det-note", "本行为空行。")); return; }
+  host.appendChild(el("pre", "det-line-src", model.rawLine));
+  const onRewrite = (rw) => applyRewriteSpan(cell, rw);
+  const onJump = (doc) => jumpToDef(doc);
+  if (model.isCommentOnly) {
+    const text = model.commentBinding
+      ? "本行是注释,绑定到第 " + model.commentBinding.line + " 行的 " + (model.commentBinding.target || "定义") + "。"
+      : "本行是注释(未紧邻定义,不绑定任何定义)。";
+    host.appendChild(el("div", "det-note", text));
+    return;
+  }
+  if (model.tableColumn) renderTableColumnInfo(host, model.tableColumn);
+  const defs = model.symbols.filter((s) => s.isDefinition);
+  const refs = model.symbols.filter((s) => !s.isDefinition);
+  if (defs.length) {
+    host.appendChild(el("div", "det-sub", "本行定义"));
+    for (const e of defs) appendSymbolCard(host, e.doc, { full: true, onRewrite, onJump });
+  }
+  if (refs.length) {
+    host.appendChild(el("div", "det-sub", "本行涉及的名称"));
+    for (const e of refs) appendSymbolCard(host, e.doc, { compact: true, onRewrite, onJump });
+  }
+  if (!defs.length && !refs.length && !model.tableColumn) host.appendChild(el("div", "det-note", "本行没有可解析的定义、引用或注释。"));
+  if (!defs.length && model.commentsAbove && model.commentsAbove.length) {
+    const txt = model.commentsAbove.map((c) => c.text).filter(Boolean).join(" / ");
+    if (txt) host.appendChild(el("div", "det-note", "上方注释: " + txt));
+  }
+  if (model.inlineComment && model.inlineComment.text && !defs.length) {
+    host.appendChild(el("div", "det-note", "行尾注释: " + model.inlineComment.text));
+  }
+}
+
+function buildLegacyDetails(box, cell) {
   const r = cell.result;
-  box.appendChild(el("div", "det-title", "详情"));
+  box.appendChild(el("div", "det-title", "结果详情"));
 
   if (!r) {
     box.appendChild(el("div", "det-note", cell.stale ? "该行当前为旧值(前面存在错误或未重跑)。" : "尚无结果。"));
@@ -2322,11 +2769,398 @@ function hideBanner(id) {
   if (b) b.remove();
 }
 
+/* ================= R2-E 上下文补全 / 同名单位歧义 / F1 / Ctrl+D / 收起全部 ================= */
+
+function getCompletionContext(cell, ta, caret) {
+  if (!cell || !ta) return null;
+  if (cell.source !== ta.value) cell.source = ta.value;
+  let idx;
+  try { idx = buildSymbolIndex(state.cells); } catch (e) { return null; }
+  return completeAt(idx, cell.id, caret);
+}
+
+function updateCellAmbiguity(cell, index) {
+  const objs = state.cellEls.get(cell.id);
+  if (!objs || !objs.ambiguity) return;
+  const box = objs.ambiguity;
+  box.textContent = "";
+  let amb = [];
+  try { amb = analyzeUnitAmbiguities(index || buildSymbolIndex(state.cells), cell.id); } catch (e) { amb = []; }
+  if (!amb.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  for (const a of amb) {
+    const row = el("div", "unit-ambiguity-note");
+    row.setAttribute("role", "note");
+    row.setAttribute("data-ambiguous-unit", a.unitName);
+    row.setAttribute("data-ambiguous-start", String(a.start));
+    row.setAttribute("data-ambiguous-line", String(a.line || ""));
+    row.appendChild(el("span", "unit-ambiguity-text", "同名提示:" + a.message));
+    if (a.rewrite) {
+      const b = el("button", "mini-btn unit-rewrite-btn", a.rewrite.label);
+      b.type = "button";
+      b.dataset.rewriteStart = String(a.rewrite.start);
+      b.dataset.rewriteText = a.rewrite.newExpr || a.rewrite.text;
+      b.setAttribute("aria-label", "将第 " + a.line + " 行第 " + a.col + " 列的单位 " + a.unitName + " 改写为变量 " + a.variableName + "(" + a.rewrite.label + ")");
+      b.title = "一键改写为 " + a.rewrite.newExpr + ":显式引用同名变量 " + a.variableName + ";核心仍按 R2 规则把 2 m 读作单位";
+      b.addEventListener("mousedown", (ev) => ev.preventDefault());
+      b.addEventListener("click", (ev) => { ev.preventDefault(); applyAmbiguityRewrite(cell, a); });
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+  }
+}
+
+/* 通用:按 rewrite span 改写当前 cell 源码(只改这一处)并触发重算 */
+function applyRewriteSpan(cell, rewrite) {
+  if (!cell || !rewrite) return false;
+  const objs = state.cellEls.get(cell.id);
+  if (!objs) return false;
+  const src = cell.source;
+  if (rewrite.start < 0 || rewrite.end > src.length || rewrite.start >= rewrite.end) return false;
+  const newSrc = src.slice(0, rewrite.start) + rewrite.text + src.slice(rewrite.end);
+  cell.source = newSrc;
+  objs.source.value = newSrc;
+  const pos = rewrite.start + rewrite.text.length;
+  objs.source.focus();
+  try { objs.source.setSelectionRange(pos, pos); } catch (e) { /* 忽略 */ }
+  autoResize(objs.source);
+  state.lastCaret = { cellId: cell.id, start: pos, end: pos, line: lineAtOffset(maskSource(newSrc), pos) };
+  if (state.f1) closeF1Popup({ restoreFocus: false });
+  onSourceInput(cell, objs.source);
+  return true;
+}
+
+function applyAmbiguityRewrite(cell, amb) {
+  if (!amb || !amb.rewrite) return;
+  const ok = applyRewriteSpan(cell, amb.rewrite);
+  if (ok) toast("已改写为 " + (amb.rewrite.newExpr || amb.rewrite.text) + "(引用变量 " + amb.variableName + "),正在重算");
+  else toast("源码已变化,请重新查看同名提示");
+}
+
+function jumpToDef(doc) {
+  if (!doc || !doc.defCellId) return;
+  const c = state.cells.find((x) => x.id === doc.defCellId);
+  if (!c) return;
+  const objs = state.cellEls.get(c.id);
+  if (!objs) return;
+  if (state.f1) closeF1Popup({ restoreFocus: false });
+  const off = typeof doc.defStart === "number" && doc.defStart >= 0 ? Math.min(doc.defStart, objs.source.value.length) : 0;
+  focusCell(c, off);
+  state.lastCaret = { cellId: c.id, start: off, end: off, line: lineAtOffset(maskSource(objs.source.value), off) };
+}
+
+/* ---------- F1 符号说明(非模态;不抢焦点;Esc 保留原光标) ---------- */
+
+function ensureSymbolPopup() {
+  let popup = $("symbolPopup");
+  if (!popup) {
+    popup = el("div", "symbol-popup hidden");
+    popup.id = "symbolPopup";
+    popup.setAttribute("role", "dialog");
+    popup.setAttribute("aria-modal", "false");
+    popup.setAttribute("aria-label", "符号说明");
+    popup.tabIndex = -1;
+    document.body.appendChild(popup);
+  }
+  return popup;
+}
+
+function snapshotTextOrigin() {
+  const a = document.activeElement;
+  if (a && a.classList && a.classList.contains("cell-source")) {
+    return { cellId: a.getAttribute("data-cell-id"), start: a.selectionStart, end: a.selectionEnd };
+  }
+  return null;
+}
+
+function restoreFocusTo(cell, origin) {
+  const objs = state.cellEls.get(cell.id);
+  if (!objs) return;
+  const ta = objs.source;
+  ta.focus();
+  if (origin) {
+    try {
+      const s = Math.max(0, Math.min(ta.value.length, origin.start));
+      const e = Math.max(s, Math.min(ta.value.length, origin.end));
+      ta.setSelectionRange(s, e);
+    } catch (e) { /* 忽略 */ }
+  }
+  state.lastCaret = { cellId: cell.id, start: ta.selectionStart, end: ta.selectionEnd, line: lineAtOffset(maskSource(ta.value), ta.selectionStart) };
+  state.lastFocusedCell = cell.id;
+}
+
+/* 鼠标悬停目标(实时用 elementFromPoint 校验,滚动/离开后不会陈旧) */
+function hoverTargetAtPointer() {
+  if (!state.lastPointer) return null;
+  const { x, y } = state.lastPointer;
+  let elAt = null;
+  try { elAt = document.elementFromPoint(x, y); } catch (e) { elAt = null; }
+  if (!elAt || !elAt.classList || !elAt.classList.contains("cell-source")) return null;
+  const cellId = elAt.getAttribute("data-cell-id");
+  if (!cellId || !state.cells.some((c) => c.id === cellId)) return null;
+  const off = offsetAtPoint(elAt, x, y);
+  if (off === null || off === undefined) return null;
+  let id = identifierAt(elAt.value, off, { endInclusive: false });
+  if (!id && off > 0) id = identifierAt(elAt.value, off - 1, { endInclusive: false });
+  if (!id) return null;
+  // 注释里的词不是语义标识符:悬停不把注释文字当符号(F1 可用文本光标查看代码标识符)
+  const hMask = maskSource(elAt.value);
+  const hLine = hMask.lines[lineAtOffset(hMask, id.start) - 1];
+  if (hLine && hLine.commentStart >= 0 && id.start >= hLine.commentStart) return null;
+  return { cellId, offset: id.start, occurrence: id };
+}
+
+function caretTargetAtActive() {
+  const ta = document.activeElement;
+  if (!ta || !ta.classList || !ta.classList.contains("cell-source")) return null;
+  const cellId = ta.getAttribute("data-cell-id");
+  if (!cellId || !state.cells.some((c) => c.id === cellId)) return null;
+  const id = identifierAt(ta.value, ta.selectionStart, { endInclusive: true });
+  if (!id) return null;
+  const cMask = maskSource(ta.value);
+  const cLine = cMask.lines[lineAtOffset(cMask, id.start) - 1];
+  if (cLine && cLine.commentStart >= 0 && id.start >= cLine.commentStart) return null;
+  return { cellId, offset: id.start, occurrence: id };
+}
+
+function f1Target() {
+  // 鼠标悬停目标优先于文本光标目标(R2 §3)
+  const h = hoverTargetAtPointer();
+  if (h) return Object.assign({ from: "hover" }, h);
+  const c = caretTargetAtActive();
+  if (c) return Object.assign({ from: "caret" }, c);
+  return null;
+}
+
+function positionFloating(node, px, py) {
+  const w = node.offsetWidth || 360;
+  const h = node.offsetHeight || 220;
+  let left = px + 14;
+  let top = py + 16;
+  if (left + w > window.innerWidth - 8) left = Math.max(8, px - w - 14);
+  if (left < 8) left = 8;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, py - h - 12);
+  node.style.left = left + "px";
+  node.style.top = top + "px";
+}
+
+function openF1Popup(doc, target, idx) {
+  const popup = ensureSymbolPopup();
+  const origin = snapshotTextOrigin();
+  state.f1 = { doc, cellId: target.cellId, offset: target.offset, from: target.from, origin };
+  popup.textContent = "";
+  popup.setAttribute("data-symbol", doc.name || "");
+  popup.setAttribute("data-symbol-kind", doc.kind || "");
+  popup.setAttribute("data-value-state", doc.valueState || "");
+  popup.setAttribute("data-unit", doc.unit || "");
+  popup.setAttribute("data-shape", doc.shape || "");
+  popup.setAttribute("data-dim", doc.dim || "");
+  popup.setAttribute("data-def-line", doc.defLine ? String(doc.defLine) : "");
+  popup.setAttribute("data-def-cell-id", doc.defCellId || "");
+  popup.setAttribute("data-source", target.from || "caret");
+  popup.setAttribute("data-cell-id", target.cellId || "");
+  popup.setAttribute("aria-label", "符号说明:" + (doc.name || ""));
+  const cell = state.cells.find((c) => c.id === target.cellId);
+  const onRewrite = (rw) => {
+    if (!cell) return;
+    const ok = applyRewriteSpan(cell, rw);
+    if (ok) toast("已改写为 " + (rw.newExpr || rw.text) + ",正在重算");
+  };
+  appendSymbolCard(popup, doc, { popup: true, full: true, onRewrite, onJump: (d) => jumpToDef(d) });
+  const foot = el("div", "sym-popup-foot");
+  foot.appendChild(el("span", "sym-popup-hint", "F1 打开 · Esc 关闭并保留原光标"));
+  const closeBtn = el("button", "mini-btn sym-close", "关闭");
+  closeBtn.type = "button";
+  closeBtn.setAttribute("aria-label", "关闭符号说明");
+  closeBtn.addEventListener("mousedown", (ev) => ev.preventDefault());
+  closeBtn.addEventListener("click", (ev) => { ev.preventDefault(); closeF1Popup({ restoreFocus: true }); });
+  foot.appendChild(closeBtn);
+  popup.appendChild(foot);
+  popup.classList.remove("hidden");
+  void idx;
+  let px = window.innerWidth / 2;
+  let py = 80;
+  if (target.from === "hover" && state.lastPointer) { px = state.lastPointer.x; py = state.lastPointer.y; }
+  else {
+    const a = document.activeElement;
+    if (a && a.classList && a.classList.contains("cell-source")) {
+      try { const pt = pointForOffset(a, target.offset); px = pt.x; py = pt.y; } catch (e) { /* 保留默认 */ }
+    }
+  }
+  positionFloating(popup, px, py);
+}
+
+function showF1FromTarget(target) {
+  let idx;
+  try { idx = buildSymbolIndex(state.cells); } catch (e) { return false; }
+  const doc = resolveAt(idx, { cellId: target.cellId, offset: target.offset, occurrence: target.occurrence });
+  if (!doc) return false;
+  openF1Popup(doc, target, idx);
+  return true;
+}
+
+function closeF1Popup(opts) {
+  opts = opts || {};
+  const popup = $("symbolPopup");
+  const was = state.f1;
+  const active = document.activeElement;
+  const activeInside = !!(popup && active && popup.contains(active));
+  state.f1 = null;
+  if (popup) { popup.classList.add("hidden"); popup.textContent = ""; }
+  if (!was) return;
+  if (opts.restoreFocus && activeInside) {
+    const targetId = was.origin && was.origin.cellId ? was.origin.cellId : was.cellId;
+    const c = state.cells.find((x) => x.id === targetId);
+    if (c) restoreFocusTo(c, was.origin || null);
+  }
+}
+
+/* ---------- 一键收起全部详情(含 F1 / Ctrl+D 面板 / 旧展开;不动计算行/图表/草稿/undo) ---------- */
+
+function collapseAllDetails() {
+  const active = document.activeElement;
+  let restore = null;
+  if (state.f1) {
+    const popup = $("symbolPopup");
+    if (popup && popup.contains(active) && state.f1.origin) restore = state.f1.origin;
+    closeF1Popup({ restoreFocus: false });
+  }
+  let closed = 0;
+  for (const c of state.cells) {
+    if (!c.detailsOpen) continue;
+    const objs = state.cellEls.get(c.id);
+    if (objs && objs.details.contains(active)) {
+      const org = state.detailOrigins.get(c.id);
+      restore = { cellId: c.id, start: org ? org.start : objs.source.selectionStart, end: org ? org.end : objs.source.selectionEnd };
+    }
+    c.detailsOpen = false;
+    c.detailsLine = null;
+    if (objs) {
+      objs.details.classList.add("hidden");
+      updateDetailsToggleButtons(c);
+    }
+    closed++;
+  }
+  if (restore) {
+    const c = state.cells.find((x) => x.id === restore.cellId);
+    if (c) restoreFocusTo(c, restore);
+  }
+  if (closed > 0) toast("已收起全部详情");
+}
+
+/* ---------- Ctrl+D 当前行详情 ---------- */
+
+function ctrlDTarget() {
+  const a = document.activeElement;
+  if (!a) return null;
+  if (a.classList && a.classList.contains("cell-source")) {
+    const id = a.getAttribute("data-cell-id");
+    const cell = state.cells.find((x) => x.id === id);
+    if (!cell || !state.cellEls.has(id)) return null;
+    return { cellId: id, line: lineAtOffset(maskSource(a.value), a.selectionStart), from: "textarea" };
+  }
+  if (!a.closest) return null;
+  const sec = a.closest("section.cell[data-cell-id]");
+  if (!sec) return null;
+  const id = sec.getAttribute("data-cell-id");
+  const cell = state.cells.find((x) => x.id === id);
+  if (!cell || !state.cellEls.has(id)) return null;
+  // 仅工作区内的有效目标:详情面板 / 结果区 / 表图控件 / 编辑入口 / 歧义提示
+  if (!a.closest(".cell-details, .cell-result, .cell-actions, .cell-editor-host, .cell-ambiguity, .r2-host, .measure-editor")) return null;
+  let line = cell.detailsOpen && cell.detailsLine ? cell.detailsLine : null;
+  if (!line && state.lastCaret && state.lastCaret.cellId === id) line = state.lastCaret.line;
+  if (!line) line = effectiveDetailsLine(cell);
+  return { cellId: id, line, from: "workspace" };
+}
+
+function openDetailsForCtrlD(cellId, line) {
+  const cell = state.cells.find((x) => x.id === cellId);
+  const objs = cell ? state.cellEls.get(cellId) : null;
+  if (!cell || !objs) return;
+  const a = document.activeElement;
+  let origin;
+  if (a && a.classList && a.classList.contains("cell-source")) origin = { start: a.selectionStart, end: a.selectionEnd };
+  else if (state.lastCaret && state.lastCaret.cellId === cellId) origin = { start: state.lastCaret.start, end: state.lastCaret.end };
+  else origin = { start: objs.source.selectionStart, end: objs.source.selectionEnd };
+  const inThisDetails = !!(a && a.closest && a.closest(".cell-details") && a.closest(".cell-details").getAttribute("data-cell-id") === cellId);
+  if (!inThisDetails || !state.detailOrigins.has(cellId)) state.detailOrigins.set(cellId, origin);
+  const nLines = maskSource(cell.source).lines.length;
+  const targetLine = Math.max(1, Math.min(nLines, Math.floor(Number(line) || 1)));
+  if (cell.detailsOpen && cell.detailsLine === targetLine) {
+    // 已打开 → 聚焦该面板(不重建、不收起)
+    try { objs.details.focus({ preventScroll: true }); } catch (e) { try { objs.details.focus(); } catch (e2) { /* 忽略 */ } }
+    try { objs.details.scrollIntoView({ block: "nearest" }); } catch (e3) { /* 忽略 */ }
+    return;
+  }
+  openCellDetails(cell, { line: targetLine, focus: true, origin: state.detailOrigins.get(cellId) });
+}
+
+function onPointerMove(ev) {
+  state.lastPointer = { x: ev.clientX, y: ev.clientY };
+}
+
+function onDocMouseDown(ev) {
+  if (!state.f1) return;
+  const popup = $("symbolPopup");
+  if (popup && popup.contains(ev.target)) return;
+  closeF1Popup({ restoreFocus: false });
+}
+
+/* Esc:只关当前最上层弹层/详情;Ctrl+D/F1 打开的来源行焦点与光标保留 */
+function handleEscapeKey(e) {
+  const menu = $("menuLayer");
+  if (menu && !menu.classList.contains("hidden")) { closeMenus(); return; }
+  if (state.f1) { e.preventDefault(); closeF1Popup({ restoreFocus: true }); return; }
+  const active = document.activeElement;
+  if (active && active.closest) {
+    const detailsEl = active.closest(".cell-details");
+    if (detailsEl) {
+      const sec = detailsEl.closest("section.cell[data-cell-id]");
+      const c = sec ? state.cells.find((x) => x.id === sec.getAttribute("data-cell-id")) : null;
+      if (c) { e.preventDefault(); closeCellDetails(c, { restoreFocus: true }); }
+      return;
+    }
+  }
+  if (active && active.classList && active.classList.contains("cell-source")) {
+    const id = active.getAttribute("data-cell-id");
+    const c = state.cells.find((x) => x.id === id);
+    if (c && c.detailsOpen) { e.preventDefault(); closeCellDetails(c, { restoreFocus: false }); }
+    return;
+  }
+  if (active && active.closest) {
+    const sec = active.closest("section.cell[data-cell-id]");
+    if (sec) {
+      const c = state.cells.find((x) => x.id === sec.getAttribute("data-cell-id"));
+      if (c && c.detailsOpen) { e.preventDefault(); closeCellDetails(c, { restoreFocus: true }); }
+    }
+  }
+}
+
 /* ================= 全局键盘 ================= */
 
 function globalKeydown(e) {
   const tag = (e.target && e.target.tagName) || "";
   const inField = tag === "TEXTAREA" || tag === "INPUT" || tag === "SELECT";
+  // 输入法组合期间不拦截任何快捷键/确认键
+  if (e.isComposing || e.keyCode === 229 || (e.target && e.target.dataset && e.target.dataset.composing === "1")) return;
+  // 补全弹层刚刚消费了 Esc(只关补全,不再关详情/F1)
+  if (e.__cmCompletionClosed) return;
+  // F1:光标在标识符内 / 鼠标悬停标识符 → 符号说明;preventDefault 防浏览器帮助
+  if (e.key === "F1") {
+    const target = f1Target();
+    if (!target) return; // 无目标:不拦截浏览器默认帮助
+    e.preventDefault();
+    try { showF1FromTarget(target); } catch (err) { /* 防御性:不影响页面 */ }
+    return;
+  }
+  // Ctrl+D:仅工作区内有有效目标时拦截浏览器收藏快捷键;否则完全不处理
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "d" || e.key === "D")) {
+    const t = ctrlDTarget();
+    if (!t) return;
+    e.preventDefault();
+    openDetailsForCtrlD(t.cellId, t.line);
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === "z" || e.key === "Z")) {
     if (!inField) { e.preventDefault(); undo(); }
     return;
@@ -2341,7 +3175,7 @@ function globalKeydown(e) {
     toast("已保存草稿");
     return;
   }
-  if (e.key === "Escape") closeMenus();
+  if (e.key === "Escape") { handleEscapeKey(e); return; }
 }
 
 /* ================= 启动 ================= */
@@ -2351,8 +3185,12 @@ async function boot() {
   loadPersonal();
   state.runTimer = debounce(() => performRun(false), RUN_DEBOUNCE_MS);
   state.cells = [makeCell("")];
+  // 先启动内核并等它就绪(或短暂降级),让首屏出现输入行时内核状态已确定;
+  // 避免首屏短暂停留在 kernel.mode="boot" 造成“输入行已出现但内核未就绪”的竞态。
+  const kernelP = bootKernel();
+  await Promise.race([kernelP, new Promise((r) => setTimeout(r, 2500))]);
   renderCells();
-  const kernelP = bootKernel(); // 先启动内核;运行请求会等待就绪
+  if (state.cells.length === 1 && state.cells[0].source === "") focusCell(state.cells[0], 0);
   const storeLoaded = await tryLoadStore();
   if (storeLoaded) {
     state.store = storeLoaded;
@@ -2401,4 +3239,16 @@ export const __test = {
   replaceMeasureLiteral,
   openTask,
   newTask,
+  resultCopyText,
+  collapseAllDetails,
+  openDetailsForCtrlD,
+  toggleDetails,
+  applyAmbiguityRewrite,
+  applyRewriteSpan,
+  updateCellAmbiguity,
+  updateAllResults,
+  f1Target,
+  hoverTargetAtPointer,
+  closeF1Popup,
+  resetInteractionState,
 };
