@@ -1,5 +1,11 @@
 # R2-A2 开发记录（语言核心备份分支）
 
+> **归档状态（lead 裁决，2026-12-26 晚）**：本分支是 A 的**并行备份**，**不再合并/
+> 不进入 main**；首选 A 已完成并正式合入 main（`b5be927`，其自测 100/100 绿）。
+> A2 的交付保留在此分支供备查/回退参考，**未合入、未在 main 上验证**；以下“未完成
+> 边界”（§5）尤其 B/C/D 真值与跨模块集成结果不得当作已通过。分支工作区干净，
+> 代码提交 `0284cf9`、记录提交 `dc151a1`（本归档说明提交在其后）。
+
 分支：`r2/a2-language-fallback`（worktree `.r2-worktrees/a2`，基线 main `7afbad8`）。
 范围：R2 §1/§2/§3 语言核心 + A 负责的数组/迭代/箭头/`table` AST 语法。
 > 本分支的 B/C/D 钩子仍是 `7afbad8` 的占位实现；依赖它们的**运行值**用显式
@@ -223,6 +229,17 @@ moon test  --target-dir target/r2-a2
 10. 未改 `ast.mbt`（无需追加节点；箭头用 `EBinop("->")`、bars 用 `ECall("abs")`）；
     未改 `r2_*` 钩子/`value.mbt`/`builtin.mbt`/`protocol.mbt`；未改其他 worktree/主工作树；
     未 push。
+11. **归档时知悉但未修的风险（因 lead 通知停止扩展）**：
+    - `scalar_binop` 仅在“测量量参与”分支前检查 VFormula，没有在纯数值分支前统一
+      拒绝 Bool/VMissing 等非数值；按代码阅读 `true + 1`、`2 * false` 会落入 `_` 分支
+      把 Bool 当 0.0 参与实数运算而不是报 `params`。**未加测试、未修**；若启用本备份，
+      应在 `binop_vals`/`scalar_binop` 入口先要求两侧为数值/测量/序列再运算。
+    - `and/or/xor` 的保留名检查在 parse 层已覆盖，但 `tan in 1..3` 这类 **`i in`
+      左侧为保留名**（非关键字）在 A2 解析层未额外拒绝（`each` 三参索引名有拒绝；
+      B 的 `r2_eval_iter` 是否拒绝未在 A2 验证）。若启用备份，建议在 `parse_cmp`
+      的 `in` 分支与 `parse_arrow` 绑定处补 `reserved_kind` 检查。
+    - `!`/`+` 一元前缀作用于非数值（如 `+true`）未单独类型拒绝；`-true` 会报 params。
+    以上均未在 A2 测试中覆盖；A 已合入并绿，故按 lead 指示不再扩展本备份。
 
 ## 6. 提交
 
@@ -230,3 +247,6 @@ moon test  --target-dir target/r2-a2
   table/数组 AST（`src/core/{lexer,parser,interp,latex}.mbt`、`tests_lang.mbt` 最小
   R2 更新、`src/core/tests_r2_lang.mbt` 新增 27 项）。
 - 本 devlog 的提交见其后 `git log`（文档提交不改变代码/测试）。
+- **归档**：`dc151a1` 记录实现/测试/边界；后续仅追加“备份归档、不合并”的说明
+  （首选 A `b5be927` 已合入 main，A2 不再合入、不再扩展）。代码提交 `0284cf9`
+  干净、分支未 push、无未提交改动。
