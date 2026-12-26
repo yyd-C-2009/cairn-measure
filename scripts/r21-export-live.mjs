@@ -4,7 +4,7 @@
 // 实际编译两遍校验。
 //
 // 运行: node scripts/r21-export-live.mjs
-// 先决: web/js/kernel.js 已由 node scripts/build-kernel.mjs 构建;xelatex 在 PATH 或 TEX_BIN。
+// 先决: src/web/js/kernel.js 已由 node scripts/build-kernel.mjs 构建;xelatex 在 PATH 或 TEX_BIN。
 // 说明:与页面导出共用同一批纯模块(computeScatterModel / buildFigureExportModel /
 //       computeNumbering / table_latex / figure_tikz / report_latex),采样容差同页面(1e-6)。
 import fs from "node:fs";
@@ -17,13 +17,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 const require = createRequire(import.meta.url);
-require(path.join(root, "web", "js", "kernel.js"));
+require(path.join(root, "src", "web", "js", "kernel.js"));
 const kernel = globalThis.CairnMeasure;
-if (!kernel) { console.error("web/js/kernel.js 未暴露 CairnMeasure;先运行 node scripts/build-kernel.mjs"); process.exit(3); }
-const R = await import(pathToFileURL(path.join(root, "web", "js", "r2-refs.mjs")).href);
-const { computeScatterModel, normalizeScatterUI } = await import(pathToFileURL(path.join(root, "web", "js", "r2-scatter.mjs")).href);
-const { buildFigureExportModel } = await import(pathToFileURL(path.join(root, "web", "js", "r2-figure.mjs")).href);
-const { buildTableLatexRequest, normalizeTableUI } = await import(pathToFileURL(path.join(root, "web", "js", "r2-table.mjs")).href);
+if (!kernel) { console.error("src/web/js/kernel.js 未暴露 CairnMeasure;先运行 node scripts/build-kernel.mjs"); process.exit(3); }
+const R = await import(pathToFileURL(path.join(root, "src", "web", "js", "refs.mjs")).href);
+const { computeScatterModel, normalizeScatterUI } = await import(pathToFileURL(path.join(root, "src", "web", "js", "charts.mjs")).href);
+const { buildFigureExportModel } = await import(pathToFileURL(path.join(root, "src", "web", "js", "export-model.mjs")).href);
+const { buildTableLatexRequest, normalizeTableUI } = await import(pathToFileURL(path.join(root, "src", "web", "js", "table-view.mjs")).href);
 
 let passed = 0, failed = 0;
 const failures = [];

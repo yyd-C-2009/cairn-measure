@@ -1,6 +1,6 @@
 /*
- * Cairn Measure R2.1 · 图形导出模型(r2-figure.mjs)
- * ------------------------------------------------
+ * Cairn Measure R2.1 · 图形导出模型(export-model.mjs)
+ * ---------------------------------------------------
  * 纯函数模块,可在 Node 直接 import(不访问 document / window)。
  *
  * 负责把预览模型 `computeScatterModel(...)` 转换成内核导出用的

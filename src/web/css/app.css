@@ -1,5 +1,5 @@
 /*
- * Cairn Measure 0.1 · 计算纸样式(style.css)
+ * Cairn Measure 0.1 · 计算纸样式(app.css)
  * 视觉基调:浅色笔记本/计算纸;结果数值等宽;克制、少动画。
  * 布局:宽屏结果靠右,窄屏(<720px)结果置于下方;触控目标 ≥40px。
  */
@@ -464,7 +464,7 @@ input, select, textarea {
 .pop-input { width: 140px; border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font-size: 12.5px; }
 .pop-actions { display: flex; gap: 8px; padding: 8px 6px 4px; flex-wrap: wrap; }
 
-/* ================= Toast / MOCK 徽标 ================= */
+/* ================= Toast ================= */
 
 #toastArea {
   position: fixed;
@@ -488,22 +488,6 @@ input, select, textarea {
   transition: opacity 0.35s;
 }
 .toast.gone { opacity: 0; }
-
-#mockBadge {
-  position: fixed;
-  right: 10px;
-  bottom: 10px;
-  z-index: 65;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  color: var(--warn);
-  background: var(--warn-soft);
-  border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
-  border-radius: 4px;
-  padding: 2px 8px;
-}
-#mockBadge.hidden { display: none; }
 
 /* ================= 窄屏适配 ================= */
 
@@ -1168,7 +1152,7 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
   #btnRefBack { right: 10px; bottom: 10px; }
 }
 
-/* ---------- R2.1 连续曲线面板 / 图例 / 警告 / 导出按钮(C 的 r2-scatter DOM) ---------- */
+/* ---------- R2.1 连续曲线面板 / 图例 / 警告 / 导出按钮(charts 的 r2-scatter DOM) ---------- */
 .r2-curve-panel {
   margin: 8px 0 4px;
   padding: 7px 9px;

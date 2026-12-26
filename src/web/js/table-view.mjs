@@ -1,6 +1,6 @@
 /*
- * Cairn Measure R2 · 表格组件(r2-table.mjs)
- * -----------------------------------------
+ * Cairn Measure R2 · 表格组件(table-view.mjs)
+ * -------------------------------------------
  * 负责 R2 §6 表格结果的界面层与 LaTeX 导出入口:
  *  - renderTable(host, opts):把内核 VTable JSON 渲染为可见表格;
  *      · 每列显示/隐藏、自定义标题、列格式(自动/小数/有效数字/科学);
@@ -12,12 +12,21 @@
  *    输出空单元格、每行 & 数量一致。
  *  - 纯函数(normalizeTableUI / formatCellValue / buildTableLatexOptions ...)可在
  *    Node 直接 import 做单元测试;本模块不在 import 时访问 document。
+ *  - 数值修约/科学记数/clampInt 等低层原语来自 shared/format.mjs;
+ *    formatRealValue / formatMeasureValue / formatSci 等公开 API 与行为保持不变。
  *
- * Doc 设置(由 page.mjs 存到 doc.settings.tableUI):
+ * Doc 设置(由 app.mjs 存到 doc.settings.tableUI):
  *   tableUI = { [cellId]: { columns: { [colKey]: { hidden?:true, title?:string,
  *                                                  format?:string, align?:string } } } }
  * 列键用内核 TableData.columns[i].key(定义域列为域变量名,输入列 c1,c2...)。
  */
+
+import { clampInt, fmtFixed, sigRound, needsSci, formatSci, fmtRealPlain } from "./shared/format.mjs";
+import { copyText, downloadText, safeFilename } from "./shared/io.mjs";
+import { el } from "./shared/dom.mjs";
+
+// 表格显示沿用原表格组件的精度夹取 [0, 12];页面显示仍用 format.mjs 的默认精度。
+const TABLE_FIXED = { minDecimals: 0, maxDecimals: 12 };
 
 export const TABLE_STATE_LABELS = {
   valid: "有效",
@@ -44,20 +53,8 @@ export const COLUMN_FORMATS = [
   { value: "sci", label: "科学记数" },
 ];
 
-const HTML_NS = "http://www.w3.org/2000/svg";
+export { formatSci };
 
-function clampInt(v, lo, hi, dflt) {
-  const n = Math.round(Number(v));
-  if (!isFinite(n)) return dflt;
-  return Math.min(hi, Math.max(lo, n));
-}
-
-function el(tag, cls, text) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined && text !== null) n.textContent = String(text);
-  return n;
-}
 
 /* ========================= 设置规范化 ========================= */
 
@@ -135,63 +132,11 @@ export function hiddenColumnCount(data, ui) {
 }
 
 /* ========================= 数值格式化(仅显示) ========================= */
-
-function roundTo(x, d) {
-  const f = Math.pow(10, d);
-  return Math.round(x * f) / f;
-}
-
-function fmtFixed(v, d) {
-  const dd = Math.min(Math.max(d, 0), 12);
-  const r = roundTo(v, dd);
-  if (dd <= 0) return String(Math.round(r));
-  return r.toFixed(dd);
-}
-
-function sigRound(x, digits) {
-  if (!isFinite(x)) return { value: x, decimals: 0, text: "—" };
-  if (x === 0) return { value: 0, decimals: 0, text: "0" };
-  const exp = Math.floor(Math.log10(Math.abs(x)));
-  let decimals = digits - 1 - exp;
-  let value = roundTo(x, decimals);
-  const exp2 = value === 0 ? exp : Math.floor(Math.log10(Math.abs(value)));
-  if (exp2 !== exp) { decimals = digits - 1 - exp2; value = roundTo(x, decimals); }
-  return { value, decimals, text: fmtFixed(value, decimals) };
-}
-
-function trimMantissa(s) {
-  if (s.indexOf(".") < 0) return s;
-  const r = s.replace(/(\.[0-9]*?)0+$/, "$1").replace(/\.$/, "");
-  return r === "" || r === "-" ? "0" : r;
-}
-
-/** 科学记数显示(普通文本,如 2.417×10^0);仅显示用。 */
-export function formatSci(v, digits) {
-  const n = Number(v);
-  if (!isFinite(n)) return "—";
-  if (n === 0) return "0";
-  const s = n.toExponential(Math.max(1, Math.min(12, digits)) - 1);
-  const m = /^(-?[0-9.]+)e([+-]?[0-9]+)$/.exec(s);
-  if (!m) return s;
-  return trimMantissa(m[1]) + "×10^" + String(parseInt(m[2], 10));
-}
-
-function needsSci(v) {
-  return Math.abs(v) >= 1e7 || (v !== 0 && Math.abs(v) < 1e-6);
-}
-
-function fmtRealPlain(v) {
-  if (!isFinite(v)) return "—";
-  const e = v === 0 ? 0 : Math.floor(Math.log10(Math.abs(v)));
-  if (v !== 0 && (e < -6 || e >= 7)) return formatSci(v, 6);
-  if (Number.isInteger(v) && Math.abs(v) < 1e15) return String(v);
-  const dec = Math.min(Math.max(9 - e, 0), 12);
-  return trimMantissa(fmtFixed(v, dec));
-}
+/* 低层原语在 shared/format.mjs(roundTo / fmtFixed / sigRound / formatSci / fmtRealPlain);
+ * 这里只保留表格列格式的公开 API,并以 TABLE_FIXED 保留原 [0, 12] 小数位夹取。 */
 
 function fmtSig(v, digits) {
-  const s = sigRound(v, Math.max(1, Math.min(12, digits)));
-  return s.text;
+  return sigRound(v, Math.max(1, Math.min(12, digits)), TABLE_FIXED).text;
 }
 
 export function formatRealValue(v, format, eff) {
@@ -199,7 +144,7 @@ export function formatRealValue(v, format, eff) {
   if (!isFinite(n)) return "—";
   const notation = (eff && eff.notation) || "auto";
   const f = format || "auto";
-  if (f.startsWith("fixed:")) return fmtFixed(n, clampInt(f.slice(6), 0, 12, 2));
+  if (f.startsWith("fixed:")) return fmtFixed(n, clampInt(f.slice(6), 0, 12, 2), TABLE_FIXED);
   if (f.startsWith("sig:")) return fmtSig(n, clampInt(f.slice(4), 1, 12, 3));
   if (f === "sci") return formatSci(n, 6);
   if (notation === "sci" || (notation === "auto" && needsSci(n))) return formatSci(n, 6);
@@ -221,26 +166,26 @@ export function formatMeasureValue(value, uncertainty, unit, format, eff) {
   const digits = clampInt(eff && eff.uncertaintyDigits, 1, 3, 2);
   if (f.startsWith("fixed:")) {
     const d = clampInt(f.slice(6), 0, 12, 2);
-    return "(" + fmtFixed(c, d) + " ± " + fmtFixed(u, d) + ")" + unitText;
+    return "(" + fmtFixed(c, d, TABLE_FIXED) + " ± " + fmtFixed(u, d, TABLE_FIXED) + ")" + unitText;
   }
   if (f.startsWith("sig:")) {
     const n = clampInt(f.slice(4), 1, 12, 3);
     const e = u > 0 ? Math.floor(Math.log10(u)) : 0;
     const dec = n - 1 - e;
-    return "(" + fmtFixed(c, Math.max(dec, 0)) + " ± " + fmtFixed(u, Math.max(dec, 0)) + ")" + unitText;
+    return "(" + fmtFixed(c, Math.max(dec, 0), TABLE_FIXED) + " ± " + fmtFixed(u, Math.max(dec, 0), TABLE_FIXED) + ")" + unitText;
   }
   if (f === "sci" || notation === "sci" || (notation === "auto" && needsSci(c))) {
     const k = c === 0 ? 0 : Math.floor(Math.log10(Math.abs(c)));
     const cm = c / Math.pow(10, k);
     const um = u / Math.pow(10, k);
-    const ur = sigRound(um, digits);
-    const cmText = fmtFixed(cm, Math.max(ur.decimals, -20));
+    const ur = sigRound(um, digits, TABLE_FIXED);
+    const cmText = fmtFixed(cm, Math.max(ur.decimals, -20), TABLE_FIXED);
     const unitBit = unit ? " " + unit : "";
     return "(" + cmText + " ± " + ur.text + ")×10^" + k + unitBit;
   }
   if (u > 0) {
-    const ur = sigRound(u, digits);
-    const cText = fmtFixed(c, Math.max(ur.decimals, -20));
+    const ur = sigRound(u, digits, TABLE_FIXED);
+    const cText = fmtFixed(c, Math.max(ur.decimals, -20), TABLE_FIXED);
     return "(" + cText + " ± " + ur.text + ")" + unitText;
   }
   return fmtRealPlain(c) + unitText;
@@ -335,7 +280,7 @@ export function buildTableLatexOptions(ui, data, eff) {
   return out;
 }
 
-/** 组装 table_latex 协议请求(由 page 通过 kernelRequest 发送)。 */
+/** 组装 table_latex 协议请求(由 app 通过 kernelRequest 发送)。 */
 export function buildTableLatexRequest(cells, cellId, ui, data, eff) {
   return {
     op: "table_latex",
@@ -350,11 +295,12 @@ export function buildTableLatexRequest(cells, cellId, ui, data, eff) {
 
 /**
  * 把表格渲染进 host。
- * @param {HTMLElement} host 结果容器(.cell-result 内由 page 创建)
+ * @param {HTMLElement} host 结果容器(.cell-result 内由 app 创建)
  * @param {object} opts
  *   data: VTable JSON; ui: 该 cell 的 TableUI; cellId; eff: effectiveDisplay;
  *   requestLatex: async (ui) => {ok, latex?, error?};
- *   copyText: async (text) => bool; onChange: (ui) => void; onToast?: (msg)=>void
+ *   copyText?: async (text, toast?) => bool(旧调用方兼容;默认直接用 shared/io.mjs 的 copyText);
+ *   onChange: (ui) => void; onToast?: (msg)=>void
  * @returns {{setData:Function, getLatex:Function}}
  */
 export function renderTable(host, opts) {
@@ -504,20 +450,16 @@ export function renderTable(host, opts) {
     if (!r.ok) { toast("LaTeX 生成失败:" + r.error); return; }
     previewWrap.classList.remove("hidden");
     btnPreview.textContent = "收起 LaTeX";
-    if (typeof o.copyText === "function") await o.copyText(r.latex);
+    if (typeof o.copyText === "function") await o.copyText(r.latex, toast);
+    else await copyText(r.latex, toast);
   }, "复制 UTF-8 LaTeX tabular(隐藏列与空单元格按规则处理)");
   const btnDownload = mkBtn("下载 .tex", "", async () => {
     const r = await ensureLatex(true);
     if (!r.ok) { toast("LaTeX 生成失败:" + r.error); return; }
     try {
-      const blob = new Blob([r.latex + "\n"], { type: "text/plain;charset=utf-8" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = latexFilename();
-      document.body.appendChild(a);
-      a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-      toast("已下载 " + a.download);
+      const fname = latexFilename();
+      downloadText(fname, r.latex + "\n", "text/plain;charset=utf-8");
+      toast("已下载 " + fname);
     } catch (e) { toast("下载失败:" + String((e && e.message) || e)); }
   }, "下载 UTF-8 .tex 文件");
   root.appendChild(tools);
@@ -525,8 +467,7 @@ export function renderTable(host, opts) {
   host.appendChild(root);
 
   function latexFilename() {
-    const base = String((data && data.title) || o.cellId || "table").replace(/[\\/:*?"<>|#]+/g, "_").trim() || "table";
-    return base + ".tex";
+    return safeFilename((data && data.title) || o.cellId || "table", { fallback: "table" }) + ".tex";
   }
 
   function markLatexStale() {

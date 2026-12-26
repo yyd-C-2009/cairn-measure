@@ -1,6 +1,6 @@
 /*
- * Cairn Measure R2.1 · 标签与引用纯模块（r2-refs.mjs）
- * =====================================================
+ * Cairn Measure R2.1 · 标签与引用纯模块（refs.mjs）
+ * ================================================
  * 负责：标签名/文档字段规范化、ref["名"] token 解析、文字引用绑定（按标签 ID）、
  * 自动编号、重命名/重绑/删除、反向引用（哪些对象引用了我）、组复制 ID 重映射，
  * 以及纯 DOM 渲染 helper（renderRefText / renderRefPreview）。
@@ -442,7 +442,7 @@ export function blockTextFor(doc, blockKey) {
 
 /* ========================= 源文分析（注释/字符串/对象识别） ========================= */
 
-/* 与 r2-interactions.maskSource / 核心 lexer 同规则：一行中第一个 # 到行尾是注释。
+/* 与 analysis.maskSource / 核心 lexer 同规则：一行中第一个 # 到行尾是注释。
  * 返回等长、注释替换为空格的镜像（字符串保持原样，用于找 label["…"] 定义）。 */
 function maskComments(source) {
   const s = typeof source === "string" ? source : (source == null ? "" : String(source));
@@ -648,7 +648,7 @@ function layerNameFromContainer(container, layerId) {
 }
 
 /*
- * layerNames 入参兼容多种形状（供 page 传当前图表模型 / 覆盖名）：
+ * layerNames 入参兼容多种形状（供 app 传当前图表模型 / 覆盖名）：
  *  - function(cellId, layerId) → name
  *  - { [cellId]: { [layerId]: name | {name} } }
  *  - { [cellId]: [{id,name}...] }
@@ -706,7 +706,7 @@ function lookupLayerName(cellId, layerId, layerNames) {
 
 /*
  * 解析图层显示名。来源优先级：
- *  1. 显式 layerNames 参数（page 传入当前图表模型的 curves / 覆盖名）
+ *  1. 显式 layerNames 参数（app 传入当前图表模型的 curves / 覆盖名）
  *  2. doc.settings.scatterUI[cellId].layers（name → expr → id）与 layerOverrides（改名）
  *  3. cell.result.curves（核心曲线；name → legend → expr → id）
  * layerOverrides[layerId].removed === true → 视为已删除（即使别处仍列着）。
@@ -1605,7 +1605,7 @@ function parseRemapEntry(v) {
 /**
  * 组复制用：对「仅含被复制组」的快照文档做 ID 重映射与引用改写，返回新文档（纯函数）。
  *
- * 用法（page）：
+ * 用法（app）：
  *   1. 取出被复制组的 cells（保留旧 id）、它们的 labels、captions、refBindings 块，组成 groupDoc；
  *      注意只放组内块（或整份快照也行，见下）。组外引用不用改。
  *   2. mapping: {旧 cellId: 新 cellId, 旧 labelId: 新 labelId | {id, name}}；也可含图层 id。
@@ -1624,7 +1624,7 @@ function parseRemapEntry(v) {
  *    target.layerId 若在 mapping 中 → 新值；未映射的标签原样保留（指向外部）。
  *  - captions / refBindings：仅 cell 被映射的块换新键并按上面改写绑定；其余块原样保留。
  *  - 只改写被复制块里的 token 名；未映射块（组外）文本与绑定完全不变 → 组外引用保留原目标。
- *  - 不修改 settings（scatterUI 的图层 id 由 page 自行复制/重命名，并把图层 id 映射一并传入）。
+ *  - 不修改 settings（scatterUI 的图层 id 由 app 自行复制/重命名，并把图层 id 映射一并传入）。
  *
  * 可选 opts（组复制合并回完整文档时推荐）：
  *  - reservedNames: 完整文档中已有的标签名（数组）。若被复制标签的旧名与之冲突，本地自动
@@ -2076,7 +2076,7 @@ export function renderRefText(host, text, opts) {
 
 /**
  * 悬停预览的纯数据模型：{ok, title, kind, kindLabel, name, reason, display, cellId, layerId,
- * number, summary}。opts.summary 可传目标源文/图注摘要（纯字符串，由 page 提供）。
+ * number, summary}。opts.summary 可传目标源文/图注摘要（纯字符串，由 app 提供）。
  */
 export function refPreviewModel(state, opts) {
   const s = isObj(state) ? state : {};

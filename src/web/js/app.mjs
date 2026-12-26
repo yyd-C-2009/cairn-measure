@@ -1,14 +1,15 @@
 /*
- * Cairn Measure 0.1 · 本地计算页主逻辑(page.mjs)
- * ------------------------------------------------
+ * Cairn Measure 0.1 · 本地计算页主逻辑(app.mjs)
+ * ----------------------------------------------
  * 职责(需求 §01/§06/§07,CONTRACT §5/§6):
  *  - 行模型:稳定 id 的 cell(可编辑源码 + 只读结果 + 可折叠详情);
  *  - 运行:每次变更把整页 cells 组装 {"op":"run","language":"0.1","cells":[…]},
- *          优先经 Worker 调真实 window.CairnMeasure,缺失时退回 mock(角落标注 MOCK);
- *  - 持久化:消费 web/js/store.mjs(CONTRACT §6);store 缺失时逐方法存在性降级,
+ *          经 Worker 调真实 window.CairnMeasure;Worker 不可用时退回主线程直调;
+ *          仅此两条路径,内核缺失时显示错误横幅(不再有 mock 内核);
+ *  - 持久化:消费 src/web/js/store.mjs(CONTRACT §6);store 缺失时逐方法存在性降级,
  *            跳过持久化,页面功能不受影响;
  *  - 显示定制:误差 1–3 位有效数字、普通/科学记数、目标单位、紧凑/展开;
- *            修约纯前端,绝不触发重算。
+ *            修约纯前端,绝不触发重算(共享原语见 shared/format.mjs)。
  * 约束:纯原生 ES Module,无框架;不使用 console;内核响应一律防御性解析。
  */
 
@@ -27,43 +28,34 @@ import {
   identifierAt,
   maskSource,
   lineAtOffset,
-} from "./r2-interactions.mjs";
+} from "./analysis.mjs";
 import {
   renderTable,
   normalizeTableUISettings,
   normalizeTableUI,
   buildTableLatexRequest,
-} from "./r2-table.mjs";
+} from "./table-view.mjs";
 import {
   renderScatter,
   normalizeScatterUISettings,
   normalizeScatterUI,
-} from "./r2-scatter.mjs";
-// R2.1 标签 / 引用 / 图注:纯逻辑与 DOM 渲染统一由 r2-refs 提供(page 不重复实现引用规则)。
-import * as R from "./r2-refs.mjs";
+} from "./charts.mjs";
+// R2.1 标签 / 引用 / 图注:纯逻辑与 DOM 渲染统一由 refs 提供(app 不重复实现引用规则)。
+import * as R from "./refs.mjs";
+import { clampInt, fmtReal, fmtMeasure } from "./shared/format.mjs";
+import { normalizeUnit } from "./shared/units.mjs";
+import { copyText, downloadText, safeFilename } from "./shared/io.mjs";
+import { el } from "./shared/dom.mjs";
 
 /* ================= 小工具 ================= */
 
 const $ = (id) => document.getElementById(id);
-
-function el(tag, cls, text) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text !== undefined && text !== null) n.textContent = String(text);
-  return n;
-}
 
 function debounce(fn, ms) {
   let t = null;
   const w = (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
   w.cancel = () => clearTimeout(t);
   return w;
-}
-
-function clampInt(v, lo, hi, dflt) {
-  const n = Math.round(Number(v));
-  if (!isFinite(n)) return dflt;
-  return Math.min(hi, Math.max(lo, n));
 }
 
 /* 码点 ↔ UTF-16:诊断列按 Unicode 码点从 1 计,textarea 选择用 UTF-16 偏移 */
@@ -91,30 +83,6 @@ function cpOffsetToUtf16(text, cpOffset) {
   return i;
 }
 
-async function copyText(t) {
-  try {
-    await navigator.clipboard.writeText(t);
-    toast("已复制");
-    return true;
-  } catch (e) {
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = t;
-      ta.style.position = "fixed";
-      ta.style.left = "-9999px";
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand("copy");
-      ta.remove();
-      toast(ok ? "已复制" : "复制失败,请手动选择");
-      return ok;
-    } catch (e2) {
-      toast("复制失败,请手动选择");
-      return false;
-    }
-  }
-}
-
 function toast(msg) {
   const area = $("toastArea");
   if (!area) return;
@@ -132,82 +100,6 @@ function fmtClock(ts) {
 function truncate(s, n) {
   const str = String(s || "");
   return cpLength(str) <= n ? str : Array.from(str).slice(0, n).join("") + "…";
-}
-
-function normalizeUnit(u) {
-  return String(u || "").replace(/\s+/g, "").replace(/\*/g, "*").toLowerCase();
-}
-
-/* ================= 数字格式化(仅显示修约,不改底层值) ================= */
-
-function roundTo(x, d) {
-  const f = Math.pow(10, d);
-  return Math.round(x * f) / f;
-}
-
-function fmtFixed(v, d) {
-  const r = roundTo(v, d);
-  if (d <= 0) return String(Math.round(r));
-  return r.toFixed(Math.min(d, 20));
-}
-
-/* 按有效数字修约;返回 {value, decimals, text},decimals 可为负(整数档) */
-function sigRound(x, digits) {
-  if (!isFinite(x)) return { value: x, decimals: 0, text: "—" };
-  if (x === 0) return { value: 0, decimals: 0, text: "0" };
-  const exp = Math.floor(Math.log10(Math.abs(x)));
-  let decimals = digits - 1 - exp;
-  let value = roundTo(x, decimals);
-  const exp2 = value === 0 ? exp : Math.floor(Math.log10(Math.abs(value)));
-  if (exp2 !== exp) { decimals = digits - 1 - exp2; value = roundTo(x, decimals); }
-  return { value, decimals, text: fmtFixed(value, decimals) };
-}
-
-function trimExp(s) {
-  // "2.41700000e+3" → "2.417e+3"
-  const m = /^(-?[0-9.]+)e([+-][0-9]+)$/.exec(s);
-  if (!m) return s;
-  const mant = m[1].replace(/(\.[0-9]*?)0+$/, "$1").replace(/\.$/, "");
-  const ex = String(parseInt(m[2], 10));
-  return mant + "e" + (m[2][0] === "-" ? "-" : "+") + String(Math.abs(parseInt(m[2], 10)));
-}
-
-function needsSci(v) {
-  return Math.abs(v) >= 1e7 || (v !== 0 && Math.abs(v) < 1e-6);
-}
-
-function fmtReal(v, notation) {
-  if (typeof v !== "number" || !isFinite(v)) return "—";
-  if (notation === "sci" || (notation === "auto" && needsSci(v))) return trimExp(v.toExponential(8));
-  if (Number.isInteger(v) && Math.abs(v) < 1e15) return String(v);
-  let s = String(Number(v.toPrecision(12)));
-  if (s.indexOf("e") >= 0) s = trimExp(s);
-  return s;
-}
-
-/* 测量量显示文本;(中心 ± 误差) 单位;误差 N 位有效数字,中心对齐同末位 */
-function fmtMeasure(value, uncertainty, unit, eff) {
-  const unitText = unit ? " " + unit : "";
-  const u = (typeof uncertainty === "number" && isFinite(uncertainty)) ? uncertainty : 0;
-  if (!(typeof value === "number" && isFinite(value))) return { display: "—", copy: "—" };
-  if (u > 0) {
-    const ur = sigRound(u, eff.uncertaintyDigits);
-    const cText = fmtFixed(value, Math.max(ur.decimals, -20));
-    const sci = eff.notation === "sci" || (eff.notation === "auto" && needsSci(value));
-    if (sci) {
-      const k = value === 0 ? 0 : Math.floor(Math.log10(Math.abs(value)));
-      const cm = value / Math.pow(10, k);
-      const um = u / Math.pow(10, k);
-      const ur2 = sigRound(um, eff.uncertaintyDigits);
-      const cmText = fmtFixed(cm, Math.max(ur2.decimals, -20));
-      return {
-        display: "(" + cmText + " ± " + ur2.text + ")×10^" + k + unitText,
-        copy: "(" + cmText + "e" + (k >= 0 ? "+" : "") + k + " ± " + ur2.text + "e" + (k >= 0 ? "+" : "") + k + ")" + unitText,
-      };
-    }
-    return { display: "(" + cText + " ± " + ur.text + ")" + unitText, copy: "(" + cText + " ± " + ur.text + ")" + unitText };
-  }
-  return { display: fmtReal(value, eff.notation) + unitText, copy: fmtReal(value, eff.notation) + unitText };
 }
 
 /* 结果 → 纯文本复制格式(带单位的可读值) */
@@ -365,7 +257,7 @@ function wireWorker(w) {
   };
 }
 
-/* 依次尝试:Worker 内真实内核 → 主线程真实内核 → 开发 mock;返回模式 */
+/* 依次尝试:Worker 内真实内核 → 主线程真实内核;都没有则返回 "none"(不加载 mock) */
 async function ensureKernel() {
   try {
     const w = new Worker("js/worker.mjs", { type: "module" });
@@ -382,20 +274,13 @@ async function ensureKernel() {
     state.kernel.version = safeVersionOf(window.CairnMeasure);
     return "direct";
   }
-  try { await import("./kernel-mock.js"); } catch (e) { return "none"; }
-  if (window.CairnMeasure && typeof window.CairnMeasure.runCells === "function") {
-    state.kernel.version = safeVersionOf(window.CairnMeasure);
-    return "mock";
-  }
   return "none";
 }
 
 function applyKernelMode(mode) {
   state.kernel.mode = mode;
-  const badge = $("mockBadge");
-  if (mode === "mock" && badge) badge.classList.remove("hidden");
   if (mode === "none") {
-    showBanner("kernel", el("div", "banner-err", "内核不可用:未找到 window.CairnMeasure,也无法加载 mock。请通过 http.server 托管 web/ 目录。"));
+    showBanner("kernel", el("div", "banner-err", "内核不可用:未找到 window.CairnMeasure。请先运行 node scripts/build-kernel.mjs,并通过 HTTP 服务托管 src/web/ 目录(不要直接用 file:// 打开)。"));
   }
   const about = $("menuAbout");
   if (about) about.textContent = "内核:" + mode + (state.kernel.version ? " · " + state.kernel.version : "");
@@ -407,18 +292,7 @@ function bootKernel() {
 }
 
 function rebuildWorkerAsync() {
-  state.kernel.ready = ensureKernel().then((mode) => {
-    if (mode === "worker" || mode === "direct" || mode === "mock") applyKernelMode(mode);
-    return mode;
-  });
-}
-
-function mockDelayMs() {
-  try {
-    if (localStorage.getItem("cm:mockSlow") === "1") return 8000; // 手工演练“取消”分支
-    const d = parseInt(localStorage.getItem("cm:mockDelay") || "", 10);
-    return isFinite(d) && d >= 0 ? d : 25;
-  } catch (e) { return 25; }
+  return bootKernel();
 }
 
 /* 统一内核调用:payload 为对象,返回 {ok, response?} | {ok:false, error} */
@@ -432,22 +306,11 @@ async function kernelRequest(op, payloadObj) {
       state.kernel.worker.postMessage({ seq: seq, op: op, payload: payload });
     });
   }
-  if (state.kernel.mode === "direct" || state.kernel.mode === "mock") {
+  if (state.kernel.mode === "direct") {
     const k = window.CairnMeasure;
     if (!k) return { ok: false, error: "kernel-missing" };
     const fn = op === "latex" ? k.latexCells : op === "convert" ? k.convertMeasure : k.runCells;
     if (typeof fn !== "function") return { ok: false, error: "kernel api 缺失:" + op };
-    if (state.kernel.mode === "mock") {
-      const delay = mockDelayMs();
-      try {
-        const out = await new Promise((resolve, reject) => {
-          setTimeout(() => {
-            try { resolve(fn.call(k, payload)); } catch (err) { reject(err); }
-          }, delay);
-        });
-        return { ok: true, response: String(out) };
-      } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
-    }
     try {
       const out = await Promise.resolve().then(() => fn.call(k, payload));
       return { ok: true, response: String(out) };
@@ -955,7 +818,7 @@ function applyDocData(doc, opts) {
     .map((c) => makeCell(c.source, c.id, c.display));
   if (!state.cells.length) state.cells = [makeCell("")];
   state.projectSettings = Object.assign({}, doc.settings || {});
-  // R2.1:标签/图注/引用绑定经 r2-refs 防御性规范化;curveZoom 仅会话态,重开/切任务清空。
+// R2.1:标签/图注/引用绑定经 refs 防御性规范化;curveZoom 仅会话态,重开/切任务清空。
   applyRefsFromDoc(doc);
   // 绑定对齐:失效的显式 labelId 保留(不被同名新标签接管);null 占位按名升级为显式 id。
   try { reconcileAllRefBindings(); } catch (e) { /* 忽略 */ }
@@ -1111,22 +974,14 @@ function redo() {
 
 /* ---------------- 导入 / 导出 / LaTeX ---------------- */
 
-function sanitizeFilename(t) {
-  return (String(t || "task").replace(/[\\/:*?"<>|#]+/g, "_").trim() || "task") + ".cmeasure";
-}
-
 async function exportTask() {
   if (!state.storeAvailable || !state.taskId) { toast("存储未接入,无法导出"); return; }
   const text = await storeCallAsync("exportTask", state.taskId);
   if (typeof text !== "string" || !text) { toast("导出失败" + (state.lastStoreError ? ":" + state.lastStoreError : "")); return; }
-  const blob = new Blob([text], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = sanitizeFilename(state.title);
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-  toast("已导出 " + a.download);
+  const fname = safeFilename(state.title, { fallback: "task" }) + ".cmeasure";
+  try { downloadText(fname, text, "application/json"); }
+  catch (e) { toast("下载失败:" + String((e && e.message) || e)); return; }
+  toast("已导出 " + fname);
 }
 
 function pickImportFile() {
@@ -1179,7 +1034,7 @@ async function copyCellLatex(cell) {
   try { data = JSON.parse(res.response); } catch (e) { data = null; }
   const arr = data && Array.isArray(data.latex) ? data.latex : [];
   const entry = arr.find((x) => x && x.id === cell.id);
-  if (entry && typeof entry.latex === "string" && entry.latex) { copyText(entry.latex); return; }
+    if (entry && typeof entry.latex === "string" && entry.latex) { copyText(entry.latex, toast); return; }
   const err = entry && entry.error;
   toast("LaTeX 失败:" + (err && err.message ? err.message : (res && res.error) || "未知错误"));
 }
@@ -1242,7 +1097,7 @@ async function copyPageLatex() {
   }
   const head = "% Cairn Measure · " + state.title + " · " + new Date().toISOString().slice(0, 10);
   const body = "\\[\n\\begin{aligned}\n  " + rows.join(" \\\\\n  ") + "\n\\end{aligned}\n\\]";
-  copyText(head + "\n" + body);
+    copyText(head + "\n" + body, toast);
 }
 
 /* 找顶层(括号深度 0)的 = 或 := ;返回 {rel, index} */
@@ -1489,7 +1344,7 @@ function buildCellEls(cell) {
   const actions = el("div", "cell-actions");
   const bCopy = el("button", "mini-btn", "复制源码");
   bCopy.title = "复制源码原文";
-  bCopy.addEventListener("click", () => copyText(cell.source));
+  bCopy.addEventListener("click", () => copyText(cell.source, toast));
   const bLatex = el("button", "mini-btn", "公式");
   bLatex.title = "复制本行 LaTeX";
   bLatex.addEventListener("click", () => copyCellLatex(cell));
@@ -1839,7 +1694,7 @@ function updateCellResult(cell) {
     const f = fmtMeasure(data.value, data.uncertainty, data.unit, eff);
     valueSpan = el("span", "result-text measure", f.display);
     valueSpan.title = "点击复制;双击展开详情" + (data.converted ? "(已换算到 " + data.unit + ")" : "");
-    valueSpan.addEventListener("click", () => copyText(f.copy));
+    valueSpan.addEventListener("click", () => copyText(f.copy, toast));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
     if (data.convertNote) {
       const note = el("span", "conv-note", data.convertNote);
@@ -1849,12 +1704,12 @@ function updateCellResult(cell) {
   } else if (r.kind === "int") {
     valueSpan = el("span", "result-text int", String(r.value));
     valueSpan.title = "整数(防精度损失,十进制字符串)· 点击复制";
-    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r), toast));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
   } else if (r.kind === "real") {
     valueSpan = el("span", "result-text real", fmtReal(Number(r.value), eff.notation));
     valueSpan.title = "实数 · 点击复制";
-    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r), toast));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
   } else if (r.kind === "sequence") {
     const items = Array.isArray(r.items) ? r.items : [];
@@ -1865,29 +1720,29 @@ function updateCellResult(cell) {
     const text = open + shown.map(resultCopyText).join(", ") + (items.length > shown.length ? ", … 共 " + items.length + " 项" : "") + close;
     valueSpan = el("span", "result-text seq", text);
     valueSpan.title = "数组/序列(" + items.length + " 项" + (Array.isArray(r.shape) && r.shape.length ? " · 形状 " + r.shape.join("×") : "") + ")· 点击复制全部";
-    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r), toast));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
   } else if (r.kind === "bool") {
     valueSpan = el("span", "result-text bool", r.value ? "true" : "false");
     valueSpan.title = "布尔值 · 点击复制";
-    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r), toast));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
   } else if (r.kind === "missing") {
     valueSpan = el("span", "result-text missing", "_");
     valueSpan.title = "缺测(_):保留位置,不等于 0";
-    valueSpan.addEventListener("click", () => copyText("_"));
+    valueSpan.addEventListener("click", () => copyText("_", toast));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
   } else if (r.kind === "declaration") {
     const unitPart = r.unit ? " @ " + r.unit : "";
     valueSpan = el("span", "result-text declaration", "var " + String(r.name || "?") + unitPart + (r.assigned ? " · 已赋值" : " · 未赋值"));
     valueSpan.title = "预声明变量;未赋值不等于零(点击复制;双击展开详情)";
-    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r), toast));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
   } else if (r.kind === "iterator") {
     const n = Array.isArray(r.items) ? r.items.length : 0;
     valueSpan = el("span", "result-text iterator", String(r.variable || "?") + " in " + String(r.source || "?") + " · " + n + " 项");
     valueSpan.title = "迭代器(可复用;变量局部绑定,不泄漏)· 点击复制";
-    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r), toast));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
   } else if (r.kind === "solution") {
     // 解结构:主摘要直接可见(status / 各分量名称=数值+单位 / 自由变量 / 残差·迭代 / 初值提示);
@@ -1898,7 +1753,7 @@ function updateCellResult(cell) {
   } else if (r.kind === "formula") {
     valueSpan = el("span", "result-text formula", String(r.signature || "(公式)"));
     valueSpan.title = "公式定义(不执行)· 点击复制签名";
-    valueSpan.addEventListener("click", () => copyText(resultCopyText(r)));
+    valueSpan.addEventListener("click", () => copyText(resultCopyText(r), toast));
     valueSpan.addEventListener("dblclick", () => toggleDetails(cell));
   } else if (r.kind === "table" || r.kind === "scatter") {
     // R2-D: 表格/散点由专用组件渲染(见下方 renderTableResult / renderScatterResult)
@@ -1912,7 +1767,7 @@ function updateCellResult(cell) {
   else if (r.kind === "scatter") renderScatterResult(box, cell, r, eff);
   else if (r.kind === "solution") box.classList.add("has-solution");
   if (prose && !proseRendered) { try { renderCommentRefsBlock(box, cell, prose); } catch (e) { /* 忽略 */ } }
-  actions.appendChild(mkBtn("复制", "复制结果(带单位的可读值)", () => copyText(resultCopyText(r))));
+  actions.appendChild(mkBtn("复制", "复制结果(带单位的可读值)", () => copyText(resultCopyText(r), toast)));
   actions.appendChild(mkBtn("公式", "复制本行 LaTeX", () => copyCellLatex(cell)));
   if (r.kind === "table" || r.kind === "scatter" || (state.projectLabels || []).some((l) => l && l.target && l.target.cellId === cell.id)) {
     const groupBtn = mkBtn("复制组", "复制本行对象组(行+图层+标签+图注):组内引用跟随副本,组外引用保留原目标", () => copyGroupForCell(cell.id));
@@ -2041,14 +1896,13 @@ function renderTableResult(box, cell, r, eff) {
           : ((res && res.error) || "LaTeX 生成失败");
         return { ok: false, error: msg };
       },
-      copyText,
       onToast: toast,
       onChange: () => { scheduleDraft(); commitCurrent({}); },
     });
   } catch (e) {
     host.appendChild(el("div", "r2-render-error", "表格渲染失败:" + String((e && e.message) || e)));
   }
-  // R2.1:表注(可含 ref["名"];即时预览由 r2-refs 渲染为可点击 chip)。
+  // R2.1:表注(可含 ref["名"];即时预览由 refs 渲染为可点击 chip)。
   // 无注的旧任务不渲染输入区(保持旧页面几何);用结果动作条「加表注」创建。
   if (hasCaptionEntry(cell.id)) {
     try { buildCaptionWidget(box, cell, "table"); } catch (e) { /* 表注失败不阻塞表格 */ }
@@ -2075,7 +1929,7 @@ function renderScatterResult(box, cell, r, eff) {
       },
       // R2.1:用户缩放/改轴范围 → 记录细化窗口并重跑(重置/回到完整自动范围时删除)。
       onZoomRefine: (uiNow, range) => handleZoomRefine(cell, uiNow, range),
-      // R2.1:导出回调收到的已是 C 的 buildFigureExportModel 输出;page 只补当前 caption/标签/编号/refs。
+// R2.1:导出回调收到的已是 C 的 buildFigureExportModel 输出;app 只补当前 caption/标签/编号/refs。
       onCopyTikz: (model) => { return exportFigureTikz(cell, model, "snippet"); },
       onDownloadTex: (model) => { return exportFigureTikz(cell, model, "standalone"); },
       onExportLatex: (mode) => { return exportWholeLatex(mode === "download" ? "download" : "copy"); },
@@ -2088,7 +1942,6 @@ function renderScatterResult(box, cell, r, eff) {
         scheduleDraft();
         scheduleRun(true);
       },
-      copyText,
       toast,
     });
   } catch (e) {
@@ -2531,7 +2384,7 @@ function buildLegacyDetails(box, cell) {
             const row = el("div", "conv-row", "= " + f.display);
             const cp = el("button", "mini-btn", "复制");
             const text = f.display;
-            cp.addEventListener("click", () => copyText(text));
+  cp.addEventListener("click", () => copyText(text, toast));
             row.appendChild(cp);
             list.textContent = "";
             list.appendChild(row);
@@ -3468,7 +3321,7 @@ function docFromResult(out, doc) {
   return doc;
 }
 
-/* ---------- 文档视图:page 会话态 ↔ r2-refs 纯函数使用的 doc 形状 ---------- */
+/* ---------- 文档视图:app 会话态 ↔ refs 纯函数使用的 doc 形状 ---------- */
 
 function applyRefsFromDoc(doc) {
   let labels = [], captions = {}, refBindings = {};
@@ -3498,7 +3351,7 @@ function makeRefDoc() {
   };
 }
 
-/* 把 r2-refs 操作返回(或就地修改)的 doc 写回 state;返回哪些 cell 源码被改写。 */
+/* 把 refs 操作返回(或就地修改)的 doc 写回 state;返回哪些 cell 源码被改写。 */
 function adoptRefDoc(doc) {
   if (!doc || typeof doc !== "object") return { sourceChanged: [] };
   let labels = doc.labels, captions = doc.captions, refBindings = doc.refBindings;
@@ -4440,7 +4293,7 @@ function reconcileExprLabels(reported, payload) {
 
 /* ---------- 复制组:行 + 图层(+override) + 标签 + 图注/正文引用 ----------
  * 组内标签换新 id/唯一新名,组内引用跟随副本;组外标签 id 保持不变(仍指原对象)。
- * 纯映射由 r2-refs.remapRefsForGroupCopy 完成;页面复制 settings/UI 图层并重映射 layerId。 */
+ * 纯映射由 refs.remapRefsForGroupCopy 完成;页面复制 settings/UI 图层并重映射 layerId。 */
 function nextFreeUiLayerId() {
   let maxN = 0;
   const see = (v) => { const m = /^u_(\d+)$/.exec(String(v == null ? "" : v)); if (m) maxN = Math.max(maxN, parseInt(m[1], 10)); };
@@ -4659,7 +4512,7 @@ function performAddLabel(nameRaw, target) {
   const nv = docFromResult(out, doc);
   try { adoptRefDoc(nv); } catch (e3) { /* 忽略 */ }
   const label = (out && out.label) || (state.projectLabels.find((l) => l.name === name) || null);
-  // 安全网(r2-refs addEditorLabel 目前取首个未用 lbl_<n>):若它复用了仍被失效绑定引用的旧 id,
+    // 安全网(refs addEditorLabel 目前取首个未用 lbl_<n>):若它复用了仍被失效绑定引用的旧 id,
   // 把新标签改到全新 id,旧引用保持失效;随后对齐绑定(前向引用 null 占位升级为显式 id)。
   if (label && reservedBefore.has(String(label.id))) {
     const usedNow = new Set(Array.from(reservedBefore).concat(Array.from(collectBindingLabelIds(state.refBindings))).concat((state.projectLabels || []).map((l) => String(l.id))));
@@ -4696,7 +4549,7 @@ function applyLabelRename(labelId, newNameRaw) {
   let changedIds = Array.isArray(out.changedSources) ? out.changedSources.slice() : adopted.sourceChanged.slice();
   if (!changedIds.length && out.definitionChanged && out.definitionCellId) changedIds.push(out.definitionCellId);
   for (const id of changedIds) refreshSourceDom(id, oldSources.get(id));
-  // 重命名只改「绑定到该标签的 ref token」与表达式标签定义;普通文本不动(由 r2-refs 保证)。
+    // 重命名只改「绑定到该标签的 ref token」与表达式标签定义;普通文本不动(由 refs 保证)。
   try { updateAllResults(); } catch (e3) { /* 忽略 */ }
   scheduleDraft();
   const blockChanged = !!(out.changedBlocks && out.changedBlocks.length);
@@ -5281,25 +5134,9 @@ function currentFigureModel(cell, passed) {
   return enrichFigureModel(cell, m);
 }
 
-function downloadText(filename, text, mime) {
-  try {
-    const blob = new Blob([String(text == null ? "" : text)], { type: mime || "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* 忽略 */ } a.remove(); }, 800);
-    return true;
-  } catch (e) { toast("下载失败:" + String((e && e.message) || e)); return false; }
-}
-
+/* 文件名:去掉 .cmeasure 后缀/非法字符,合并空白并限长(报告与单图共用)。 */
 function plainFilename(base, ext) {
-  let s = String(base == null ? "" : base).replace(/\.cmeasure$/i, "").replace(/[\\/:*?"<>|#\u0000-\u001f]+/g, "_").replace(/\s+/g, " ").trim();
-  if (s.length > 60) s = s.slice(0, 60).trim();
-  return (s || "cairn-measure") + ext;
+  return safeFilename(base, { fallback: "cairn-measure", stripCmeasure: true, collapseWhitespace: true, maxLength: 60 }) + ext;
 }
 
 function reportFilename() { return plainFilename(state.title || "cairn-measure", ".tex"); }
@@ -5331,7 +5168,8 @@ async function exportFigureTikz(cell, model, mode) {
     const tex = data.standalone || data.tex || data.snippet || data.tikz || "";
     if (!tex) { toast("TikZ 导出失败:内核未返回独立文件"); return { ok: false, error: "内核未返回独立文件" }; }
     const fname = figureFilename(cell);
-    downloadText(fname, tex, "application/x-tex;charset=utf-8");
+    try { downloadText(fname, tex, "application/x-tex;charset=utf-8"); }
+    catch (e) { toast("下载失败:" + String((e && e.message) || e)); return { ok: false, error: "下载失败" }; }
     state.lastFigureExport = { cellId: cell.id, mode: "standalone", tex: tex, filename: fname, warnings: warnings, unresolved: unresolved };
     toast("已下载 " + fname + (warnings.length || unresolved.length ? "(" + (warnings.length + unresolved.length) + " 条提示)" : ""));
     return { ok: true, tex: tex, filename: fname, warnings: warnings, unresolved: unresolved };
@@ -5339,13 +5177,13 @@ async function exportFigureTikz(cell, model, mode) {
   const snippet = data.snippet || data.tikz || "";
   if (!snippet) { toast("TikZ 导出失败:内核未返回片段"); return { ok: false, error: "内核未返回片段" }; }
   state.lastFigureExport = { cellId: cell.id, mode: "snippet", snippet: snippet, warnings: warnings, unresolved: unresolved };
-  await copyText(snippet);
+  await copyText(snippet, toast);
   if (warnings.length || unresolved.length) toast("TikZ 已复制(" + (warnings.length + unresolved.length) + " 条提示)");
   return { ok: true, snippet: snippet, warnings: warnings, unresolved: unresolved };
 }
 
 /* 整篇报告模型:按文档顺序输出全部表格/图形 + 纯注释正文块 + 全局 refs。
- * 表格 tabular 与最终 .tex 由内核(table_latex / report_latex)生成;page 只给模型。 */
+ * 表格 tabular 与最终 .tex 由内核(table_latex / report_latex)生成;app 只给模型。 */
 async function buildReportModel() {
   const refs = buildRefsMap();
   const blocks = [];
@@ -5430,11 +5268,12 @@ async function exportWholeLatex(mode) {
   state.lastReport = { tex: data.tex, warnings: warnings, unresolved: unresolved, at: Date.now() };
   if (mode === "download") {
     const fname = reportFilename();
-    downloadText(fname, data.tex, "application/x-tex;charset=utf-8");
+    try { downloadText(fname, data.tex, "application/x-tex;charset=utf-8"); }
+    catch (e) { toast("下载失败:" + String((e && e.message) || e)); return { ok: false, error: "下载失败" }; }
     toast("已下载整篇 LaTeX:" + fname + ((warnings.length || unresolved.length) ? "(" + (warnings.length + unresolved.length) + " 条提示)" : ""));
     return { ok: true, tex: data.tex, filename: fname, warnings: warnings, unresolved: unresolved };
   }
-  await copyText(data.tex);
+  await copyText(data.tex, toast);
   if (warnings.length || unresolved.length) toast("整篇 LaTeX 已复制(" + (warnings.length + unresolved.length) + " 条提示)");
   return { ok: true, tex: data.tex, warnings: warnings, unresolved: unresolved };
 }

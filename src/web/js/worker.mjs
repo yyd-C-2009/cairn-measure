@@ -1,7 +1,7 @@
 /*
  * Cairn Measure 0.1 · 内核 Worker 壳(worker.mjs)
  * ------------------------------------------------
- * 职责:在模块 Worker 里加载真实内核 web/js/kernel.js(集成期由主代理生成),
+ * 职责:在模块 Worker 里加载真实内核 src/web/js/kernel.js(由 scripts/build-kernel.mjs 生成),
  *       为主线程提供 run/latex/convert 三种请求的同步执行;长任务取消时
  *       主线程直接 terminate 本 Worker(内核在响应前不提交状态,故无半成品)。
  * 协议(主线程 → 本 Worker):

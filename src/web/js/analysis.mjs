@@ -1,13 +1,13 @@
 /*
- * Cairn Measure R2 · 交互分析纯模块(r2-interactions.mjs)
- * =====================================================
+ * Cairn Measure R2 · 交互分析纯模块(analysis.mjs)
+ * ===============================================
  * R2 §3 的共享分析层:注释绑定、符号/文档表、作用域解析(F1)、前缀补全、
  * 同名单位歧义说明、Ctrl+D 行详情模型。
  *
  * 与核心的共享边界(重要,勿误读):
  *  - 语义求值/量纲检查/数值计算全部由 MoonBit 内核完成;本模块不重算任何数值。
  *  - 符号表只做「源码 → 定义/注释/局部作用域」的静态结构分析,并读取真实
- *    内核 run 结果(web/js/kernel.js → worker)里的 value/kind/signature/
+ *    内核 run 结果(src/web/js/kernel.js → worker)里的 value/kind/signature/
  *    shape/unit/status 等字段作为值、量纲、形状和状态。
  *  - 单位后缀读法按 R2-A 记录在 devlog/R2-A.md 的规则做静态识别(仅用于 F1 /
  *    歧义提示与改写建议;绝不替代核心解析)。核心 analyze_number_names 暂无
@@ -15,7 +15,7 @@
  *    parser.mbt 的保留名表保持一致(见测试 r2-e-modules.mjs 的同步断言)。
  *  - 本模块纯 ES Module,无 DOM 访问,可在 Node 中直接 import 做可重放测试。
  *
- * 公开入口(供 page.mjs / completion.mjs / 测试):
+ * 公开入口(供 app.mjs / completion.mjs / 测试):
  *   maskSource(source) → {masked, lines, src}
  *   identifierAt(text, offset, opts)
  *   scanUnitReads(source, mask?)
