@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn handle_request(String) -> String
+
 pub fn is_known_unit(String) -> Bool
 
 pub fn latex_of_source(String, String) -> Result[String, Diagnostic]
@@ -32,6 +34,8 @@ pub fn m_sqrt(Measure) -> Result[Measure, String]
 
 pub fn m_sub(Measure, Measure) -> Result[Measure, String]
 
+pub fn make_cell_input(String, String) -> CellInput
+
 pub fn measure_make(Double, Double, Array[UnitAtom], String) -> Result[Measure, String]
 
 pub fn measure_make_plain(Double, Array[UnitAtom], String) -> Result[Measure, String]
@@ -45,6 +49,8 @@ pub fn parse_unit_atoms(String) -> Result[Array[UnitAtom], String]
 pub fn pi_value() -> Double
 
 pub fn protocol_version() -> String
+
+pub fn response_is_ok(String) -> Bool
 
 pub fn run_cells(Array[CellInput]) -> RunOutcome
 
