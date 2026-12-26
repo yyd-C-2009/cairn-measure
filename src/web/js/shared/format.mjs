@@ -8,8 +8,8 @@
  * 精度契约:
  *  - 这里只做显示修约,不改变内核返回的原始值;
  *  - 两个调用方的既有显示行为必须保持不变:
- *      · 页面测量量(fmtMeasure)与实数(fmtReal)沿用原 page.mjs 的修约;
- *      · 表格列格式(formatRealValue / formatMeasureValue)沿用原 r2-table.mjs 的
+ *      · 页面测量量(fmtMeasure)与实数(fmtReal)沿用原页面模块的修约;
+ *      · 表格列格式(formatRealValue / formatMeasureValue)沿用原表格组件的
  *        小数位夹取 [0, 12];
  *    因此 fmtFixed / sigRound 暴露可选的小数位夹取选项,由 table-view 显式传入,
  *    而不是各写一份实现。
@@ -31,7 +31,7 @@ export function roundTo(x, d) {
 /**
  * 固定小数位显示。
  * opts.minDecimals / opts.maxDecimals 可先夹取小数位(表格视图用 {0, 12});
- * 省略时与原 page.mjs 一致:d 可为负,toFixed 上限 20 位。
+ * 省略时与原页面模块一致:d 可为负,toFixed 上限 20 位。
  */
 export function fmtFixed(v, d, opts) {
   let dd = d;
@@ -118,7 +118,7 @@ export function fmtMeasure(value, uncertainty, unit, eff) {
   return { display: fmtReal(value, eff.notation) + unitText, copy: fmtReal(value, eff.notation) + unitText };
 }
 
-/* ---------------- 表格/科学记数显示(原 r2-table.mjs 的公开行为) ---------------- */
+/* ---------------- 表格/科学记数显示(原表格组件的公开行为) ---------------- */
 
 /** 科学记数显示(普通文本,如 2.417×10^0);仅显示用。 */
 export function formatSci(v, digits) {
