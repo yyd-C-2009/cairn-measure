@@ -1,11 +1,12 @@
 /*
- * Cairn Measure 0.1 · 本地计算页主逻辑(page.mjs)
+ * Cairn Measure 0.1 · 本地计算页主逻辑(app.mjs)
  * ------------------------------------------------
  * 职责(需求 §01/§06/§07,CONTRACT §5/§6):
  *  - 行模型:稳定 id 的 cell(可编辑源码 + 只读结果 + 可折叠详情);
  *  - 运行:每次变更把整页 cells 组装 {"op":"run","language":"0.1","cells":[…]},
- *          优先经 Worker 调真实 window.CairnMeasure,缺失时退回 mock(角落标注 MOCK);
- *  - 持久化:消费 web/js/store.mjs(CONTRACT §6);store 缺失时逐方法存在性降级,
+ *          经 Worker 调真实 window.CairnMeasure;Worker 不可用时退回主线程直调;
+ *          仅此两条路径,内核缺失时显示错误横幅(不再有 mock 内核);
+ *  - 持久化:消费 src/web/js/store.mjs(CONTRACT §6);store 缺失时逐方法存在性降级,
  *            跳过持久化,页面功能不受影响;
  *  - 显示定制:误差 1–3 位有效数字、普通/科学记数、目标单位、紧凑/展开;
  *            修约纯前端,绝不触发重算。
@@ -365,7 +366,7 @@ function wireWorker(w) {
   };
 }
 
-/* 依次尝试:Worker 内真实内核 → 主线程真实内核 → 开发 mock;返回模式 */
+/* 依次尝试:Worker 内真实内核 → 主线程真实内核;都没有则返回 "none"(不加载 mock) */
 async function ensureKernel() {
   try {
     const w = new Worker("js/worker.mjs", { type: "module" });
@@ -382,20 +383,13 @@ async function ensureKernel() {
     state.kernel.version = safeVersionOf(window.CairnMeasure);
     return "direct";
   }
-  try { await import("./kernel-mock.js"); } catch (e) { return "none"; }
-  if (window.CairnMeasure && typeof window.CairnMeasure.runCells === "function") {
-    state.kernel.version = safeVersionOf(window.CairnMeasure);
-    return "mock";
-  }
   return "none";
 }
 
 function applyKernelMode(mode) {
   state.kernel.mode = mode;
-  const badge = $("mockBadge");
-  if (mode === "mock" && badge) badge.classList.remove("hidden");
   if (mode === "none") {
-    showBanner("kernel", el("div", "banner-err", "内核不可用:未找到 window.CairnMeasure,也无法加载 mock。请通过 http.server 托管 web/ 目录。"));
+    showBanner("kernel", el("div", "banner-err", "内核不可用:未找到 window.CairnMeasure。请先运行 node scripts/build-kernel.mjs,并通过 HTTP 服务托管 src/web/ 目录(不要直接用 file:// 打开)。"));
   }
   const about = $("menuAbout");
   if (about) about.textContent = "内核:" + mode + (state.kernel.version ? " · " + state.kernel.version : "");
@@ -407,18 +401,7 @@ function bootKernel() {
 }
 
 function rebuildWorkerAsync() {
-  state.kernel.ready = ensureKernel().then((mode) => {
-    if (mode === "worker" || mode === "direct" || mode === "mock") applyKernelMode(mode);
-    return mode;
-  });
-}
-
-function mockDelayMs() {
-  try {
-    if (localStorage.getItem("cm:mockSlow") === "1") return 8000; // 手工演练“取消”分支
-    const d = parseInt(localStorage.getItem("cm:mockDelay") || "", 10);
-    return isFinite(d) && d >= 0 ? d : 25;
-  } catch (e) { return 25; }
+  return bootKernel();
 }
 
 /* 统一内核调用:payload 为对象,返回 {ok, response?} | {ok:false, error} */
@@ -432,22 +415,11 @@ async function kernelRequest(op, payloadObj) {
       state.kernel.worker.postMessage({ seq: seq, op: op, payload: payload });
     });
   }
-  if (state.kernel.mode === "direct" || state.kernel.mode === "mock") {
+  if (state.kernel.mode === "direct") {
     const k = window.CairnMeasure;
     if (!k) return { ok: false, error: "kernel-missing" };
     const fn = op === "latex" ? k.latexCells : op === "convert" ? k.convertMeasure : k.runCells;
     if (typeof fn !== "function") return { ok: false, error: "kernel api 缺失:" + op };
-    if (state.kernel.mode === "mock") {
-      const delay = mockDelayMs();
-      try {
-        const out = await new Promise((resolve, reject) => {
-          setTimeout(() => {
-            try { resolve(fn.call(k, payload)); } catch (err) { reject(err); }
-          }, delay);
-        });
-        return { ok: true, response: String(out) };
-      } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
-    }
     try {
       const out = await Promise.resolve().then(() => fn.call(k, payload));
       return { ok: true, response: String(out) };
