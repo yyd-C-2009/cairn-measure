@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "language": "0.1",
-  "id": "r21-bindings",
-  "title": "Cairn Measure R2.1 演示 · 横轴绑定身份判定（can_curve）",
+  "id": "bindings",
+  "title": "Cairn Measure 演示 · 横轴绑定身份判定（can_curve）",
   "revision": 1,
   "cells": [
     { "id": "c_y", "source": "y = {1.1,3.9,8.2,16.2,25}" },

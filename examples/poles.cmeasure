@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "language": "0.1",
-  "id": "r21-poles",
-  "title": "Cairn Measure R2.1 演示 · 1/t 跨零断线与极点控制",
+  "id": "poles",
+  "title": "Cairn Measure 演示 · 1/t 跨零断线与极点控制",
   "revision": 1,
   "cells": [
     { "id": "c_g", "source": "g[t] := 1/t" },
