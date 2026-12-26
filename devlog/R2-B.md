@@ -1,15 +1,16 @@
-# R2-B · 数组/迭代器核心开发记录（`r2/b2-arrays-fallback`）
+﻿# R2-B · 数组/迭代器核心开发记录（`r2/b2-arrays-fallback`）
 
 > 分支：`r2/b2-arrays-fallback`（从 `main` `7afbad8` 建立；独立 worktree `.r2-worktrees/b2`）
 > 负责人：r2-b-fallback（B2，B 的并行备份）
-> 状态：**增量 1 已落盘**（纯函数 + 全部冻结钩子可编译、117 测试通过）；**箭头 `EArrow` 与 `run_cells` 端到端待 A 合入后接入**（见 §5）。
+> 状态：**增量 2 已落盘**（纯函数 + 全部冻结钩子可编译、121 测试通过）；**箭头 `EArrow` 与 `run_cells` 端到端待 A 合入后接入**（见 §5）。
+> 增量 2（lead 裁决后）：字面量数列也统一测量单位（见 §2.1/§2.6-1）。
 
 ## 1. 本次范围
 
 只修改/新增：
 
 - `src/core/r2_arrays.mbt`（实现；约 2000 行，全部为私有 `fn`，未改公共签名）
-- `src/core/tests_r2_arrays.mbt`（新增 42 个单元测试）
+- `src/core/tests_r2_arrays.mbt`（新增 46 个单元测试）
 - `devlog/R2-B.md`（本文件）
 
 未改 `r2_array_types.mbt`（现有 `ArrayData/IterState/IterItem` 字段已够用，未追加字段）、未改
@@ -53,8 +54,12 @@ fn r2_filter_array(ctx, a:ArrayData, pred:Expr, scope:Map[String,Value], span) -
   `data` 为嵌套行 `VArray`，`shape` 完整；标量与行混排 → `params`；嵌套行不齐：
   - 先比首轴长度（各元素个数）：`数组第 N 行长度不齐:预期 E 个元素,实际 A 个`，定位到该子 `EArray` 的 `span`；
   - 再比完整行 shape：`数组第 N 行形状不齐:预期 [...],实际 [...]`，定位到该子行 `span`。
-- `_ → VMissing` 保留位置；标量/测量/布尔/缺测可混排（字面量**保留各元素自身单位**，不做跨元素换算，
-  与 lead "标量/测量/混合等允许；单位兼容规则在算术/拼接中"一致）。
+- `_ → VMissing` 保留位置；标量/测量/布尔/缺测可混排；**同一数列内所有 `VMeasure` 统一到首个测量元素的
+  显示单位**（lead 裁决 2026-12-26）：`{1 m, 20 cm}` → `{1 m, 0.2 m}`，`m_convert` 保留规范值/不确定度/
+  源贡献；`VMissing` 与标量不参与尺度选择；不兼容量纲在对应元素 `span` 给 `dimension`
+  （`数组元素量纲不一致: …`）。**嵌套数组每行分别统一**（`r2_unify_row` 递归：1D 行内统一，2D+ 逐行递归，
+  行间可不同单位，如 `{{1 m,20 cm},{30 cm,2 m}}` → 第一行 m、第二行 cm）。非字面量行（如表格列）
+  作为嵌套数组行构造时也按行统一。
 - `row_keys = "1".."n"`（按原位置）；`source = "literal"`；`cleared = false`；
   `proto = 首个非缺测元素`（全缺测退回首元素；空数组 `None`）。二维 `proto = 首行`。
 - 空字面量 `{}` → shape `[0]`、`row_keys=[]`、`proto=None`、`cleared=false`。
@@ -139,9 +144,9 @@ fn r2_filter_array(ctx, a:ArrayData, pred:Expr, scope:Map[String,Value], span) -
 
 ### 2.6 明确的小决策（可被 lead 裁决调整）
 
-1. **字面量不做单位统一**（保留 `20 cm`），与 lead 任务消息一致；只在拼接/逐项运算中换算。
-   若验收期望 `{1 m, 20 cm}` 自身即显示 `{1 m, 0.2 m}`，只需在 `r2_eval_array` 末尾加统一换算；
-   目前测试锁定的是"字面量保留各自单位"。
+1. **字面量单位统一**（lead 最终裁决）：同一数列内所有非缺测 `VMeasure` 构造时统一到首个测量元素的显示单位
+   （`{1 m,20 cm}` → `{1 m,0.2 m}`，sigma/sources 保留）；不兼容量纲在元素 span 报 `dimension`；
+   `VMissing`/标量不参与尺度选择；嵌套数组**每行分别统一**（行间可不同单位）；拼接仍统一到左侧首个测量单位。
 2. 区间/筛选/子数组**保留原 row_keys**；拼接/clear 按契约处理；**两参 each 保留 item.key**
    （范围即 `"1".."n"`；筛选/表格保留原键，比全重建 `"1"..` 更利于 D 对齐）。
 3. `r2_try_array_binop` 对 `VSeq`+`VArray` 混合按一维数组广播/拼接（旧 VSeq 与旧 VSeq/标量完全不变）。
@@ -162,12 +167,15 @@ moon test --target-dir target/r2-b2
 - 基线（改动前）：`Total tests: 75, passed: 75, failed: 0`，`moon check` 0 errors。
 - 本次增量（提交时）：
   - `moon check --target-dir target/r2-b2`：**0 errors**（exit 0；警告均为既有未使用构造器/函数等）。
-  - `moon test --target-dir target/r2-b2`：**Total tests: 117, passed: 117, failed: 0**（exit 0）。
-    即旧 75 全过 + 新增 `tests_r2_arrays.mbt` 42 个测试全过。
+  - `moon test --target-dir target/r2-b2`（增量 2，单位统一后）：**Total tests: 121, passed: 121, failed: 0**（exit 0）。
+    即旧 75 全过 + 新增 `tests_r2_arrays.mbt` 46 个测试全过。
 
 新增测试覆盖（全部直接构造 `Expr`/`ArrayData`/`Ctx`，不依赖 parser）：
 
-- 一维/二维/三维字面量 shape、row_keys、source、proto、空/缺测保留位置、标量+测量混排、单位保留；
+- 一维/二维/三维字面量 shape、row_keys、source、proto、空/缺测保留位置、标量+测量混排；
+- 字面量测量统一：`{1 m,20 cm}`→`{1 m,0.2 m}`（sigma/源 id 保留）、首个测量前的缺测/标量不参与尺度选择、
+  不兼容量纲定位到元素 span、嵌套每行分别统一（行间 m/cm 可不同）、三维最内层每行统一、
+  表格列作为嵌套行构造时按行统一；
 - 嵌套行长度/形状不齐定位到子 `EArray` span；标量与行混排；空行 `{{},{}}`；
 - 1 起索引、越界 span、小数/缺测/布尔/负数、整数值 VReal、旧文案（非公式/未定义）、VSeq/VIter 位置；
 - 多下标、下标不足子数组、链式 `b[2][3]`、下标过多、非数组多下标；
@@ -233,6 +241,6 @@ moon test --target-dir target/r2-b2
 - [x] P0 命名谓词筛选（true/false/缺测/非 Bool/错误定位）；EArrow 适配待 A 合入
 - [x] P1 拼接（+ 首轴、尾形、单位换算、源保留、连续键）、广播、一元负号、VArray/VSeq 边界
 - [x] VTable 列索引/表迭代、VSolution 分量索引（可选能力）
-- [x] 42 个新单元测试 + 旧 75 全过；`moon check` 0 errors；devlog
+- [x] 46 个新单元测试 + 旧 75 全过；`moon check` 0 errors；devlog
 - [ ] A 合入后：`EArrow`/解构谓词 + `run_cells` 端到端回归 + 按需补 `Ctx`/表格字段
 - [ ] A/lead 接线 `r2_try_array_binop`/`r2_try_array_neg` 后：`run_cells` 端到端拼接/广播/负号验证

@@ -8,6 +8,8 @@
 //  - clear: data=[], row_keys=[], shape[0]=0, 保留尾形/proto, cleared=true, source 保留。
 //  - 两参 each: 结果 VArray 保留 item.key 作 row_keys(范围/字面量即 "1".."n")。
 //  - 数组字面量保留各元素自身单位与混合类型;量纲/类型兼容在拼接与逐项运算中检查。
+//  - 数组字面量内所有 VMeasure 元素统一到首个测量元素的显示单位(sigma/源保留;
+//    不兼容量纲报 dimension;VMissing 不参与尺度选择);嵌套数组的每一行分别统一。
 //  - 未显式清理的数组 cleared=false;cleared=true 只在 .clear 的结果上出现。
 
 // ======================= 小工具 =======================
@@ -290,11 +292,175 @@ fn r2_vseq_to_array(items : Array[Value]) -> ArrayData {
 // ======================= 字面量数组 =======================
 
 ///|
+/// 一维数列的测量单位统一:首个 VMeasure 的显示单位作目标,其余 VMeasure 用
+/// m_convert 换算(规范值/不确定度/源贡献不变);缺测与标量不参与尺度选择。
+/// 不兼容量纲在对应元素 span 上给 dimension 诊断。
+fn r2_unify_measure_values(
+  ctx : Ctx,
+  vals : Array[Value],
+  items : Array[Expr],
+  span : Span,
+) -> Result[Array[Value], Diagnostic] {
+  let mut target : Array[UnitAtom]? = None
+  for v in vals {
+    match v {
+      VMeasure(m) => {
+        target = Some(m.unit)
+        break
+      }
+      _ => ()
+    }
+  }
+  match target {
+    None => Ok(vals)
+    Some(unit) => {
+      let out : Array[Value] = []
+      for i in 0..<vals.length() {
+        match vals[i] {
+          VMeasure(m) =>
+            match m_convert(m, unit) {
+              Ok(m2) => out.push(VMeasure(m2))
+              Err(s) => {
+                let at = if i < items.length() {
+                  span_of(items[i])
+                } else {
+                  span
+                }
+                return Err(
+                  ctx_diag(
+                    ctx,
+                    "dimension",
+                    at,
+                    "数组元素量纲不一致: \{s}",
+                    "同一数组(或同一行)的测量量必须量纲兼容;请先显式换算单位,或拆成不同数组",
+                  ),
+                )
+              }
+            }
+          other => out.push(other)
+        }
+      }
+      Ok(out)
+    }
+  }
+}
+
+///|
+/// 已构造行数组的逐行/逐元素单位统一:
+///  - 一维:所有 VMeasure 统一到首个测量(数据优先;空时 proto)的显示单位,proto 同步换算;
+///  - 二维及以上:对其每一行分别递归(不跨行统一),与"嵌套每行分别统一"一致。
+/// 返回新 ArrayData,不修改输入。
+fn r2_unify_row(
+  ctx : Ctx,
+  row : ArrayData,
+  span : Span,
+) -> Result[ArrayData, Diagnostic] {
+  if row.shape.length() <= 1 {
+    let mut target : Array[UnitAtom]? = None
+    for v in row.data {
+      match v {
+        VMeasure(m) => {
+          target = Some(m.unit)
+          break
+        }
+        _ => ()
+      }
+    }
+    match target {
+      Some(_) => ()
+      None =>
+        match row.proto {
+          Some(VMeasure(m)) => target = Some(m.unit)
+          _ => ()
+        }
+    }
+    match target {
+      None => Ok(row)
+      Some(unit) => {
+        let nd : Array[Value] = []
+        for v in row.data {
+          match v {
+            VMeasure(m) =>
+              match m_convert(m, unit) {
+                Ok(m2) => nd.push(VMeasure(m2))
+                Err(s) =>
+                  return Err(
+                    ctx_diag(
+                      ctx,
+                      "dimension",
+                      span,
+                      "数组元素量纲不一致: \{s}",
+                      "同一行内的测量量必须量纲兼容;请先显式换算单位,或拆成不同数组",
+                    ),
+                  )
+              }
+            other => nd.push(other)
+          }
+        }
+        let np : Value? = match row.proto {
+          Some(VMeasure(m)) =>
+            match m_convert(m, unit) {
+              Ok(m2) => Some(VMeasure(m2))
+              Err(s) =>
+                return Err(
+                  ctx_diag(
+                    ctx,
+                    "dimension",
+                    span,
+                    "数组元素量纲不一致: \{s}",
+                    "同一行内的测量量必须量纲兼容;请先显式换算单位",
+                  ),
+                )
+            }
+          other => other
+        }
+        Ok({
+          data: nd,
+          shape: row.shape.copy(),
+          row_keys: row.row_keys.copy(),
+          source: row.source,
+          cleared: row.cleared,
+          proto: np,
+        })
+      }
+    }
+  } else {
+    let nd : Array[Value] = []
+    for e in row.data {
+      match e {
+        VArray(sub) =>
+          match r2_unify_row(ctx, sub, span) {
+            Ok(s) => nd.push(VArray(s))
+            Err(d) => return Err(d)
+          }
+        other => nd.push(other)
+      }
+    }
+    let np : Value? = match row.proto {
+      Some(VArray(p)) =>
+        match r2_unify_row(ctx, p, span) {
+          Ok(s) => Some(VArray(s))
+          Err(d) => return Err(d)
+        }
+      other => other
+    }
+    Ok({
+      data: nd,
+      shape: row.shape.copy(),
+      row_keys: row.row_keys.copy(),
+      source: row.source,
+      cleared: row.cleared,
+      proto: np,
+    })
+  }
+}
+
+///|
 /// 求值花括号数组。递归求值各项并检查矩形:
 ///  - 全部标量/测量/缺测(或无项) → 一维 VArray;
 ///  - 全部为 VArray 行 → 逐行 shape 必须一致(不齐时定位到该子 EArray span);
 ///  - 标量与行混排 → params 诊断。
-/// 字面量保留各元素自己的单位与类型;量纲/类型兼容性留给拼接与逐项运算。
+/// 单位:同一数列内所有 VMeasure 统一到首个测量元素的显示单位;嵌套数组每行分别统一。
 fn r2_eval_array(
   ctx : Ctx,
   items : Array[Expr],
@@ -384,18 +550,39 @@ fn r2_eval_array(
     for s in expected_shape {
       shape.push(s)
     }
+    // 嵌套每行分别统一(子 EArray 行在自身求值时已统一;对非字面量行如表格列/切片再兜底)。
+    let norm_vals : Array[Value] = []
+    for i in 0..<n {
+      match vals[i] {
+        VArray(row) =>
+          match r2_unify_row(ctx, row, span_of(items[i])) {
+            Ok(row2) => norm_vals.push(VArray(row2))
+            Err(d) => return Err(d)
+          }
+        other => norm_vals.push(other)
+      }
+    }
+    let proto : Value? = if norm_vals.length() > 0 {
+      Some(norm_vals[0])
+    } else {
+      None
+    }
     return Ok(
-      r2_mk_array(vals, shape, r2_arr_keys(n), "literal", false, Some(vals[0])),
+      r2_mk_array(norm_vals, shape, r2_arr_keys(n), "literal", false, proto),
     )
+  }
+  let normed = match r2_unify_measure_values(ctx, vals, items, span) {
+    Err(d) => return Err(d)
+    Ok(nv) => nv
   }
   Ok(
     r2_mk_array(
-      vals,
+      normed,
       [n],
       r2_arr_keys(n),
       "literal",
       false,
-      r2_first_non_missing(vals),
+      r2_first_non_missing(normed),
     ),
   )
 }

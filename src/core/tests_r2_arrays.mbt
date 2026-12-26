@@ -257,7 +257,7 @@ test "r2 数组:空字面量与缺测保留位置" {
 }
 
 ///|
-test "r2 数组:字面量允许标量与测量混排并保留各自单位" {
+test "r2 数组:字面量允许标量与测量混排,测量统一到首个测量单位" {
   let ctx = b2_ctx()
   let a = b2_arr(
     b2_eval_lit(ctx, [
@@ -272,11 +272,245 @@ test "r2 数组:字面量允许标量与测量混排并保留各自单位" {
   let (c1, _, u1) = m_display(b2_meas(a.data[1]))
   assert_true(b2_near(c1, 1.0, 1.0e-12))
   assert_eq(u1, "m")
-  // 字面量不换算:20 cm 仍显示为 20 cm;统一换算留给拼接/运算。
+  // 领先的标量/缺测不参与尺度选择:首个测量 1 m 作目标,20 cm → 0.2 m。
   let (c2, _, u2) = m_display(b2_meas(a.data[2]))
-  assert_true(b2_near(c2, 20.0, 1.0e-12))
-  assert_eq(u2, "cm")
+  assert_true(b2_near(c2, 0.2, 1.0e-12))
+  assert_eq(u2, "m")
   assert_true(a.data[3] is VMissing)
+  // proto 为首个非缺测元素(标量 1);测量尺度不影响其他元素。
+  assert_eq(b2_proto_int(a.proto), 1L)
+}
+
+///|
+test "r2 数组:字面量测量统一保留 sigma 与测量源" {
+  let ctx = b2_ctx()
+  let a = b2_arr(
+    b2_eval_lit(ctx, [
+      b2_meas_expr(1.0, Some(0.1), "m", 1),
+      b2_meas_expr(20.0, Some(2.0), "cm", 2),
+      b2_missing(),
+      b2_meas_expr(3000.0, None, "mm", 3),
+    ]),
+  )
+  assert_eq(a.data.length(), 4)
+  assert_true(a.data[2] is VMissing)
+  let (c0, s0, u0) = m_display(b2_meas(a.data[0]))
+  assert_true(b2_near(c0, 1.0, 1.0e-12))
+  assert_true(b2_near(s0, 0.1, 1.0e-12))
+  assert_eq(u0, "m")
+  // 20 cm ± 2 cm → 0.2 m ± 0.02 m,源 id/贡献保留。
+  let (c1, s1, u1) = m_display(b2_meas(a.data[1]))
+  assert_true(b2_near(c1, 0.2, 1.0e-12))
+  assert_true(b2_near(s1, 0.02, 1.0e-12))
+  assert_eq(u1, "m")
+  let src1 = measure_sources(b2_meas(a.data[1]))
+  assert_eq(src1.length(), 1)
+  assert_eq(src1[0].0, "t:L1:n2")
+  assert_true(b2_near(src1[0].1, 0.02, 1.0e-12))
+  // 3000 mm → 3 m;无误差则无源。
+  let (c3, _, u3) = m_display(b2_meas(a.data[3]))
+  assert_true(b2_near(c3, 3.0, 1.0e-12))
+  assert_eq(u3, "m")
+  assert_eq(measure_sources(b2_meas(a.data[3])).length(), 0)
+  // 首个测量之前的缺测不参与尺度选择。
+  let b = b2_arr(
+    b2_eval_lit(ctx, [
+      b2_missing(),
+      b2_meas_expr(20.0, None, "cm", 4),
+      b2_meas_expr(1.0, None, "m", 5),
+    ]),
+  )
+  let (bc0, _, bu0) = m_display(b2_meas(b.data[1]))
+  assert_true(b2_near(bc0, 20.0, 1.0e-12))
+  assert_eq(bu0, "cm")
+  let (bc1, _, bu1) = m_display(b2_meas(b.data[2]))
+  assert_true(b2_near(bc1, 100.0, 1.0e-12))
+  assert_eq(bu1, "cm")
+}
+
+///|
+test "r2 数组:字面量不兼容量纲给 dimension 诊断并定位到元素 span" {
+  let ctx = b2_ctx()
+  let m_at2 = EMeasure(
+    1.0,
+    None,
+    "1",
+    "",
+    [{ name: "m", power: 1 }],
+    b2_sp(2, 1, 5),
+    1,
+  )
+  let s_at = EMeasure(
+    2.0,
+    None,
+    "2",
+    "",
+    [{ name: "s", power: 1 }],
+    b2_sp(3, 4, 9),
+    2,
+  )
+  let d = b2_fail(b2_eval_items(ctx, [m_at2, s_at]))
+  assert_eq(d.code, "dimension")
+  assert_true(d.message.contains("量纲不一致"))
+  assert_true(d.message.contains("无法从 s 换算到 m"))
+  assert_eq(d.line, 3)
+  assert_true(d.col_start == 4 && d.col_end == 9)
+  // 首个测量之前的缺测不参与尺度选择:2 s 作目标,1 m 不兼容 → 定位到第三项。
+  let m3 = EMeasure(
+    1.0,
+    None,
+    "1",
+    "",
+    [{ name: "m", power: 1 }],
+    b2_sp(5, 7, 11),
+    3,
+  )
+  let d2 = b2_fail(
+    b2_eval_items(ctx, [b2_missing(), s_at, m3]),
+  )
+  assert_eq(d2.code, "dimension")
+  assert_true(d2.message.contains("无法从 m 换算到 s"))
+  assert_eq(d2.line, 5)
+  assert_true(d2.col_start == 7 && d2.col_end == 11)
+}
+
+///|
+test "r2 数组:嵌套数组每一行分别统一单位,行间可不同" {
+  let ctx = b2_ctx()
+  let a = b2_arr(
+    b2_eval_lit(ctx, [
+      b2_arr_e([
+        b2_meas_expr(1.0, None, "m", 1),
+        b2_meas_expr(20.0, None, "cm", 2),
+      ]),
+      b2_arr_e([
+        b2_meas_expr(30.0, None, "cm", 3),
+        b2_meas_expr(2.0, None, "m", 4),
+      ]),
+    ]),
+  )
+  assert_true(r2_shape_eq(a.shape, [2, 2]))
+  let r0 = b2_arr(a.data[0])
+  let r1 = b2_arr(a.data[1])
+  let (c00, _, u00) = m_display(b2_meas(r0.data[0]))
+  assert_true(b2_near(c00, 1.0, 1.0e-12))
+  assert_eq(u00, "m")
+  let (c01, _, u01) = m_display(b2_meas(r0.data[1]))
+  assert_true(b2_near(c01, 0.2, 1.0e-12))
+  assert_eq(u01, "m")
+  // 第二行以 30 cm 为首个测量 → 单位 cm:2 m → 200 cm。
+  let (c10, _, u10) = m_display(b2_meas(r1.data[0]))
+  assert_true(b2_near(c10, 30.0, 1.0e-12))
+  assert_eq(u10, "cm")
+  let (c11, _, u11) = m_display(b2_meas(r1.data[1]))
+  assert_true(b2_near(c11, 200.0, 1.0e-12))
+  assert_eq(u11, "cm")
+  // 三维:最内层每行分别统一。
+  let c = b2_arr(
+    b2_eval_lit(ctx, [
+      b2_arr_e([
+        b2_arr_e([
+          b2_meas_expr(1.0, None, "m", 5),
+          b2_meas_expr(20.0, None, "cm", 6),
+        ]),
+      ]),
+      b2_arr_e([
+        b2_arr_e([
+          b2_meas_expr(30.0, None, "cm", 7),
+          b2_meas_expr(2.0, None, "m", 8),
+        ]),
+      ]),
+    ]),
+  )
+  assert_true(r2_shape_eq(c.shape, [2, 1, 2]))
+  let cr0 = b2_arr(b2_arr(c.data[0]).data[0])
+  let cr1 = b2_arr(b2_arr(c.data[1]).data[0])
+  let (x0, _, xu0) = m_display(b2_meas(cr0.data[1]))
+  assert_true(b2_near(x0, 0.2, 1.0e-12))
+  assert_eq(xu0, "m")
+  let (x1, _, xu1) = m_display(b2_meas(cr1.data[1]))
+  assert_true(b2_near(x1, 200.0, 1.0e-12))
+  assert_eq(xu1, "cm")
+  // 同一行内量纲不兼容 → 定位到该行内元素。
+  let d = b2_fail(
+    b2_eval_items(ctx, [
+      b2_arr_e([
+        b2_meas_expr(1.0, None, "m", 9),
+        EMeasure(
+          2.0,
+          None,
+          "2",
+          "",
+          [{ name: "s", power: 1 }],
+          b2_sp(9, 7, 12),
+          10,
+        ),
+      ]),
+    ]),
+  )
+  assert_eq(d.code, "dimension")
+  assert_eq(d.line, 9)
+  assert_true(d.col_start == 7 && d.col_end == 12)
+}
+
+///|
+test "r2 数组:非字面量行(表格列)在数组构造时按行统一" {
+  let ctx = b2_ctx()
+  let xs : Array[TableCell] = [
+    {
+      state: DSValid,
+      value: Some(
+        VMeasure(
+          match measure_make(1.0, 0.1, [{ name: "m", power: 1 }], "t:L1:n1") {
+            Ok(m) => m
+            Err(_) => abort("measure_make")
+          },
+        ),
+      ),
+      reason: "",
+    },
+    {
+      state: DSValid,
+      value: Some(
+        VMeasure(
+          match measure_make(20.0, 2.0, [{ name: "cm", power: 1 }], "t:L1:n2") {
+            Ok(m) => m
+            Err(_) => abort("measure_make")
+          },
+        ),
+      ),
+      reason: "",
+    },
+  ]
+  let cols : Array[TableColumn] = [
+    { key: "c1", name: "x", source: "x", constraint: "", unit: "", hidden: false, cells: xs },
+  ]
+  let tt : TableData = { domain_name: "n", columns: cols, row_keys: ["r1", "r2"] }
+  ctx.env["t"] = VTable(tt)
+  // 表格列本身保留各格单位(不主动改表);作为数组行构造时统一到首个测量 m。
+  let col = b2_arr(b2_ok(b2_idx(ctx, "t", [b2_var("x")])))
+  let (cc0, _, cu0) = m_display(b2_meas(col.data[0]))
+  let (cc1, _, cu1) = m_display(b2_meas(col.data[1]))
+  assert_true(b2_near(cc0, 1.0, 1.0e-12))
+  assert_eq(cu0, "m")
+  assert_true(b2_near(cc1, 20.0, 1.0e-12))
+  assert_eq(cu1, "cm")
+  // {t[x]} → 1×2 嵌套行,构造时按行统一成 m。
+  let arr = b2_arr(
+    b2_eval_lit(ctx, [ECall("t", [b2_var("x")], b2_span())]),
+  )
+  assert_true(r2_shape_eq(arr.shape, [1, 2]))
+  let row = b2_arr(arr.data[0])
+  assert_eq(row.source, "table")
+  let (rc0, rs0, ru0) = m_display(b2_meas(row.data[0]))
+  assert_true(b2_near(rc0, 1.0, 1.0e-12))
+  assert_true(b2_near(rs0, 0.1, 1.0e-12))
+  assert_eq(ru0, "m")
+  let (rc1, rs1, ru1) = m_display(b2_meas(row.data[1]))
+  assert_true(b2_near(rc1, 0.2, 1.0e-12))
+  assert_true(b2_near(rs1, 0.02, 1.0e-12))
+  assert_eq(ru1, "m")
+  assert_eq(measure_sources(b2_meas(row.data[1]))[0].0, "t:L1:n2")
 }
 
 ///|
