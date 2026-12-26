@@ -820,6 +820,17 @@ function resetInteractionState() {
   state.detailOrigins.clear();
 }
 
+/* 更换/重建 cell 对象时丢弃旧 DOM 与旧闭包:applyDocData / 撤销重做会创建新的 cell 对象,
+ * 但 renderCells 会按 id 复用旧元素;旧元素的事件监听仍持有旧 cell 对象,
+ * 导致编辑只改到已废弃对象、state.cells 不更新(撤销/重开/复制后输入丢失)。
+ * 因此这些入口先清空 cellEls,让 renderCells 用新 cell 重新构建监听。 */
+function clearCellEls() {
+  for (const [, objs] of state.cellEls) {
+    try { objs.root.remove(); } catch (e) { /* 忽略 */ }
+  }
+  state.cellEls.clear();
+}
+
 async function openTask(id) {
   const loaded = await storeCallAsync("loadTask", id);
   if (!loaded || !loaded.doc) { toast("任务读取失败"); return; }
@@ -844,6 +855,7 @@ async function openTask(id) {
 function applyDocData(doc, opts) {
   opts = opts || {};
   resetInteractionState();
+  clearCellEls();
   const cellsIn = Array.isArray(doc.cells) ? doc.cells : [];
   state.cells = []; // 先清空:makeCell 的 id 去重基于当前 cells,保留文档原 id
   state.cells = cellsIn
@@ -950,6 +962,7 @@ function pushUndo(doc) {
 
 function applySnapshot(snap, redoDirection) {
   resetInteractionState();
+  clearCellEls();
   state.cells = []; // 先清空:保证快照内 cell id 原样复用(撤销后 id 不漂移)
   state.cells = (snap.cells || []).map((c) => makeCell(c.source, c.id, c.display));
   state.projectSettings = Object.assign({}, snap.settings || {});
@@ -1379,6 +1392,9 @@ function buildCellEls(cell) {
   actions.appendChild(bDown);
   actions.appendChild(bDisp);
   actions.appendChild(bDel);
+  // 点击行内动作不抢焦点:避免 :focus-within 的插入条在 mousedown→mouseup 间改变布局
+  // (也会把点击目标从按钮变成容器),同时让“详情/复制/公式”等不打断当前编辑光标。
+  actions.addEventListener("mousedown", (ev) => ev.preventDefault());
   main.appendChild(actions);
 
   const ta = document.createElement("textarea");
@@ -2773,7 +2789,8 @@ function hideBanner(id) {
 
 function getCompletionContext(cell, ta, caret) {
   if (!cell || !ta) return null;
-  if (cell.source !== ta.value) cell.source = ta.value;
+  // 注意:不在这里回写 cell.source —— onSourceInput 已同步;且 Node DOM 桩测试会用假 textarea
+  // 调用 onSourceInput(真实 objs.source 的 value 桩为空),回写会把源码清空。
   let idx;
   try { idx = buildSymbolIndex(state.cells); } catch (e) { return null; }
   return completeAt(idx, cell.id, caret);

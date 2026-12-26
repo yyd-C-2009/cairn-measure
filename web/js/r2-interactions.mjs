@@ -995,6 +995,9 @@ function isCellExecuted(cell) {
 function latestDefBefore(index, name, cut) {
   for (let i = index.executedDefs.length - 1; i >= 0; i--) {
     const d = index.executedDefs[i];
+    // table/scatter 的顶层定义是「环境/图形定义」,不是可引用的名称绑定;
+    // 同名 `table`/`scatter` 在其它位置仍应解析为内置(补全也走内置插入 table[ / scatter[)。
+    if (d.kind === "table" || d.kind === "scatter") continue;
     if (d.cellIndex < cut && d.name === name) return d;
   }
   return null;
@@ -1605,6 +1608,7 @@ function activeBindings(index, cut) {
   const seen = new Map();
   for (const d of index.executedDefs) {
     if (d.cellIndex >= cut) continue;
+    if (d.kind === "table" || d.kind === "scatter") continue;
     seen.set(d.name, d);
   }
   return seen;

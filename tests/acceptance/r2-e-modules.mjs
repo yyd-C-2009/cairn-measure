@@ -321,6 +321,19 @@ console.log("\n[4] 作用域前缀补全");
   ok("名称区分大小写(Al 才匹配 Alpha)", (() => { const cells = base.cells.concat([{ id: "cur", source: "Al", result: null }]); const ix = I.buildSymbolIndex(cells); return I.completeAt(ix, "cur", 2) === null; })());
   ok("内置名忽略 ASCII 大小写(SO → solve)", (() => { const x = complete("SO"); return x && x.items.some((it) => it.name === "solve"); })());
   ok("注释内不补全", complete("# so") === null && complete("x = 1 # so") === null);
+  // 回归:table/scatter 顶层定义不是可引用名称变量,不能抢内置 table[ / scatter[ 的插入
+  {
+    const tb = liveCells(["nums = {1,2,3}", "table[\n  n in 1..3\n  nums[n]\n]", "scatter[{{1,2},{2,3}}]", "z = 1"]).cells
+      .concat([{ id: "cur", source: "tab", result: null }]);
+    const ix = I.buildSymbolIndex(tb);
+    const cc = I.completeAt(ix, "cur", 3);
+    const it = cc && cc.items.find((x) => x.name === "table");
+    ok("table/scatter 定义不冒充名称变量:tab → 内置 table,insert=table[", cc && it && it.kind === "builtin" && it.insert === "table[" && !cc.items.some((x) => x.kind === "table" || x.kind === "scatter"), JSON.stringify(cc && cc.items.map((x) => ({ n: x.name, k: x.kind, i: x.insert }))));
+    const sc = tb.slice(0, -1).concat([{ id: "cur", source: "sca", result: null }]);
+    const cc2 = I.completeAt(I.buildSymbolIndex(sc), "cur", 3);
+    const it2 = cc2 && cc2.items.find((x) => x.name === "scatter");
+    ok("sca → 内置 scatter,insert=scatter[", cc2 && it2 && it2.kind === "builtin" && it2.insert === "scatter[");
+  }
 
   // 公式参数提示
   let p = complete("f[");
