@@ -84,7 +84,7 @@ pub fn d_ln(Double) -> Double
 
 pub fn d_pow(Double, Double) -> Result[Double, String]
 
-pub fn d_tan(Double) -> Double
+pub fn d_sqrt(Double) -> Double
 
 pub fn display_state_key(DisplayState) -> String
 
@@ -100,7 +100,15 @@ pub fn is_known_unit(String) -> Bool
 
 pub fn latex_of_source(String, String) -> Result[String, Diagnostic]
 
+pub fn m_abs(@numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_acos(@numeric.Measure) -> Result[@numeric.Measure, String]
+
 pub fn m_add(@numeric.Measure, @numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_asin(@numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_atan(@numeric.Measure) -> Result[@numeric.Measure, String]
 
 pub fn m_convert(@numeric.Measure, Array[@numeric.UnitAtom]) -> Result[@numeric.Measure, String]
 
@@ -110,6 +118,10 @@ pub fn m_display(@numeric.Measure) -> (Double, Double, String)
 
 pub fn m_div(@numeric.Measure, @numeric.Measure) -> Result[@numeric.Measure, String]
 
+pub fn m_exp(@numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_ln(@numeric.Measure) -> Result[@numeric.Measure, String]
+
 pub fn m_mul(@numeric.Measure, @numeric.Measure) -> @numeric.Measure
 
 pub fn m_neg(@numeric.Measure) -> @numeric.Measure
@@ -118,9 +130,13 @@ pub fn m_pow_int(@numeric.Measure, Int32) -> Result[@numeric.Measure, String]
 
 pub fn m_sin(@numeric.Measure) -> Result[@numeric.Measure, String]
 
+pub fn m_sources_fingerprint(@numeric.Measure) -> String
+
 pub fn m_sqrt(@numeric.Measure) -> Result[@numeric.Measure, String]
 
 pub fn m_sub(@numeric.Measure, @numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_tan(@numeric.Measure) -> Result[@numeric.Measure, String]
 
 pub fn measure_make(Double, Double, Array[@numeric.UnitAtom], String) -> Result[@numeric.Measure, String]
 
@@ -153,26 +169,6 @@ pub fn r2c_gauss_solve_square(Array[Array[Double]], Array[Double], Int32) -> Arr
 pub fn r2c_linear_analyze(Array[Array[Double]], Array[Double], Int32, Int32, Double) -> @numeric.R2LinearInfo
 
 pub fn r2c_lstsq_qr(Array[Array[Double]], Array[Double], Int32, Int32) -> Array[Double]?
-
-pub fn r2c_m_abs(@numeric.Measure) -> Result[@numeric.Measure, String]
-
-pub fn r2c_m_acos(@numeric.Measure) -> Result[@numeric.Measure, String]
-
-pub fn r2c_m_asin(@numeric.Measure) -> Result[@numeric.Measure, String]
-
-pub fn r2c_m_atan(@numeric.Measure) -> Result[@numeric.Measure, String]
-
-pub fn r2c_m_exp(@numeric.Measure) -> Result[@numeric.Measure, String]
-
-pub fn r2c_m_ln(@numeric.Measure) -> Result[@numeric.Measure, String]
-
-pub fn r2c_m_tan(@numeric.Measure) -> Result[@numeric.Measure, String]
-
-pub fn r2c_m_unary_dimless(@numeric.Measure, String, Double, Double) -> Result[@numeric.Measure, String]
-
-pub fn r2c_measure_require_dimless(@numeric.Measure, String) -> Result[Unit, String]
-
-pub fn r2c_sources_fingerprint(@numeric.Measure) -> String
 
 pub fn run_cells(Array[CellInput]) -> RunOutcome
 
