@@ -11,5 +11,5 @@ pub fn cm_version() -> String {
 ///|
 #export_name("cm_handle_request")
 pub fn cm_handle_request(request_json : String) -> String {
-  @core.handle_request(request_json)
+  @protocol.handle_request(request_json)
 }

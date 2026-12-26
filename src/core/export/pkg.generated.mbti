@@ -1,0 +1,13 @@
+// Generated file, DON'T EDIT IT
+package "yangyiding/cairn-measure/src/core/export"
+
+// Values
+pub fn r2_handle_export_request(String) -> String?
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,653 @@
+// B 负责:测量量算术与不确定度一阶传播。
+// 内部一律以规范单位 (m, kg, s) 存 center_canonical / sigma_canonical;
+// unit 是显示单位组合;sources 记录 源 id -> 规范单位下的贡献 c_i。
+// 一阶传播:u(f) = sqrt(Σ c_i²);同源贡献先代数合并。
+
+///|
+/// 单位原子:精确大小写的单位名(如 "m"、"cm"、"kg")与整数次幂。
+pub(all) struct UnitAtom {
+  name : String
+  power : Int32
+}
+
+///|
+/// 测量量内部表示:一律以规范单位 (m, kg, s) 存储。
+/// unit 是显示单位组合(用户书写或约去后的形式)。
+/// sources:源标识 -> 该源在规范单位下的贡献 c_i。
+pub(all) struct Measure {
+  center_canonical : Double
+  sigma_canonical : Double
+  unit : Array[UnitAtom]
+  sources : Map[String, Double]
+}
+
+///|
+/// 显示用单位标签:无量纲时写 "无量纲"。
+pub fn b_unit_label(atoms : Array[UnitAtom]) -> String {
+  let s = unit_display(atoms)
+  if s == "" {
+    "无量纲"
+  } else {
+    s
+  }
+}
+
+///|
+/// 无量纲的结果一律折算成倍率 1:unit 置空,显示值 = 规范值。
+/// 例:1 m / 2 cm = 50(而不是 0.5 m/cm)。
+pub fn b_fold_if_dimensionless(atoms : Array[UnitAtom]) -> Array[UnitAtom] {
+  match b_unit_dim_vector(atoms) {
+    Ok((dm, dk, ds)) =>
+      if dm == 0L && dk == 0L && ds == 0L {
+        []
+      } else {
+        atoms
+      }
+    Err(_) => atoms
+  }
+}
+
+///|
+/// 同名原子幂相加、去掉零幂;不改变倍率与量纲。
+pub fn b_normalize_atoms(atoms : Array[UnitAtom]) -> Array[UnitAtom] {
+  let names : Array[String] = []
+  let powers : Array[Int64] = []
+  for i in 0..<atoms.length() {
+    let a = atoms[i]
+    let mut idx = -1
+    for j in 0..<names.length() {
+      if names[j] == a.name {
+        idx = j
+        break
+      }
+    }
+    if idx >= 0 {
+      powers[idx] = powers[idx] + a.power.to_int64()
+    } else {
+      names.push(a.name)
+      powers.push(a.power.to_int64())
+    }
+  }
+  let out : Array[UnitAtom] = []
+  for i in 0..<names.length() {
+    let p = powers[i]
+    if p != 0L {
+      out.push({ name: names[i], power: p.to_int(), })
+    }
+  }
+  out
+}
+
+///|
+/// 合并 a 与 sign·b 的显示单位原子(同名相反幂相消)。
+pub fn b_combine_atoms(
+  a : Array[UnitAtom],
+  b : Array[UnitAtom],
+  sign : Int32,
+) -> Array[UnitAtom] {
+  let list : Array[UnitAtom] = []
+  for i in 0..<a.length() {
+    list.push(a[i])
+  }
+  let s64 = sign.to_int64()
+  for i in 0..<b.length() {
+    let at = b[i]
+    list.push({ name: at.name, power: (at.power.to_int64() * s64).to_int(), })
+  }
+  b_normalize_atoms(list)
+}
+
+///|
+/// 由各源贡献计算合成标准不确定度。先除以最大贡献再求平方和,避免中途溢出。
+pub fn b_sources_sigma(sources : Map[String, Double]) -> Double {
+  let mut mx = 0.0
+  for (_, v) in sources {
+    let av = v.abs()
+    if av > mx {
+      mx = av
+    }
+  }
+  if mx == 0.0 {
+    return 0.0
+  }
+  let mut s = 0.0
+  for (_, v) in sources {
+    let t = v / mx
+    s = s + t * t
+  }
+  mx * s.sqrt()
+}
+
+///|
+/// 删去贡献恰为 0 的源(同源相消后)。
+pub fn b_drop_zero_sources(sources : Map[String, Double]) -> Unit {
+  let keys : Array[String] = []
+  for (k, v) in sources {
+    if v == 0.0 {
+      keys.push(k)
+    }
+  }
+  for i in 0..<keys.length() {
+    sources.remove(keys[i])
+  }
+}
+
+///|
+/// 供同包解释器检查无 Result 的运算(m_mul / m_neg)是否产生了非有限值。
+pub fn b_measure_finite(m : Measure) -> Bool {
+  m.center_canonical.is_finite() && m.sigma_canonical.is_finite()
+}
+
+///|
+pub fn measure_make(
+  center : Double,
+  sigma : Double,
+  atoms : Array[UnitAtom],
+  source : String,
+) -> Result[Measure, String] {
+  if !center.is_finite() {
+    return Err("数值溢出:测量中心值不是有限实数")
+  }
+  if !sigma.is_finite() {
+    return Err("数值溢出:不确定度不是有限实数")
+  }
+  if sigma < 0.0 {
+    return Err("不确定度不能为负")
+  }
+  let factor = match unit_factor(atoms) {
+    Err(e) => return Err(e)
+    Ok(f) => f
+  }
+  match unit_dim_key(atoms) {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  // 输入是显示单位下的数值:乘倍率换成规范单位后存储。
+  let center_canonical = center * factor
+  let sigma_canonical = sigma * factor
+  if !center_canonical.is_finite() {
+    return Err(
+      "数值溢出:换算到规范单位后中心值不是有限实数",
+    )
+  }
+  if !sigma_canonical.is_finite() {
+    return Err(
+      "数值溢出:换算到规范单位后不确定度不是有限实数",
+    )
+  }
+  let src : Map[String, Double] = Map([])
+  if sigma_canonical > 0.0 {
+    src[source] = sigma_canonical
+  }
+  Ok({
+    center_canonical,
+    sigma_canonical,
+    unit: b_fold_if_dimensionless(b_normalize_atoms(atoms)),
+    sources: src,
+  })
+}
+
+///|
+pub fn measure_make_plain(
+  center : Double,
+  atoms : Array[UnitAtom],
+  source : String,
+) -> Result[Measure, String] {
+  measure_make(center, 0.0, atoms, source)
+}
+
+///|
+/// 显示单位下的 (中心, 不确定度, 单位串)。
+pub fn m_display(m : Measure) -> (Double, Double, String) {
+  let us = unit_display(m.unit)
+  match unit_factor(m.unit) {
+    Ok(f) =>
+      if f > 0.0 && f.is_finite() {
+        (m.center_canonical / f, m.sigma_canonical / f, us)
+      } else {
+        (m.center_canonical, m.sigma_canonical, us)
+      }
+    Err(_) => (m.center_canonical, m.sigma_canonical, us)
+  }
+}
+
+///|
+/// 各源在显示单位下的贡献(除以显示倍率),按源 id 排序;零贡献不列出。
+pub fn measure_sources(m : Measure) -> Array[(String, Double)] {
+  let f = match unit_factor(m.unit) {
+    Ok(f) => f
+    Err(_) => 1.0
+  }
+  let entries = m.sources.to_array()
+  entries.sort_by(fn(a, b) -> Int32 { a.0.compare(b.0) })
+  let out : Array[(String, Double)] = []
+  for i in 0..<entries.length() {
+    let (id, c) = entries[i]
+    if c != 0.0 {
+      out.push((id, c / f))
+    }
+  }
+  out
+}
+
+///|
+/// 加减共用:同量纲;结果单位取左侧 a;同源贡献代数合并(和/差)。
+pub fn b_add_sub(
+  a : Measure,
+  b : Measure,
+  sign : Double,
+) -> Result[Measure, String] {
+  let da = match unit_dim_key(a.unit) {
+    Err(e) => return Err(e)
+    Ok(k) => k
+  }
+  let db = match unit_dim_key(b.unit) {
+    Err(e) => return Err(e)
+    Ok(k) => k
+  }
+  if da != db {
+    return Err(
+      "量纲不一致:" +
+      b_unit_label(a.unit) +
+      " 与 " +
+      b_unit_label(b.unit) +
+      " 不能相加减",
+    )
+  }
+  let center = a.center_canonical + sign * b.center_canonical
+  if !center.is_finite() {
+    return Err("数值溢出:加减结果不是有限实数")
+  }
+  let src : Map[String, Double] = Map([])
+  for (k, v) in a.sources {
+    src[k] = v
+  }
+  for (k, v) in b.sources {
+    let add = sign * v
+    match src.get(k) {
+      Some(old) => src[k] = old + add
+      None => src[k] = add
+    }
+  }
+  b_drop_zero_sources(src)
+  let sigma = b_sources_sigma(src)
+  if !sigma.is_finite() {
+    return Err("数值溢出:不确定度不是有限实数")
+  }
+  Ok({
+    center_canonical: center,
+    sigma_canonical: sigma,
+    unit: b_fold_if_dimensionless(a.unit.copy()),
+    sources: src,
+  })
+}
+
+///|
+pub fn m_add(a : Measure, b : Measure) -> Result[Measure, String] {
+  b_add_sub(a, b, 1.0)
+}
+
+///|
+pub fn m_sub(a : Measure, b : Measure) -> Result[Measure, String] {
+  b_add_sub(a, b, -1.0)
+}
+
+///|
+pub fn m_neg(a : Measure) -> Measure {
+  let src : Map[String, Double] = Map([])
+  for (k, v) in a.sources {
+    src[k] = -v
+  }
+  {
+    center_canonical: -a.center_canonical,
+    sigma_canonical: a.sigma_canonical,
+    unit: b_fold_if_dimensionless(a.unit.copy()),
+    sources: src,
+  }
+}
+
+///|
+/// 乘法一阶传播:∂(fg)/∂x = g·∂f/∂x + f·∂g/∂x;
+/// 同一源在两因子中都有贡献时按上式代数相加。
+pub fn m_mul(a : Measure, b : Measure) -> Measure {
+  let a0 = a.center_canonical
+  let b0 = b.center_canonical
+  let center = a0 * b0
+  let src : Map[String, Double] = Map([])
+  for (k, v) in a.sources {
+    src[k] = v * b0
+  }
+  for (k, v) in b.sources {
+    let add = v * a0
+    match src.get(k) {
+      Some(old) => src[k] = old + add
+      None => src[k] = add
+    }
+  }
+  b_drop_zero_sources(src)
+  {
+    center_canonical: center,
+    sigma_canonical: b_sources_sigma(src),
+    unit: b_fold_if_dimensionless(b_combine_atoms(a.unit, b.unit, 1)),
+    sources: src,
+  }
+}
+
+///|
+/// 除法一阶传播:∂(f/g)/∂x = (∂f/∂x)/g − f·(∂g/∂x)/g²。除数中心为 0 报"除零"。
+pub fn m_div(a : Measure, b : Measure) -> Result[Measure, String] {
+  let b0 = b.center_canonical
+  if b0 == 0.0 {
+    return Err("除零")
+  }
+  let a0 = a.center_canonical
+  let center = a0 / b0
+  if !center.is_finite() {
+    return Err("数值溢出:除法结果不是有限实数")
+  }
+  let inv = 1.0 / b0
+  if !inv.is_finite() {
+    return Err("数值溢出:除数的倒数不是有限实数")
+  }
+  let src : Map[String, Double] = Map([])
+  for (k, v) in a.sources {
+    src[k] = v * inv
+  }
+  let coef_b = -a0 * inv * inv
+  for (k, v) in b.sources {
+    let add = v * coef_b
+    match src.get(k) {
+      Some(old) => src[k] = old + add
+      None => src[k] = add
+    }
+  }
+  b_drop_zero_sources(src)
+  let sigma = b_sources_sigma(src)
+  if !sigma.is_finite() {
+    return Err("数值溢出:不确定度不是有限实数")
+  }
+  Ok({
+    center_canonical: center,
+    sigma_canonical: sigma,
+    unit: b_fold_if_dimensionless(b_combine_atoms(a.unit, b.unit, -1)),
+    sources: src,
+  })
+}
+
+///|
+/// 整数次幂:n=0 → 无量纲 1;n<0 且中心为 0 → "除零"。
+/// 一阶传播 c' = n·a0^(n−1)·c(用 n·center/a0 求导数因子,避免重复求幂)。
+pub fn m_pow_int(a : Measure, n : Int32) -> Result[Measure, String] {
+  if n == 0 {
+    let empty : Map[String, Double] = Map([])
+    return Ok({
+      center_canonical: 1.0,
+      sigma_canonical: 0.0,
+      unit: [],
+      sources: empty,
+    })
+  }
+  let a0 = a.center_canonical
+  if n < 0 && a0 == 0.0 {
+    return Err("除零")
+  }
+  let center = match b_pow_double_checked(a0, n) {
+    Some(v) => v
+    None => return Err("数值溢出:幂运算结果不是有限实数")
+  }
+  if !center.is_finite() {
+    return Err("数值溢出:幂运算结果不是有限实数")
+  }
+  let deriv : Double = if a0 == 0.0 {
+    if n == 1 {
+      1.0
+    } else {
+      0.0
+    }
+  } else {
+    n.to_double() * center / a0
+  }
+  let src : Map[String, Double] = Map([])
+  for (k, v) in a.sources {
+    let c = v * deriv
+    if c != 0.0 {
+      src[k] = c
+    }
+  }
+  let sigma = b_sources_sigma(src)
+  if !sigma.is_finite() {
+    return Err("数值溢出:不确定度不是有限实数")
+  }
+  let unit : Array[UnitAtom] = []
+  for i in 0..<a.unit.length() {
+    let at = a.unit[i]
+    let p64 = at.power.to_int64() * n.to_int64()
+    if p64 > 2147483647L || p64 < -2147483647L {
+      return Err(
+        "单位指数溢出:" + b_unit_label(a.unit) + "^" + n.to_string(),
+      )
+    }
+    if p64 != 0L {
+      unit.push({ name: at.name, power: p64.to_int(), })
+    }
+  }
+  Ok({
+    center_canonical: center,
+    sigma_canonical: sigma,
+    unit: b_fold_if_dimensionless(unit),
+    sources: src,
+  })
+}
+
+///|
+/// 平方根的结果显示单位:若显示原子的幂全为偶,直接减半(cm^2 → cm);
+/// 否则(如 m*cm,量纲为 m^2 但显示原子幂非全偶)退到规范量纲的一半(m)。
+pub fn b_sqrt_unit(
+  atoms : Array[UnitAtom],
+  dm : Int64,
+  dk : Int64,
+  ds : Int64,
+) -> Result[Array[UnitAtom], String] {
+  let mut all_even = true
+  for i in 0..<atoms.length() {
+    if atoms[i].power % 2 != 0 {
+      all_even = false
+      break
+    }
+  }
+  if all_even {
+    let out : Array[UnitAtom] = []
+    for i in 0..<atoms.length() {
+      let p = atoms[i].power / 2
+      if p != 0 {
+        out.push({ name: atoms[i].name, power: p, })
+      }
+    }
+    return Ok(b_normalize_atoms(out))
+  }
+  let hm = dm / 2L
+  let hk = dk / 2L
+  let hs = ds / 2L
+  if hm > 2147483647L ||
+    hm < -2147483647L ||
+    hk > 2147483647L ||
+    hk < -2147483647L ||
+    hs > 2147483647L ||
+    hs < -2147483647L {
+    return Err("单位指数溢出:平方根的量纲超出表示范围")
+  }
+  let out : Array[UnitAtom] = []
+  if hm != 0L {
+    out.push({ name: "m", power: hm.to_int(), })
+  }
+  if hk != 0L {
+    out.push({ name: "kg", power: hk.to_int(), })
+  }
+  if hs != 0L {
+    out.push({ name: "s", power: hs.to_int(), })
+  }
+  Ok(out)
+}
+
+///|
+/// 平方根:要求量纲指数全为偶数;中心为负报错;中心为 0 且需传播时报错。
+pub fn m_sqrt(a : Measure) -> Result[Measure, String] {
+  let (dm, dk, ds) = match b_unit_dim_vector(a.unit) {
+    Err(e) => return Err(e)
+    Ok(v) => v
+  }
+  if dm % 2L != 0L || dk % 2L != 0L || ds % 2L != 0L {
+    return Err("量纲错误:平方根要求各量纲指数均为偶数")
+  }
+  let a0 = a.center_canonical
+  if a0 < 0.0 {
+    return Err("定义域错误:负数不能开平方")
+  }
+  let mut center = a0.sqrt()
+  if center == 0.0 {
+    center = 0.0
+  }
+  let src : Map[String, Double] = Map([])
+  if a0 == 0.0 {
+    if a.sigma_canonical > 0.0 {
+      return Err(
+        "定义域错误:在 0 处开方不可导,无法传播不确定度",
+      )
+    }
+  } else {
+    let deriv = 0.5 / center
+    if !deriv.is_finite() {
+      return Err("数值溢出:平方根导数不是有限实数")
+    }
+    for (k, v) in a.sources {
+      let c = v * deriv
+      if c != 0.0 {
+        src[k] = c
+      }
+    }
+  }
+  let sigma = b_sources_sigma(src)
+  if !sigma.is_finite() {
+    return Err("数值溢出:不确定度不是有限实数")
+  }
+  let unit = match b_sqrt_unit(a.unit, dm, dk, ds) {
+    Err(e) => return Err(e)
+    Ok(u) => u
+  }
+  Ok({
+    center_canonical: center,
+    sigma_canonical: sigma,
+    unit: b_fold_if_dimensionless(unit),
+    sources: src,
+  })
+}
+
+///|
+/// sin:只收无量纲(弧度);导数 cos(x);结果无量纲。
+pub fn m_sin(a : Measure) -> Result[Measure, String] {
+  let (dm, dk, ds) = match b_unit_dim_vector(a.unit) {
+    Err(e) => return Err(e)
+    Ok(v) => v
+  }
+  if dm != 0L || dk != 0L || ds != 0L {
+    return Err("量纲错误:sin 只接受无量纲数(弧度)")
+  }
+  let x = a.center_canonical
+  // R2.1：sin/cos 统一走 primitives.mbt 的积分内积正交投影实现（非泰勒）。
+  let center = trig_sin(x)
+  let deriv = trig_cos(x)
+  if !center.is_finite() || !deriv.is_finite() {
+    return Err("数值溢出:sin 的结果不是有限实数")
+  }
+  let src : Map[String, Double] = Map([])
+  for (k, v) in a.sources {
+    let c = v * deriv
+    if c != 0.0 {
+      src[k] = c
+    }
+  }
+  let sigma = b_sources_sigma(src)
+  if !sigma.is_finite() {
+    return Err("数值溢出:不确定度不是有限实数")
+  }
+  Ok({
+    center_canonical: center,
+    sigma_canonical: sigma,
+    unit: [],
+    sources: src,
+  })
+}
+
+///|
+/// cos:只收无量纲(弧度);导数 −sin(x);结果无量纲。
+pub fn m_cos(a : Measure) -> Result[Measure, String] {
+  let (dm, dk, ds) = match b_unit_dim_vector(a.unit) {
+    Err(e) => return Err(e)
+    Ok(v) => v
+  }
+  if dm != 0L || dk != 0L || ds != 0L {
+    return Err("量纲错误:cos 只接受无量纲数(弧度)")
+  }
+  let x = a.center_canonical
+  // R2.1：sin/cos 统一走 primitives.mbt 的积分内积正交投影实现（非泰勒）。
+  let center = trig_cos(x)
+  let deriv = -trig_sin(x)
+  if !center.is_finite() || !deriv.is_finite() {
+    return Err("数值溢出:cos 的结果不是有限实数")
+  }
+  let src : Map[String, Double] = Map([])
+  for (k, v) in a.sources {
+    let c = v * deriv
+    if c != 0.0 {
+      src[k] = c
+    }
+  }
+  let sigma = b_sources_sigma(src)
+  if !sigma.is_finite() {
+    return Err("数值溢出:不确定度不是有限实数")
+  }
+  Ok({
+    center_canonical: center,
+    sigma_canonical: sigma,
+    unit: [],
+    sources: src,
+  })
+}
+
+///|
+/// 换显示单位到 target:量纲必须一致;规范中心/不确定度/源贡献不变,
+/// 只是显示倍率改变(仍按规范单位存储)。
+pub fn m_convert(
+  m : Measure,
+  target : Array[UnitAtom],
+) -> Result[Measure, String] {
+  let src_key = match unit_dim_key(m.unit) {
+    Err(e) => return Err(e)
+    Ok(k) => k
+  }
+  let dst_key = match unit_dim_key(target) {
+    Err(e) => return Err(e)
+    Ok(k) => k
+  }
+  if src_key != dst_key {
+    return Err(
+      "量纲不一致:无法从 " +
+      b_unit_label(m.unit) +
+      " 换算到 " +
+      b_unit_label(target),
+    )
+  }
+  match unit_factor(target) {
+    Err(e) => return Err(e)
+    Ok(f) =>
+      if !f.is_finite() || !(f > 0.0) {
+        return Err("单位换算倍率无效")
+      }
+  }
+  Ok({
+    center_canonical: m.center_canonical,
+    sigma_canonical: m.sigma_canonical,
+    unit: b_fold_if_dimensionless(b_normalize_atoms(target)),
+    sources: m.sources.copy(),
+  })
+}

@@ -1,0 +1,243 @@
+// Generated file, DON'T EDIT IT
+package "yangyiding/cairn-measure/src/core/numeric"
+
+import {
+  "moonbitlang/core/bigint",
+}
+
+// Values
+pub fn b_add_sub(Measure, Measure, Double) -> Result[Measure, String]
+
+pub fn b_bigint_gcd(@bigint.BigInt, @bigint.BigInt) -> @bigint.BigInt
+
+pub fn b_coeffs_to_bigint(Array[Double]) -> Array[@bigint.BigInt]
+
+pub fn b_combine_atoms(Array[UnitAtom], Array[UnitAtom], Int32) -> Array[UnitAtom]
+
+pub fn b_double_decompose(Double) -> (Int64, Int64, Int32)
+
+pub fn b_drop_zero_sources(Map[String, Double]) -> Unit
+
+pub fn b_dyadic_to_double(@bigint.BigInt, Int32) -> Double
+
+pub fn b_eval_abs_sum(Array[Double], Double) -> (Double, Double)
+
+pub fn b_fold_if_dimensionless(Array[UnitAtom]) -> Array[UnitAtom]
+
+pub fn b_interval_small_enough(@bigint.BigInt, @bigint.BigInt, Int32, Int64) -> Bool
+
+pub fn b_levenshtein(String, String) -> Int32
+
+pub fn b_measure_finite(Measure) -> Bool
+
+pub fn b_nearest_hint(String) -> String
+
+pub fn b_normalize_atoms(Array[UnitAtom]) -> Array[UnitAtom]
+
+pub fn b_poly_deriv(Array[@bigint.BigInt]) -> Array[@bigint.BigInt]
+
+pub fn b_poly_eval_int(Array[@bigint.BigInt], Int64) -> @bigint.BigInt
+
+pub fn b_poly_normalize(Array[@bigint.BigInt]) -> Array[@bigint.BigInt]
+
+pub fn b_poly_pseudo_rem(Array[@bigint.BigInt], Array[@bigint.BigInt]) -> (Array[@bigint.BigInt], Int32)
+
+pub fn b_poly_sign_dyadic(Array[@bigint.BigInt], @bigint.BigInt, Int32) -> Int32
+
+pub fn b_poly_trim(Array[@bigint.BigInt]) -> Array[@bigint.BigInt]
+
+pub fn b_pow_double_checked(Double, Int32) -> Double?
+
+pub fn b_sign_variations(Array[Array[@bigint.BigInt]], @bigint.BigInt, Int32) -> Int32
+
+pub let b_solver_max_iso_steps : Int32
+
+pub let b_solver_max_refine_steps : Int32
+
+pub let b_solver_refine_scale : Int64
+
+pub let b_solver_sep_scale : Int64
+
+pub fn b_sources_sigma(Map[String, Double]) -> Double
+
+pub fn b_sqrt_unit(Array[UnitAtom], Int64, Int64, Int64) -> Result[Array[UnitAtom], String]
+
+pub fn b_sturm_sequence(Array[@bigint.BigInt]) -> Array[Array[@bigint.BigInt]]
+
+pub let b_unit_defs : Array[(String, Double, String)]
+
+pub fn b_unit_dim_vector(Array[UnitAtom]) -> Result[(Int64, Int64, Int64), String]
+
+pub fn b_unit_label(Array[UnitAtom]) -> String
+
+pub fn b_unit_lookup(String) -> (Double, String)?
+
+pub let b_unit_names : Array[String]
+
+pub fn d_abs(Double) -> Double
+
+pub fn d_acos(Double) -> Double
+
+pub fn d_asin(Double) -> Double
+
+pub fn d_atan(Double) -> Double
+
+pub fn d_e() -> Double
+
+pub fn d_exp(Double) -> Double
+
+pub fn d_finite(Double) -> Bool
+
+pub fn d_ln(Double) -> Double
+
+pub fn d_pow(Double, Double) -> Result[Double, String]
+
+pub fn d_tan(Double) -> Double
+
+pub fn i64_add_ovf(Int64, Int64) -> Bool
+
+pub fn i64_mul_ovf(Int64, Int64) -> Bool
+
+pub fn i64_pow(Int64, Int64) -> Result[Int64, String]
+
+pub fn i64_sub_ovf(Int64, Int64) -> Bool
+
+pub fn is_known_unit(String) -> Bool
+
+pub fn m_add(Measure, Measure) -> Result[Measure, String]
+
+pub fn m_convert(Measure, Array[UnitAtom]) -> Result[Measure, String]
+
+pub fn m_cos(Measure) -> Result[Measure, String]
+
+pub fn m_display(Measure) -> (Double, Double, String)
+
+pub fn m_div(Measure, Measure) -> Result[Measure, String]
+
+pub fn m_mul(Measure, Measure) -> Measure
+
+pub fn m_neg(Measure) -> Measure
+
+pub fn m_pow_int(Measure, Int32) -> Result[Measure, String]
+
+pub fn m_sin(Measure) -> Result[Measure, String]
+
+pub fn m_sqrt(Measure) -> Result[Measure, String]
+
+pub fn m_sub(Measure, Measure) -> Result[Measure, String]
+
+pub fn measure_make(Double, Double, Array[UnitAtom], String) -> Result[Measure, String]
+
+pub fn measure_make_plain(Double, Array[UnitAtom], String) -> Result[Measure, String]
+
+pub fn measure_sources(Measure) -> Array[(String, Double)]
+
+pub fn nearest_units(String) -> Array[String]
+
+pub fn r2c_cond_estimate(Array[Array[Double]], Int32) -> Double
+
+pub fn r2c_gauss_solve_square(Array[Array[Double]], Array[Double], Int32) -> Array[Double]?
+
+pub fn r2c_linear_analyze(Array[Array[Double]], Array[Double], Int32, Int32, Double) -> R2LinearInfo
+
+pub fn r2c_lstsq_qr(Array[Array[Double]], Array[Double], Int32, Int32) -> Array[Double]?
+
+pub fn r2c_m_abs(Measure) -> Result[Measure, String]
+
+pub fn r2c_m_acos(Measure) -> Result[Measure, String]
+
+pub fn r2c_m_asin(Measure) -> Result[Measure, String]
+
+pub fn r2c_m_atan(Measure) -> Result[Measure, String]
+
+pub fn r2c_m_exp(Measure) -> Result[Measure, String]
+
+pub fn r2c_m_ln(Measure) -> Result[Measure, String]
+
+pub fn r2c_m_tan(Measure) -> Result[Measure, String]
+
+pub fn r2c_m_unary_dimless(Measure, String, Double, Double) -> Result[Measure, String]
+
+pub fn r2c_measure_require_dimless(Measure, String) -> Result[Unit, String]
+
+pub fn r2c_sources_fingerprint(Measure) -> String
+
+pub let r2c_tan_pole_eps : Double
+
+pub fn solve_real_roots(Array[Double]) -> SolveResult
+
+pub fn trig_cos(Double) -> Double
+
+pub fn trig_cos_poly(Double) -> Double
+
+pub let trig_cos_proj : Array[Double]
+
+pub let trig_pio2_c0 : Double
+
+pub let trig_pio2_c1 : Double
+
+pub let trig_pio2_c2 : Double
+
+pub let trig_pio2_c3 : Double
+
+pub fn trig_quadrant(Int64) -> Int32
+
+pub fn trig_reduce(Double) -> (Int64, Double)
+
+pub let trig_reduce_limit : Double
+
+pub fn trig_sin(Double) -> Double
+
+pub fn trig_sin_poly(Double) -> Double
+
+pub let trig_sin_proj : Array[Double]
+
+pub fn trig_tan(Double) -> Double
+
+pub let trig_two_over_pi : Double
+
+pub fn unit_dim_key(Array[UnitAtom]) -> Result[String, String]
+
+pub fn unit_display(Array[UnitAtom]) -> String
+
+pub fn unit_factor(Array[UnitAtom]) -> Result[Double, String]
+
+// Errors
+
+// Types and methods
+pub(all) struct Measure {
+  center_canonical : Double
+  sigma_canonical : Double
+  unit : Array[UnitAtom]
+  sources : Map[String, Double]
+}
+
+pub(all) struct R2LinearInfo {
+  kind : String
+  x : Array[Double]
+  pivot_cols : Array[Int32]
+  pivot_rows : Array[Int32]
+  free_cols : Array[Int32]
+  rref : Array[Array[Double]]
+  rhs : Array[Double]
+  col_scale : Array[Double]
+  row_scale : Array[Double]
+  contradiction : Double
+  backward_error : Double
+  abs_residual : Double
+}
+
+pub(all) enum SolveResult {
+  SR(Array[Double])
+  SRIdentity
+  SRFail(String)
+}
+
+pub(all) struct UnitAtom {
+  name : String
+  power : Int32
+}
+
+// Type aliases
+
+// Traits
