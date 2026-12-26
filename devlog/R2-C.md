@@ -1,4 +1,4 @@
-# R2-C 开发记录（数值/量纲/求解）
+﻿# R2-C 开发记录（数值/量纲/求解）
 
 分支：`r2/c-numeric`（worktree `.r2-worktrees/c`，从 lead 公共接口 `7afbad8` 分出）。
 所有权：`src/core/r2_numeric.mbt`、`src/core/solver.mbt`、`src/core/a_math.mbt`、
@@ -275,3 +275,445 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 ## 6. 合并后复测记录
 
 （A/B 合入 main、C merge 后在此追加实际命令输出、通过的端到端用例与仍失败/未跑项。）
+
+### 6.1 预集成验证（临时副本 `target/c-int`，**不是**正式合并后结果）
+
+为提前暴露接线问题，在**不改动** A/B/main 的前提下，将 A worktree 当时未提交的
+`src/core/{ast,interp,lexer,parser}.mbt` 与 B worktree 的
+`src/core/{r2_arrays,r2_array_types,tests_r2_arrays}.mbt` **只读复制**到本 worktree 的
+`target/c-int` 临时副本，叠加 C 最新代码后运行（探针文件只在临时副本，不提交）：
+
+- `moon check`（临时副本）→ **0 errors**。说明 C 的钩子/类型与 A、B 当前实现可编译对接。
+- `moon test -f "R2C*"`（临时副本）→ **29 / 29 passed**（C 的 AST 直调测试在 A/B 新代码下仍全过）。
+- 临时 `run_cells` 端到端探针 → **15 / 15 passed**（11 个第一组 + 4 个第二组；脚本见 §7）。
+  实际跑通：`abs[-3]`/`||-3||+||-2||`/`min[{1,2,3}]`/`max[2 m,300 cm]`/`abs[2 +/- 0.1 m]`、
+  `e`/`e^2`/`1e-3`/`ln[e]`/`exp[1]`/`tan[pi/4]`/`sqrt[4 m^2]`、并列不同源 domain；
+  旧 `solve[t^2==4,t]`、`solve[t^5+t^3==2,t]`；`solve[{2*x+y==5,x-y==1},{x,y}]` 及
+  `s=solve[...]; s[x]; s[y]`；欠定 `/` 矛盾结构化解与 `s[y]` 自由变量特解；
+  `var t @s; var d @m; solve[{d==(3 m/s)*t,d+2 m==8 m},{d,t}]` → 6 m/2 s 及 `s[d]`/`s[t]`；
+  solve 不覆盖外部 `t=5 s`；`d==3 s` 量纲冲突；`solve[{x^2==4 m^2},{x}]` → ±2 m、
+  `var x @cm` → ±200 cm；`nsolve[cos[x]==x,{x,0.7}]`、耦合 (2,1) 及 `s[x]`/`s[y]`、
+  `nsolve[(2 m/s^2)*t^2==8 m,{t,1 s}]` → 2 s；`reportFlag`/`canceled`/`maxIter=0`；
+  用户公式 `f[x_]:=cos[x]-x`；`a=2 +/- 0.1; nsolve[x^2==a,{x,1}]` 自动 VSolution；
+  `s=nsolve[(2 m/s^2)*t^2==8 m,{t,1 +/- 0.01 s}]; s[t]` 自动 VSolution(σ=0)；
+  nsolve 不覆盖外部 `t`；`a={2 m,30 cm}; min[a]`、`max[a]`、`abs[{0-1,2,0-3}]`、
+  `sqrt[{1,4,9}]`、`min[sqrt[a]]` 数组广播；`ln[2 m]`/`asin[2]`/`tan[pi/2]`/`abs[0 +/- 0.1]`/
+  `min[{1 m,2 s}]`/`solve[{x^2==4},{x,y}]`/`nsolve[cos[x]==y,{x,0.7}]`/`sqrt[0-1]` 等错误路径。
+- 预集成注意点（实测，非 bug）：`a={2 m,30 cm}; min[a]` 经 B 数组统一单位为 m 后返回
+  **0.3 m（显示 m）**；`max[2 m,300 cm]`（多标量参数不经数组统一）返回 300 cm。
+  这是“数组统一单位”与“多参数保留选中项显示单位”的差别，正式验收按此断言。
+- 预集成时 A/B 的 WIP 仍有与 C 无关的旧测试/整合未完成：完整 `moon test` 停在旧
+  `tests_lang.mbt:477 "数值与单位之间需要空格;隐式乘法禁止"`（A 的新 parser 改语义中，
+  由 A/lead 处理；不属 C 文件/测试，C 未修改它）。因此 **§6.1 不能当作正式全量通过**；
+  正式结果只认 A/B 合入 main 后 C merge 再跑的记录（见下）。
+
+### 6.2 正式合并后复测（待 A/B 合入 main）
+
+（待填：merge commit、`moon check`、`moon test --target-dir target/r2-c` 全量输出、
+正式写入 `tests_r2_numeric.mbt` 的 run_cells 用例结果、仍需 lead/A/B 处理的项。）
+
+## 7. 预集成 run_cells 探针脚本（临时副本 target/c-int，未提交）
+
+以下两个文件只存在于 `target/c-int` 临时集成副本，**未 git add**；用于 §6.1 的预集成。
+正式合并后会把等价用例整理进 `src/core/tests_r2_numeric.mbt`（或由 lead 的集成测试覆盖）。
+探针中 `e2e_ok` 要求 run_cells 无错误并返回首值；`e2e_err` 要求恰好一个错误。
+第一组 11 个测试 + 第二组 4 个测试 = 15 个，在 §6.1 的临时副本中全部通过。
+
+### 7.1 zz_c_e2e.mbt（11 tests）
+```moonbit
+
+// 临时端到端探针（只在 target/c-int 临时集成副本中，不提交）
+
+fn e2e_ok(src : String) -> Value {
+  let out = t_run1(src)
+  if out.errors.length() > 0 {
+    let d = out.errors[0]
+    abort("E2E 源码失败: " + src + " => [" + d.code + "] " + d.message)
+  }
+  out.results[0].value
+}
+
+fn e2e_err(src : String) -> Diagnostic {
+  let out = t_run1(src)
+  if out.errors.length() != 1 {
+    abort("E2E 期望恰好 1 个错误: " + src + " 实际 errors=" + out.errors.length().to_string())
+  }
+  out.errors[0]
+}
+
+test "E2E math" {
+  assert_true(r2c_close(match e2e_ok("abs[-3]") { VReal(x) => x; _ => abort("abs") }, 3.0, 1.0e-12))
+  assert_true(r2c_close(match e2e_ok("||-3|| + ||-2||") { VReal(x) => x; _ => abort("bars") }, 5.0, 1.0e-12))
+  assert_eq(match e2e_ok("min[{1,2,3}]") { VInt(i) => i; _ => abort("min") }, 1L)
+  let mm = match e2e_ok("max[2 m, 300 cm]") { VMeasure(m) => m; _ => abort("max") }
+  let (c, _, u) = m_display(mm)
+  assert_true(r2c_close(c, 300.0, 1.0e-12))
+  assert_eq(u, "cm")
+  let ab = match e2e_ok("abs[2 +/- 0.1 m]") { VMeasure(m) => m; _ => abort("absm") }
+  let (ac, as_, au) = m_display(ab)
+  assert_true(r2c_close(ac, 2.0, 1.0e-12))
+  assert_true(r2c_close(as_, 0.1, 1.0e-12))
+  assert_eq(au, "m")
+  let e = match e2e_ok("e") { VReal(x) => x; _ => abort("e") }
+  assert_true(r2c_close(e, 2.718281828459045, 0.0))
+  let e2 = match e2e_ok("e^2") { VReal(x) => x; _ => abort("e2") }
+  assert_true(r2c_close(e2, 2.718281828459045 * 2.718281828459045, 1.0e-12))
+  let tiny = match e2e_ok("1e-3") { VReal(x) => x; _ => abort("1e-3") }
+  assert_true(r2c_close(tiny, 0.001, 0.0))
+  let lne = match e2e_ok("ln[e]") { VReal(x) => x; _ => abort("lne") }
+  assert_true(r2c_close(lne, 1.0, 1.0e-12))
+  let exp1 = match e2e_ok("exp[1]") { VReal(x) => x; _ => abort("exp1") }
+  assert_true(r2c_close(exp1, 2.718281828459045, 1.0e-12))
+  let tan1 = match e2e_ok("tan[pi/4]") { VReal(x) => x; _ => abort("tan") }
+  assert_true(r2c_close(tan1, 1.0, 1.0e-12))
+  let sq = match e2e_ok("sqrt[4 m^2]") { VMeasure(m) => m; _ => abort("sqrtm") }
+  let (sc, _, su) = m_display(sq)
+  assert_true(r2c_close(sc, 2.0, 1.0e-12))
+  assert_eq(su, "m")
+  let tie = e2e_err("min[2 +/- 0.1 m, 2 +/- 0.2 m]")
+  assert_eq(tie.code, "domain")
+  assert_true(tie.message.contains("并列"))
+}
+
+test "E2E solve old/new" {
+  // 旧多项式
+  let out = t_run1("solve[t^2==4,t]")
+  if out.errors.length() > 0 { abort("旧 solve 失败: " + out.errors[0].message) }
+  match out.results[0].value {
+    VSeq(items) => assert_eq(items.length(), 2)
+    _ => abort("旧 solve 应返回序列")
+  }
+  let r1 = e2e_ok("solve[t^5+t^3==2,t]")
+  assert_true(r2c_close(match r1 { VReal(x) => x; _ => abort("root") }, 1.0, 1.0e-9))
+  // 新线性: 2x+y=5, x-y=1
+  let v = e2e_ok("solve[{2*x+y==5,x-y==1},{x,y}]")
+  let sol = r2c_expect_solution(v)
+  assert_eq(sol.kind, "unique")
+  assert_true(r2c_close(r2c_var_real(sol, "x"), 2.0, 1.0e-12))
+  assert_true(r2c_close(r2c_var_real(sol, "y"), 1.0, 1.0e-12))
+}
+
+test "E2E solve with s=solve indexing" {
+  let out = t_run_lines([
+    "s = solve[{2*x+y==5,x-y==1},{x,y}]",
+    "s[x]",
+    "s[y]",
+  ])
+  if out.errors.length() > 0 { abort("solve+s[x] 失败: " + out.errors[0].message) }
+  assert_eq(out.results.length(), 3)
+  assert_true(r2c_close(match out.results[1].value { VReal(x) => x; _ => abort("sx") }, 2.0, 1.0e-12))
+  assert_true(r2c_close(match out.results[2].value { VReal(y) => y; _ => abort("sy") }, 1.0, 1.0e-12))
+}
+
+test "E2E solve underdetermined/inconsistent + free indexing" {
+  let out = t_run_lines([
+    "s = solve[{x+y==2,2*x+2*y==4},{x,y}]",
+    "s.kind",
+  ])
+  let _ = out
+  let v = e2e_ok("solve[{x+y==2,2*x+2*y==4},{x,y}]")
+  let sol = r2c_expect_solution(v)
+  assert_eq(sol.kind, "underdetermined")
+  assert_eq(sol.free_vars, ["y"])
+  let vi = e2e_ok("solve[{x+y==2,2*x+2*y==5},{x,y}]")
+  let soli = r2c_expect_solution(vi)
+  assert_eq(soli.kind, "inconsistent")
+}
+
+test "E2E solve units with declarations" {
+  let out = t_run_lines([
+    "var t @s",
+    "var d @m",
+    "solve[{d==(3 m/s)*t,d+2 m==8 m},{d,t}]",
+  ])
+  if out.errors.length() > 0 { abort("带单位 solve 失败: " + out.errors[0].message) }
+  assert_eq(out.results.length(), 3)
+  let sol = r2c_expect_solution(out.results[2].value)
+  assert_eq(sol.kind, "unique")
+  let (dc, dsg, du) = m_display(r2c_var_measure(sol, "d"))
+  let (tc, tsg, tu) = m_display(r2c_var_measure(sol, "t"))
+  assert_true(r2c_close(dc, 6.0, 1.0e-12))
+  assert_true(r2c_close(tc, 2.0, 1.0e-12))
+  assert_true(dsg == 0.0)
+  assert_true(tsg == 0.0)
+  assert_eq(du, "m")
+  assert_eq(tu, "s")
+}
+
+test "E2E solve does not overwrite outer vars" {
+  let out = t_run_lines([
+    "t = 5 s",
+    "solve[{t==2 s},{t}]",
+    "t",
+  ])
+  if out.errors.length() > 0 { abort("solve 局部绑定失败: " + out.errors[0].message) }
+  let (c0, _, u0) = m_display(match out.results[0].value { VMeasure(m) => m; _ => abort("t0") })
+  let (c1, _, u1) = m_display(match out.results[1].value { VMeasure(m) => m; _ => abort("t1") })
+  let (c2, _, u2) = m_display(match out.results[2].value { VMeasure(m) => m; _ => abort("t2") })
+  assert_true(r2c_close(c0, 5.0, 1.0e-12))
+  assert_true(r2c_close(c1, 2.0, 1.0e-12))
+  assert_true(r2c_close(c2, 5.0, 1.0e-12))
+  assert_eq(u0, "s")
+  assert_eq(u1, "s")
+  assert_eq(u2, "s")
+}
+
+test "E2E solve conflict/dimension" {
+  let out = t_run_lines([
+    "var d @m",
+    "var t @s",
+    "solve[{d==3 s,d+2 m==8 m},{d,t}]",
+  ])
+  if out.errors.length() != 1 { abort("期望 1 个量纲错误") }
+  assert_eq(out.errors[0].code, "dimension")
+  assert_true(out.errors[0].message.contains("量纲"))
+}
+
+test "E2E solve polynomial with units" {
+  let v = e2e_ok("solve[{x^2==4 m^2},{x}]")
+  match v {
+    VSeq(items) => {
+      assert_eq(items.length(), 2)
+      let r0 = match items[0] { VMeasure(m) => m; _ => abort("r0") }
+      let (c0, s0, u0) = m_display(r0)
+      assert_true(r2c_close(c0, -2.0, 1.0e-12))
+      assert_true(s0 == 0.0)
+      assert_eq(u0, "m")
+    }
+    _ => abort("x^2==4 m^2 应返回序列")
+  }
+  let out = t_run_lines([
+    "var x @cm",
+    "solve[{x^2==4 m^2},{x}]",
+  ])
+  if out.errors.length() > 0 { abort("cm 单位多项式失败: " + out.errors[0].message) }
+  match out.results[1].value {
+    VSeq(items) => {
+      assert_eq(items.length(), 2)
+      let r0 = match items[0] { VMeasure(m) => m; _ => abort("r0") }
+      let (c0, _, u0) = m_display(r0)
+      assert_true(r2c_close(c0, -200.0, 1.0e-9))
+      assert_eq(u0, "cm")
+    }
+    _ => abort("cm 根应为序列")
+  }
+}
+
+test "E2E nsolve basics" {
+  let x = e2e_ok("nsolve[cos[x]==x,{x,0.7}]")
+  assert_true(r2c_close(match x { VReal(v) => v; _ => abort("nsolve x") }, 0.7390851332151607, 1.0e-8))
+  let v = e2e_ok("nsolve[{x^2+y^2==5,x-y==1},{{x,2.2},{y,1.1}}]")
+  let sol = r2c_expect_solution(v)
+  assert_eq(sol.kind, "nsolve")
+  assert_true(r2c_close(r2c_var_real(sol, "x"), 2.0, 1.0e-8))
+  assert_true(r2c_close(r2c_var_real(sol, "y"), 1.0, 1.0e-8))
+  let m = match e2e_ok("nsolve[(2 m/s^2)*t^2==8 m,{t,1 s}]") { VMeasure(m) => m; _ => abort("nsolve m") }
+  let (mc, ms, mu) = m_display(m)
+  assert_true(r2c_close(mc, 2.0, 1.0e-8))
+  assert_true(ms == 0.0)
+  assert_eq(mu, "s")
+}
+
+test "E2E nsolve options/errors/formula/measurement" {
+  let rv = e2e_ok("nsolve[cos[x]==x,{x,0.7},{1e-10,50,0,1}]")
+  let sol = r2c_expect_solution(rv)
+  assert_eq(sol.kind, "nsolve")
+  assert_eq(sol.vars[0].state, "approximate")
+  assert_true(sol.iterations > 0)
+  guard sol.residual is Some(r) else { abort("residual") }
+  assert_true(r <= 1.0e-8)
+  let cv = e2e_ok("nsolve[cos[x]==x,{x,0.7},{1e-8,100,1}]")
+  let cs = r2c_expect_solution(cv)
+  assert_eq(cs.kind, "canceled")
+  let d = e2e_err("nsolve[x^2+1==0,{x,0}]")
+  assert_eq(d.code, "solve")
+  let out = t_run_lines([
+    "f[x_] := cos[x] - x",
+    "nsolve[f[x]==0,{x,0.7}]",
+  ])
+  if out.errors.length() > 0 { abort("公式 nsolve 失败: " + out.errors[0].message) }
+  assert_true(r2c_close(match out.results[1].value { VReal(v) => v; _ => abort("f root") }, 0.7390851332151607, 1.0e-8))
+  let out2 = t_run_lines([
+    "a = 2 +/- 0.1",
+    "nsolve[x^2==a,{x,1}]",
+  ])
+  if out2.errors.length() > 0 { abort("测量 nsolve 失败: " + out2.errors[0].message) }
+  let ms = r2c_expect_solution(out2.results[1].value)
+  assert_eq(ms.kind, "nsolve")
+  assert_true(ms.message.contains("中心值"))
+  // nsolve 覆盖外部同名变量?
+  let out3 = t_run_lines([
+    "t = 5 s",
+    "nsolve[t==2 s,{t,1 s}]",
+    "t",
+  ])
+  if out3.errors.length() > 0 { abort("nsolve 局部绑定失败: " + out3.errors[0].message) }
+  let (c0, _, _) = m_display(match out3.results[0].value { VMeasure(m) => m; _ => abort("t0") })
+  let (c1, _, _) = m_display(match out3.results[1].value { VMeasure(m) => m; _ => abort("t1") })
+  let (c2, _, _) = m_display(match out3.results[2].value { VMeasure(m) => m; _ => abort("t2") })
+  assert_true(r2c_close(c0, 5.0, 1.0e-12))
+  assert_true(r2c_close(c1, 2.0, 1.0e-8))
+  assert_true(r2c_close(c2, 5.0, 1.0e-12))
+}
+
+test "E2E nsolve dimension errors" {
+  let out = t_run_lines([
+    "var d @m",
+    "nsolve[d==3 s,{d,1 m}]",
+  ])
+  if out.errors.length() != 1 { abort("期望 d==3 s 量纲错误,实际 " + out.errors.length().to_string()) }
+  assert_eq(out.errors[0].code, "dimension")
+  let e = e2e_err("nsolve[(2 m/s^2)*t^2==8 m,{t,1}]")
+  assert_eq(e.code, "dimension")
+  assert_true(e.message.contains("初值量纲"))
+}
+``` 
+
+### 7.2 zz_c_e2e2.mbt（4 tests）
+```moonbit
+
+// 临时端到端探针 2（target/c-int，不提交）
+
+test "E2E2 solve VSolution indexing with units/free/nsolve" {
+  let out = t_run_lines([
+    "var t @s",
+    "var d @m",
+    "s = solve[{d==(3 m/s)*t,d+2 m==8 m},{d,t}]",
+    "s[d]",
+    "s[t]",
+  ])
+  if out.errors.length() > 0 { abort("单位 s[d] 失败: " + out.errors[0].message) }
+  assert_eq(out.results.length(), 5)
+  let (dc, dsg, du) = m_display(match out.results[3].value { VMeasure(m) => m; _ => abort("s[d]") })
+  let (tc, tsg, tu) = m_display(match out.results[4].value { VMeasure(m) => m; _ => abort("s[t]") })
+  assert_true(r2c_close(dc, 6.0, 1.0e-12))
+  assert_true(r2c_close(tc, 2.0, 1.0e-12))
+  assert_true(dsg == 0.0)
+  assert_true(tsg == 0.0)
+  assert_eq(du, "m")
+  assert_eq(tu, "s")
+  // 欠定 free 变量索引
+  let out2 = t_run_lines([
+    "s = solve[{x+y==2,2*x+2*y==4},{x,y}]",
+    "s[x]",
+    "s[y]",
+  ])
+  if out2.errors.length() > 0 { abort("欠定 s[x] 失败: " + out2.errors[0].message) }
+  assert_true(r2c_close(match out2.results[1].value { VReal(v) => v; _ => abort("free x") }, 2.0, 1.0e-12))
+  assert_true(r2c_close(match out2.results[2].value { VReal(v) => v; _ => abort("free y") }, 0.0, 1.0e-12))
+  // nsolve 多变量索引
+  let out3 = t_run_lines([
+    "s = nsolve[{x^2+y^2==5,x-y==1},{{x,2.2},{y,1.1}}]",
+    "s[x]",
+    "s[y]",
+  ])
+  if out3.errors.length() > 0 { abort("nsolve s[x] 失败: " + out3.errors[0].message) }
+  assert_true(r2c_close(match out3.results[1].value { VReal(v) => v; _ => abort("ns x") }, 2.0, 1.0e-8))
+  assert_true(r2c_close(match out3.results[2].value { VReal(v) => v; _ => abort("ns y") }, 1.0, 1.0e-8))
+}
+
+test "E2E2 arrays and min/max/abs broadcast" {
+  let out = t_run_lines([
+    "a = {2 m, 30 cm}",
+    "min[a]",
+    "max[a]",
+  ])
+  if out.errors.length() > 0 { abort("数组 min/max 失败: " + out.errors[0].message) }
+  let mn = match out.results[1].value { VMeasure(m) => m; _ => abort("min[a]") }
+  let (mc, msig, mu) = m_display(mn)
+  assert_true(r2c_close(mc, 0.3, 1.0e-9))
+  assert_true(msig == 0.0)
+  assert_eq(mu, "m")
+  let mx = match out.results[2].value { VMeasure(m) => m; _ => abort("max[a]") }
+  let (xc, _, xu) = m_display(mx)
+  assert_true(r2c_close(xc, 2.0, 1.0e-12))
+  assert_eq(xu, "m")
+  // abs 广播 VArray
+  let out2 = t_run_lines([
+    "a = {0-1, 2, 0-3}",
+    "abs[a]",
+  ])
+  if out2.errors.length() > 0 { abort("abs 数组广播失败: " + out2.errors[0].message) }
+  match out2.results[1].value {
+    VArray(a) => {
+      assert_eq(a.data.length(), 3)
+      assert_eq(a.shape, [3])
+      let v0 = match a.data[0] { VReal(x) => x; _ => abort("abs0") }
+      let v1 = match a.data[1] { VReal(x) => x; _ => abort("abs1") }
+      let v2 = match a.data[2] { VReal(x) => x; _ => abort("abs2") }
+      assert_true(r2c_close(v0, 1.0, 1.0e-12))
+      assert_true(r2c_close(v1, 2.0, 1.0e-12))
+      assert_true(r2c_close(v2, 3.0, 1.0e-12))
+    }
+    _ => abort("abs[a] 应返回 VArray")
+  }
+  // sqrt 数组广播（旧 VSeq 已测，新增 VArray）
+  let out3 = t_run_lines(["a = {1,4,9}", "sqrt[a]", "min[sqrt[a]]"])
+  if out3.errors.length() > 0 { abort("sqrt 数组广播失败: " + out3.errors[0].message) }
+  match out3.results[1].value {
+    VArray(a) => assert_eq(a.data.length(), 3)
+    _ => abort("sqrt[a] 应返回 VArray")
+  }
+  assert_true(r2c_close(match out3.results[2].value { VReal(x) => x; _ => abort("min sqrt") }, 1.0, 1.0e-12))
+}
+
+test "E2E2 declared nsolve + measurement auto VSolution + solve ± indexing" {
+  let out = t_run_lines([
+    "var t @s",
+    "nsolve[(2 m/s^2)*t^2==8 m,{t,1 s}]",
+  ])
+  if out.errors.length() > 0 { abort("声明 nsolve 失败: " + out.errors[0].message) }
+  let (c, s, u) = m_display(match out.results[1].value { VMeasure(m) => m; _ => abort("ns") })
+  assert_true(r2c_close(c, 2.0, 1.0e-8))
+  assert_true(s == 0.0)
+  assert_eq(u, "s")
+  // solve 单变量含 ± → VSolution 自动；s[x] 可取
+  let out2 = t_run_lines([
+    "a = 2 +/- 0.1",
+    "s = solve[{x==a},{x}]",
+    "s[x]",
+  ])
+  if out2.errors.length() > 0 { abort("solve ± VSolution 失败: " + out2.errors[0].message) }
+  let sv = r2c_expect_solution(out2.results[1].value)
+  assert_eq(sv.kind, "unique")
+  assert_true(sv.message.contains("中心值"))
+  assert_true(r2c_close(match out2.results[2].value { VReal(x) => x; _ => abort("s[x] ±") }, 2.0, 1.0e-12))
+  // nsolve 带 ± 单位初值 → VSolution 自动；s[t] 取 VMeasure 2 s sigma=0
+  let out3 = t_run_lines([
+    "s = nsolve[(2 m/s^2)*t^2==8 m,{t,1 +/- 0.01 s}]",
+    "s[t]",
+  ])
+  if out3.errors.length() > 0 { abort("nsolve ±初值失败: " + out3.errors[0].message) }
+  let ns = r2c_expect_solution(out3.results[0].value)
+  assert_eq(ns.kind, "nsolve")
+  assert_true(ns.message.contains("中心值"))
+  let (nc, nsigma, nu) = m_display(match out3.results[1].value { VMeasure(m) => m; _ => abort("s[t] ±") })
+  assert_true(r2c_close(nc, 2.0, 1.0e-8))
+  assert_true(nsigma == 0.0)
+  assert_eq(nu, "s")
+}
+
+test "E2E2 math/domain/dimension error paths via run_cells" {
+  let e1 = e2e_err("ln[2 m]")
+  assert_eq(e1.code, "dimension")
+  let e2 = e2e_err("asin[2]")
+  assert_eq(e2.code, "domain")
+  let e3 = e2e_err("tan[pi/2]")
+  assert_eq(e3.code, "domain")
+  let e4 = e2e_err("abs[0 +/- 0.1]")
+  assert_eq(e4.code, "domain")
+  let e5 = e2e_err("min[{1 m, 2 s}]")
+  assert_eq(e5.code, "dimension")
+  let e6 = e2e_err("solve[{x^2==4},{x,y}]")
+  assert_eq(e6.code, "solve")
+  assert_true(e6.message.contains("nsolve"))
+  let c7 = r2c_expect_solution(e2e_ok("nsolve[cos[x]==x,{x,0.7},{1e-8,0}]"))
+  assert_eq(c7.kind, "canceled")
+  // sqrt 旧错误码
+  let e8 = e2e_err("sqrt[0-1]")
+  assert_eq(e8.code, "domain")
+  // 未定义变量
+  let e9 = e2e_err("nsolve[cos[x]==y,{x,0.7}]")
+  assert_eq(e9.code, "undefined")
+}
+``` 

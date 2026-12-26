@@ -1588,6 +1588,9 @@ fn r2c_dim_expr(
           }
       }
     }
+    // 未来 AST 新节点（如 A 的 EArrow）在数值方程中一律明确拒绝（保持匹配穷尽）
+    _ =>
+      Err(ctx_diag(ctx, "params", span, "方程中不支持的表达式", ""))
   }
 }
 
@@ -3029,6 +3032,9 @@ fn r2c_linearize(
           }
       }
     }
+    // 未来 AST 新节点（如 A 的 EArrow）在数值方程中一律明确拒绝（保持匹配穷尽）
+    _ =>
+      Err(ctx_diag(ctx, "params", span, "方程中不支持的表达式", ""))
   }
 }
 
@@ -3861,6 +3867,9 @@ fn r2c_poly_expr(
           }
       }
     }
+    // 未来 AST 新节点（如 A 的 EArrow）在数值方程中一律明确拒绝（保持匹配穷尽）
+    _ =>
+      Err(ctx_diag(ctx, "params", span, "方程中不支持的表达式", ""))
   }
 }
 
@@ -4757,6 +4766,9 @@ fn r2c_jet_expr(
           }
       }
     }
+    // 未来 AST 新节点（如 A 的 EArrow）在数值方程中一律明确拒绝（保持匹配穷尽）
+    _ =>
+      Err(ctx_diag(ctx, "params", span, "方程中不支持的表达式", ""))
   }
 }
 
