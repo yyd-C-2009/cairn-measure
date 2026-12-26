@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "language": "0.1",
+  "id": "r21-poles",
+  "title": "Cairn Measure R2.1 演示 · 1/t 跨零断线与极点控制",
+  "revision": 1,
+  "cells": [
+    { "id": "c_g", "source": "g[t] := 1/t" },
+    { "id": "c_note_pole", "source": "# 1/t 在 t=0 附近疑似极点：曲线在 0 附近断线，不能跨断点连线；y 轴范围不被极点毁掉。" },
+    { "id": "c_plot_g", "source": "label[\"g_pole\",plot[g[t],t in -1..1]]" },
+    { "id": "c_plot_mix", "source": "label[\"mix\",plot[{1/t,sin[t]},t in -1..1]]" },
+    { "id": "c_note_mix", "source": "# 对照：ref[\"mix\"] 同时含 1/t 与 sin[t]；sin 部分连续，1/t 部分在 0 附近断线。" }
+  ],
+  "settings": {
+    "uncertaintyDigits": 2,
+    "notation": "auto",
+    "targetUnit": "",
+    "view": "compact"
+  },
+  "labels": [
+    { "id": "lbl_g_pole", "name": "g_pole", "target": { "cellId": "c_plot_g", "kind": "chart" }, "origin": "expr" },
+    { "id": "lbl_mix", "name": "mix", "target": { "cellId": "c_plot_mix", "kind": "chart" }, "origin": "expr" }
+  ],
+  "captions": {
+    "c_plot_g": "图注：g[t]=1/t 在 t=0 附近疑似极点，已断线；连续对照见 ref[\"mix\"]。",
+    "c_plot_mix": "图注：1/t 与 sin[t] 共用参数域 [-1,1]；1/t 断线，sin[t] 连续。"
+  },
+  "refBindings": {
+    "src:c_note_mix": [
+      { "name": "mix", "labelId": "lbl_mix" }
+    ],
+    "caption:c_plot_g": [
+      { "name": "mix", "labelId": "lbl_mix" }
+    ]
+  },
+  "view": { "cell": null, "cursor": 0, "scroll": 0 }
+}

@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "language": "0.1",
+  "id": "r21-t2-axis",
+  "title": "Cairn Measure R2.1 演示 · 横轴 t^2 时禁止叠加连续曲线",
+  "revision": 1,
+  "cells": [
+    { "id": "c_y", "source": "y = {0,1.1,3.9,_,16.2}" },
+    { "id": "c_it", "source": "it = t in 0..4" },
+    { "id": "c_note", "source": "# 横轴 t^2 不是迭代参数本身：仍可画散点，但不能用 curve[ref[\"bad\"],…] 叠加连续函数（文本入口应报 params 诊断）。" },
+    { "id": "c_bad", "source": "label[\"bad\",scatter[t^2,y[t+1],it]]" },
+    { "id": "c_ok", "source": "label[\"ok\",scatter[t,y[t+1],it]]" },
+    { "id": "c_note_ok", "source": "# 对照：ref[\"ok\"] 的横轴直接是迭代参数 t，可叠加曲线；ref[\"bad\"] 只允许散点。" },
+    { "id": "c_curve_ok", "source": "label[\"okcurve\",curve[ref[\"ok\"],{t^2}]]" }
+  ],
+  "settings": {
+    "uncertaintyDigits": 2,
+    "notation": "auto",
+    "targetUnit": "",
+    "view": "compact"
+  },
+  "labels": [
+    { "id": "lbl_bad", "name": "bad", "target": { "cellId": "c_bad", "kind": "chart" }, "origin": "expr" },
+    { "id": "lbl_ok", "name": "ok", "target": { "cellId": "c_ok", "kind": "chart" }, "origin": "expr" },
+    { "id": "lbl_okcurve", "name": "okcurve", "target": { "cellId": "c_curve_ok", "kind": "chart" }, "origin": "expr" }
+  ],
+  "captions": {
+    "c_bad": "图注：横轴是 t^2（不再直接绑定参数 t），不能叠加连续曲线；合法对照见 ref[\"ok\"]。",
+    "c_ok": "图注：横轴直接是迭代参数 t，可叠加连续曲线。"
+  },
+  "refBindings": {
+    "src:c_note": [
+      { "name": "bad", "labelId": "lbl_bad" }
+    ],
+    "src:c_note_ok": [
+      { "name": "ok", "labelId": "lbl_ok" },
+      { "name": "bad", "labelId": "lbl_bad" }
+    ],
+    "caption:c_bad": [
+      { "name": "ok", "labelId": "lbl_ok" }
+    ],
+    "src:c_curve_ok": [
+      { "name": "ok", "labelId": "lbl_ok" }
+    ]
+  },
+  "view": { "cell": null, "cursor": 0, "scroll": 0 }
+}

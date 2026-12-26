@@ -11,19 +11,41 @@
  *   cm:index                → [{id,title,revision,savedAt}]  最近优先(数组序)
  *   cm:task:<id>            → 当前成功修订的规范化任务记录:
  *                             {schema:1, language:"0.1", id, title, revision,
- *                              savedAt, cells, settings, view?}
+ *                              savedAt, cells, settings,
+ *                              labels?, captions?, refBindings?, view?}
  *   cm:rev:<id>:<revision>  → 一次成功修订的快照
- *                             {revision, savedAt, title, cells, settings, view?}
- *   cm:draft:<id>           → 独立草稿 {cells, view?, savedAt}
+ *                             {revision, savedAt, title, cells, settings,
+ *                              labels?, captions?, refBindings?, view?}
+ *   cm:draft:<id>           → 独立草稿 {cells, savedAt,
+ *                              labels?, captions?, refBindings?, view?}
  *
  * 约定
  * --------
  *   - revision 从 1 起:createTask 即修订 1;commitRevision 成功 → +1。
  *   - 只保留最近 MAX_REVISIONS(=20) 条修订快照;更旧的快照会被删除。
  *   - revisions(id) 返回最新在前(降序):[{revision,savedAt}]。
- *   - doc 形状:{title?, cells:[{id,source,display?}], settings?, view?}
- *     loadTask 返回 {doc, revision};doc 里带 title。
+ *   - doc 形状:{title?, cells:[{id,source,display?}], settings?,
+ *              labels?, captions?, refBindings?, view?}
+ *     loadTask 返回 {doc, revision};doc 里带 title 与存在的可选引用字段。
  *   - 草稿(cm:draft:<id>)与任务/修订完全分开,绝不覆盖最近成功修订。
+ *   - R2.1 可选顶层字段 labels / captions / refBindings(见 docs/R2.1-CONTRACT.md §2/§9):
+ *       只在调用方提供(属性存在且 !== undefined)时出现;缺省时旧记录/旧导出形状不变。
+ *       即使在输入中显式给空数组/空对象也会保留(如 labels:[]、captions:{})。
+ *       导出 JSON 字段顺序固定:schema,language,id,title,revision,cells,settings,
+ *       labels?,captions?,refBindings?,view?;loadTask 的 doc 顺序为
+ *       title,cells,settings,labels?,captions?,refBindings?,view?。
+ *       写入路径(createTask/commitRevision/importCmeasure)对可选字段做严格校验;
+ *       importCmeasure 的非法可选字段以 code "file" 诊断拒绝且不写存储;
+ *       读取路径(loadTask/exportTask/restoreRevision/loadDraft/duplicateTask)做防御性规范化:
+ *       非法形状的字段/条目被丢弃而不是让页面崩溃。
+ *       草稿(saveDraft/loadDraft)不做严格拒绝,只宽容保留合法形状的可选字段。
+ *       labels 校验:id 非空且唯一、name 非空、target{cellId 非空字符串, kind ∈
+ *       row|formula|result|table|chart|layer, layerId? 非空字符串}, origin? 字符串。
+ *       captions:{cellId: 字符串}。refBindings:{blockKey: [{name: 字符串,
+ *       labelId: 字符串|null}]};labelId 缺省按 null(未绑定)规范化。
+ *       refBindings 的 labelId 可指向不存在的标签、labels 的 target 可指向已删除的
+ *       单元格/图层(失效/孤儿是合法状态,导入不拒绝)。layer kind 缺 layerId 也按
+ *       “待修复的失效标签”接受(轻校验;契约 §2 的“layer 必填 layerId”由前端生成时保证)。
  *   - commitRevision 做乐观并发检查:baseRevision ≠ 当前 revision → 返回
  *     {ok:false, conflict:true, serverRevision, serverDoc, copyId}
  *     并把提交内容另存为一份新任务副本(copyId,标题带"（冲突副本）"),
@@ -57,7 +79,8 @@
  *   exportTask(id)              → .cmeasure 文本 | null
  *   importCmeasure(text,runner?)→ {ok:true, task, replay:"passed"|"skipped"} |
  *                                 {ok:false, errors:[…]}
- *       其中 task = {id,title,revision,cells,settings,view?,replay}
+ *       其中 task = {id,title,revision,cells,settings,
+ *                     labels?,captions?,refBindings?,view?,replay}
  */
 
 const PREFIX = "cm:";
@@ -204,6 +227,12 @@ function normalizeDoc(doc) {
   }
   const settings = isPlainObject(doc.settings) ? clone(doc.settings) : {};
   const result = { cells: cells, settings: settings };
+  // R2.1 可选顶层字段:严格校验后深拷贝,字段顺序 labels → captions → refBindings。
+  // 调用方未提供(undefined)时一个键也不加,旧文档的规范化形状保持不变。
+  const refs = strictRefFields(doc);
+  if (refs.labels !== undefined) result.labels = refs.labels;
+  if (refs.captions !== undefined) result.captions = refs.captions;
+  if (refs.refBindings !== undefined) result.refBindings = refs.refBindings;
   if (doc.view !== undefined) {
     if (!isPlainObject(doc.view)) throw new TypeError("doc.view 必须是对象");
     result.view = clone(doc.view);
@@ -214,6 +243,8 @@ function normalizeDoc(doc) {
 /** 由修订记录构造 loadTask 的 doc 形状(带 title)。 */
 function docOfRecord(rec) {
   const doc = { title: rec.title, cells: clone(rec.cells), settings: clone(rec.settings || {}) };
+  // 读路径宽容:旧记录无这些键 → 不出现;损坏的可选字段被规范化/丢弃。
+  attachRefFields(doc, rec);
   if (rec.view !== undefined) doc.view = clone(rec.view);
   return doc;
 }
@@ -230,6 +261,7 @@ function storeNewTask(id, title, docFields, revision, savedAt) {
     cells: docFields.cells,
     settings: docFields.settings,
   };
+  attachRefFields(rec, docFields);
   if (docFields.view !== undefined) rec.view = docFields.view;
   writeJson(KEY_TASK(id), rec);
   writeRevisionSnapshot(id, revision, savedAt, rec);
@@ -245,6 +277,7 @@ function writeRevisionSnapshot(id, revision, savedAt, rec) {
     cells: clone(rec.cells),
     settings: clone(rec.settings || {}),
   };
+  attachRefFields(snap, rec);
   if (rec.view !== undefined) snap.view = clone(rec.view);
   writeJson(KEY_REV(id, revision), snap);
   // 只保留最近 20 条修订:修订号连续,删掉刚滑出窗口的那一条即可。
@@ -356,6 +389,250 @@ function validateView(view, errors) {
   }
 }
 
+/* ============ R2.1 可选顶层字段:labels / captions / refBindings ============ */
+
+/** 标签 kind 白名单(与 docs/R2.1-CONTRACT.md §2 一致)。 */
+const LABEL_KINDS = ["row", "formula", "result", "table", "chart", "layer"];
+
+function isNonEmptyString(v) {
+  return typeof v === "string" && v !== "";
+}
+
+/** 写自有属性;不用 obj[key]= 是为了避免 JSON 中的 "__proto__" 键改写原型。 */
+function setOwn(obj, key, value) {
+  Object.defineProperty(obj, key, { value: value, enumerable: true, writable: true, configurable: true });
+}
+
+/**
+ * 规范化单条标签(宽容):只保留契约字段,形状不对返回 null。
+ * 输出字段顺序 id,name,target,origin;target.layerId 仅在非空字符串时保留。
+ */
+function normalizeLabelEntry(raw) {
+  if (!isPlainObject(raw)) return null;
+  if (!isNonEmptyString(raw.id)) return null;
+  if (typeof raw.name !== "string" || raw.name.trim() === "") return null;
+  const t = raw.target;
+  if (!isPlainObject(t)) return null;
+  if (!isNonEmptyString(t.cellId)) return null;
+  if (typeof t.kind !== "string" || LABEL_KINDS.indexOf(t.kind) < 0) return null;
+  const target = { cellId: t.cellId, kind: t.kind };
+  if (isNonEmptyString(t.layerId)) target.layerId = t.layerId;
+  const out = { id: raw.id, name: raw.name, target: target };
+  if (typeof raw.origin === "string") out.origin = raw.origin;
+  return out;
+}
+
+/**
+ * 宽容规范化 labels:非数组 → null;数组 → 只保留合法条目,重复 id 仅首次生效。
+ * 空数组保留为 [];非空但没有任何合法条目 → null(调用方据此把损坏字段整个忽略)。
+ */
+function normalizeLabelsValue(raw) {
+  if (!Array.isArray(raw)) return null;
+  if (raw.length === 0) return [];
+  const out = [];
+  const seen = new Set();
+  for (let i = 0; i < raw.length; i++) {
+    const e = normalizeLabelEntry(raw[i]);
+    if (!e || seen.has(e.id)) continue;
+    seen.add(e.id);
+    out.push(e);
+  }
+  return out.length > 0 ? out : null;
+}
+
+/**
+ * 宽容规范化 captions:{cellId: string};非对象 → null;非字符串值丢弃。
+ * 空对象保留为 {};有键但没有任何字符串值 → null(损坏字段忽略)。
+ */
+function normalizeCaptionsValue(raw) {
+  if (!isPlainObject(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.length === 0) return {};
+  const out = {};
+  let kept = 0;
+  for (const k of keys) {
+    if (typeof raw[k] === "string") {
+      setOwn(out, k, raw[k]);
+      kept += 1;
+    }
+  }
+  return kept > 0 ? out : null;
+}
+
+/** 规范化单个引用绑定 token:name 字符串;labelId 字符串|null;缺省 labelId 记为 null。 */
+function normalizeRefToken(raw) {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.name !== "string") return null;
+  if (raw.labelId === undefined || raw.labelId === null) return { name: raw.name, labelId: null };
+  if (typeof raw.labelId === "string") return { name: raw.name, labelId: raw.labelId };
+  return null;
+}
+
+/**
+ * 宽容规范化 refBindings:{blockKey: [{name,labelId}]};非对象 → null;坏条目丢弃。
+ * 空对象保留为 {};有键但没有任何数组值的块 → null(损坏字段忽略);
+ * 合法数组块内的坏 token 被过滤(可能留下空数组,保留块键)。
+ */
+function normalizeRefBindingsValue(raw) {
+  if (!isPlainObject(raw)) return null;
+  const keys = Object.keys(raw);
+  if (keys.length === 0) return {};
+  const out = {};
+  let keptBlocks = 0;
+  for (const k of keys) {
+    const list = raw[k];
+    if (!Array.isArray(list)) continue;
+    keptBlocks += 1;
+    const arr = [];
+    for (let i = 0; i < list.length; i++) {
+      const tok = normalizeRefToken(list[i]);
+      if (tok) arr.push(tok);
+    }
+    setOwn(out, k, arr);
+  }
+  return keptBlocks > 0 ? out : null;
+}
+
+function validateLabels(labels, errors) {
+  if (!Array.isArray(labels)) {
+    errors.push(
+      makeDiag(
+        "file",
+        "labels 必须是数组",
+        "如 [{\"id\":\"lbl_obs\",\"name\":\"obs\",\"target\":{\"cellId\":\"c1\",\"kind\":\"table\"}}]",
+      ),
+    );
+    return;
+  }
+  const seen = new Set();
+  for (let i = 0; i < labels.length; i++) {
+    const raw = labels[i];
+    const where = "labels[" + i + "]";
+    if (!isPlainObject(raw)) {
+      errors.push(makeDiag("file", where + " 必须是对象 {id,name,target}", ""));
+      continue;
+    }
+    if (!isNonEmptyString(raw.id)) {
+      errors.push(makeDiag("file", where + ".id 必须是非空字符串", ""));
+    } else if (seen.has(raw.id)) {
+      errors.push(makeDiag("file", "labels 中标签 id 重复: " + raw.id, "labels 内 id 必须唯一;引用靠 labelId 解析"));
+    } else {
+      seen.add(raw.id);
+    }
+    if (typeof raw.name !== "string" || raw.name.trim() === "") {
+      errors.push(makeDiag("file", where + ".name 必须是非空字符串", "标签名支持中文、字母、数字、-、_"));
+    }
+    if (!isPlainObject(raw.target)) {
+      errors.push(makeDiag("file", where + ".target 必须是对象 {cellId,kind[,layerId]}", ""));
+    } else {
+      if (!isNonEmptyString(raw.target.cellId)) {
+        errors.push(makeDiag("file", where + ".target.cellId 必须是非空字符串", "目标单元格可指向已删除的行(孤儿标签是合法状态)"));
+      }
+      if (typeof raw.target.kind !== "string" || LABEL_KINDS.indexOf(raw.target.kind) < 0) {
+        errors.push(makeDiag("file", where + ".target.kind 必须是 " + LABEL_KINDS.join("|") + " 之一", ""));
+      }
+      if (raw.target.layerId !== undefined && !isNonEmptyString(raw.target.layerId)) {
+        errors.push(makeDiag("file", where + ".target.layerId 必须是非空字符串(可省略)", ""));
+      }
+    }
+    if (raw.origin !== undefined && typeof raw.origin !== "string") {
+      errors.push(makeDiag("file", where + ".origin 必须是字符串(expr|editor,可省略)", ""));
+    }
+  }
+}
+
+function validateCaptions(captions, errors) {
+  if (!isPlainObject(captions)) {
+    errors.push(makeDiag("file", "captions 必须是对象 {cellId: 文本}", "如 {\"c1\":\"图注：数据见 ref[\\\"obs\\\"]\"}"));
+    return;
+  }
+  for (const k of Object.keys(captions)) {
+    if (typeof captions[k] !== "string") {
+      errors.push(makeDiag("file", "captions[" + JSON.stringify(k) + "] 必须是字符串", ""));
+    }
+  }
+}
+
+function validateRefBindings(refBindings, errors) {
+  if (!isPlainObject(refBindings)) {
+    errors.push(makeDiag("file", "refBindings 必须是对象 {blockKey: [{name,labelId}]}", ""));
+    return;
+  }
+  for (const k of Object.keys(refBindings)) {
+    const list = refBindings[k];
+    const where = "refBindings[" + JSON.stringify(k) + "]";
+    if (!Array.isArray(list)) {
+      errors.push(makeDiag("file", where + " 必须是数组 [{name,labelId}]", "与对应文本中 ref[...] 出现顺序一一对应"));
+      continue;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const tok = list[i];
+      const tw = where + "[" + i + "]";
+      if (!isPlainObject(tok)) {
+        errors.push(makeDiag("file", tw + " 必须是对象 {name,labelId}", ""));
+        continue;
+      }
+      if (typeof tok.name !== "string") {
+        errors.push(makeDiag("file", tw + ".name 必须是字符串", ""));
+      }
+      if (tok.labelId !== undefined && tok.labelId !== null && typeof tok.labelId !== "string") {
+        errors.push(
+          makeDiag("file", tw + ".labelId 必须是字符串或 null(可省略=未绑定)", "指向不存在的标签是合法失效状态,不拒绝"),
+        );
+      }
+    }
+  }
+}
+
+/**
+ * 写路径(createTask/commitRevision/importCmeasure):严格校验可选引用字段,
+ * 非法抛 TypeError(与 cells/view 一致;调用方应在写入前完成校验)。
+ * 字段缺省(undefined)时不出现在返回对象上;显式空数组/空对象保留。
+ */
+function strictRefFields(doc) {
+  const errors = [];
+  if (doc.labels !== undefined) validateLabels(doc.labels, errors);
+  if (doc.captions !== undefined) validateCaptions(doc.captions, errors);
+  if (doc.refBindings !== undefined) validateRefBindings(doc.refBindings, errors);
+  if (errors.length > 0) throw new TypeError(errors.map((e) => e.message).join("；"));
+  const out = {};
+  if (doc.labels !== undefined) out.labels = normalizeLabelsValue(doc.labels);
+  if (doc.captions !== undefined) out.captions = normalizeCaptionsValue(doc.captions);
+  if (doc.refBindings !== undefined) out.refBindings = normalizeRefBindingsValue(doc.refBindings);
+  return out;
+}
+
+/**
+ * 读/恢复路径(loadTask/exportTask/restoreRevision/loadDraft):宽容规范化,
+ * 非法形状丢弃字段或条目,不抛异常、不让页面崩。字段缺省时不出现在 out 上。
+ */
+function lenientRefFields(src) {
+  const out = {};
+  if (!isPlainObject(src)) return out;
+  if (src.labels !== undefined) {
+    const v = normalizeLabelsValue(src.labels);
+    if (v !== null) out.labels = v;
+  }
+  if (src.captions !== undefined) {
+    const v = normalizeCaptionsValue(src.captions);
+    if (v !== null) out.captions = v;
+  }
+  if (src.refBindings !== undefined) {
+    const v = normalizeRefBindingsValue(src.refBindings);
+    if (v !== null) out.refBindings = v;
+  }
+  return out;
+}
+
+/** 把 src 的 labels/captions/refBindings(若存在)按固定顺序附到 target(深拷贝)。 */
+function attachRefFields(target, src) {
+  const f = lenientRefFields(src);
+  if (f.labels !== undefined) target.labels = f.labels;
+  if (f.captions !== undefined) target.captions = f.captions;
+  if (f.refBindings !== undefined) target.refBindings = f.refBindings;
+  return target;
+}
+
 /* ========================= 导入:校验 ========================= */
 
 /**
@@ -409,6 +686,11 @@ function validateCmeasure(data) {
   }
   if (has(data, "settings")) validateSettings(data.settings, errors);
   if (has(data, "view")) validateView(data.view, errors);
+  // R2.1 可选顶层字段:轻校验;任何错误都是 code "file",且调用方在写入前返回。
+  // 引用指向不存在的标签 / 标签指向已删除的单元格或图层 → 合法失效状态,不拒绝。
+  if (has(data, "labels")) validateLabels(data.labels, errors);
+  if (has(data, "captions")) validateCaptions(data.captions, errors);
+  if (has(data, "refBindings")) validateRefBindings(data.refBindings, errors);
   return errors.length > 0 ? errors : null;
 }
 
@@ -528,6 +810,7 @@ export const store = {
       cells: nd.cells,
       settings: nd.settings,
     };
+    attachRefFields(newRec, nd);
     if (nd.view !== undefined) newRec.view = nd.view;
     writeJson(KEY_TASK(id), newRec);
     writeRevisionSnapshot(id, next, t, newRec);
@@ -574,6 +857,8 @@ export const store = {
       cells: clone(snap.cells),
       settings: clone(isPlainObject(snap.settings) ? snap.settings : {}),
     };
+    // 旧快照没有这些键 → 恢复后也不出现(字段是修订内容的一部分,不是当前态的粘滞项)。
+    attachRefFields(newRec, snap);
     if (snap.view !== undefined) newRec.view = clone(snap.view);
     writeJson(KEY_TASK(id), newRec);
     writeRevisionSnapshot(id, next, t, newRec);
@@ -591,6 +876,8 @@ export const store = {
       cells: Array.isArray(draft.cells) ? clone(draft.cells) : [],
       savedAt: typeof draft.savedAt === "number" ? draft.savedAt : now(),
     };
+    // R2.1:草稿也保留 labels/captions/refBindings(可选;宽容规范化,坏形状丢弃该字段)。
+    attachRefFields(stored, draft);
     if (draft.view !== undefined) stored.view = clone(draft.view);
     writeJson(KEY_DRAFT(id), stored);
     return true;
@@ -601,6 +888,7 @@ export const store = {
     const d = readJson(KEY_DRAFT(id));
     if (!isPlainObject(d) || !Array.isArray(d.cells)) return null;
     const out = { cells: clone(d.cells), savedAt: d.savedAt };
+    attachRefFields(out, d);
     if (d.view !== undefined) out.view = clone(d.view);
     return out;
   },
@@ -656,6 +944,9 @@ export const store = {
       cells: rec.cells,
       settings: isPlainObject(rec.settings) ? rec.settings : {},
     };
+    // 字段顺序:schema,language,id,title,revision,cells,settings,
+    //          labels?,captions?,refBindings?,view?。
+    attachRefFields(out, rec);
     if (rec.view !== undefined) out.view = rec.view;
     return JSON.stringify(out, null, 2) + "\n";
   },
@@ -734,11 +1025,17 @@ function importCmeasureInternal(text, runner) {
   const id = freshTaskId();
   const title =
     typeof data.title === "string" && data.title.trim() !== "" ? data.title : DEFAULT_TITLE;
-  const nd = normalizeDoc({
+  // R2.1:可选引用字段原样保留;重放请求仍只发 cells(与旧行为一致),
+  // 新任务保留 cellId / labelId 所以关系继续指向副本内的同一对象。
+  const ndInput = {
     cells: data.cells,
     settings: isPlainObject(data.settings) ? data.settings : {},
     view: data.view,
-  });
+  };
+  if (data.labels !== undefined) ndInput.labels = data.labels;
+  if (data.captions !== undefined) ndInput.captions = data.captions;
+  if (data.refBindings !== undefined) ndInput.refBindings = data.refBindings;
+  const nd = normalizeDoc(ndInput);
   const t = now();
   const rec = storeNewTask(id, title, nd, 1, t);
   const task = {
@@ -748,6 +1045,7 @@ function importCmeasureInternal(text, runner) {
     cells: clone(nd.cells),
     settings: clone(nd.settings),
   };
+  attachRefFields(task, nd);
   if (nd.view !== undefined) task.view = clone(nd.view);
   task.replay = replay;
   return { ok: true, task: task, replay: replay };
