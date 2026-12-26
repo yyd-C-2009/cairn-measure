@@ -93,4 +93,5 @@ pub struct CellResult {
 pub struct RunOutcome {
   results : Array[CellResult]
   errors : Array[Diagnostic]
+  labels : Array[LabelInfo] // R2.1:本次 run 登记的标签(manifest + 表达式标签)
 }

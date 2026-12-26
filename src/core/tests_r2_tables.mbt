@@ -19,7 +19,7 @@ fn td_s() -> Span {
 
 ///|
 fn td_ctx(cell : String) -> Ctx {
-  { env: Map([]), formulas: Map([]), cell, serial: 0, indexes: [], depth: 0, path: [] }
+  { env: Map([]), formulas: Map([]), cell, serial: 0, indexes: [], depth: 0, path: [], r21: r21_empty_state() }
 }
 
 ///|

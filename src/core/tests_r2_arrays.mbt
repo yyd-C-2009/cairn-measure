@@ -17,6 +17,7 @@ fn b_ctx() -> Ctx {
     indexes: [],
     depth: 0,
     path: [],
+    r21: r21_empty_state(),
   }
 }
 

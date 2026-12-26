@@ -183,6 +183,225 @@ fn parse_cells(
 }
 
 ///|
+/// R2.1 可选扩展字段解析:labels / overlays / curveZoom / sampling。
+/// 形状错误 → file 诊断(不执行);单个不完整 UI 图层跳过(由前端 UI 设置保证形状)。
+fn r21_read_labels(
+  req : Map[String, @json.Json],
+) -> Result[Array[LabelInfo], String] {
+  match req.get("labels") {
+    None | Some(@json.Json::Null) => Ok([])
+    Some(@json.Json::Array(arr)) => {
+      let out : Array[LabelInfo] = []
+      let mut i = 0
+      for item in arr {
+        match item {
+          @json.Json::Object(m) => {
+            let name = match m.get("name") {
+              Some(@json.Json::String(s)) => s
+              _ => return Err("labels[" + i.to_string() + "].name 必须是字符串")
+            }
+            let cell = match m.get("cell") {
+              Some(@json.Json::String(s)) => s
+              _ => return Err("labels[" + i.to_string() + "].cell 必须是字符串")
+            }
+            let kind = match m.get("kind") {
+              Some(@json.Json::String(s)) => s
+              Some(_) => return Err("labels[" + i.to_string() + "].kind 必须是字符串")
+              None => "row"
+            }
+            let layer = match m.get("layerId") {
+              Some(@json.Json::String(s)) => s
+              Some(_) =>
+                return Err("labels[" + i.to_string() + "].layerId 必须是字符串")
+              None => ""
+            }
+            out.push({ name, cell_id: cell, kind, layer_id: layer })
+          }
+          _ =>
+            return Err("labels[" + i.to_string() + "] 必须是对象 {name,cell,kind}")
+        }
+        i = i + 1
+      }
+      Ok(out)
+    }
+    Some(_) => Err("字段 labels 必须是数组")
+  }
+}
+
+///|
+fn r21_read_overlays(
+  req : Map[String, @json.Json],
+) -> Result[Map[String, Array[CurveSpec]], String] {
+  let out : Map[String, Array[CurveSpec]] = Map([])
+  match req.get("overlays") {
+    None | Some(@json.Json::Null) => Ok(out)
+    Some(@json.Json::Object(m)) => {
+      for cell_id, jv in m {
+        match jv {
+          @json.Json::Array(arr) => {
+            let specs : Array[CurveSpec] = []
+            let mut i = 0
+            for item in arr {
+              match item {
+                @json.Json::Object(lm) => {
+                  let expr = match lm.get("expr") {
+                    Some(@json.Json::String(s)) => s
+                    _ => ""
+                  }
+                  if expr.trim() != "" {
+                    let expr_trim = expr.trim().to_owned()
+                    let name = match lm.get("name") {
+                      Some(@json.Json::String(s)) =>
+                        if s.trim() == "" {
+                          expr_trim
+                        } else {
+                          s.trim().to_owned()
+                        }
+                      _ => expr_trim
+                    }
+                    let id = match lm.get("id") {
+                      Some(@json.Json::String(s)) =>
+                        if s == "" { "u_" + i.to_string() } else { s }
+                      _ => "u_" + i.to_string()
+                    }
+                    let color = match lm.get("color") {
+                      Some(@json.Json::String(s)) => s
+                      _ => ""
+                    }
+                    let style = match lm.get("style") {
+                      Some(@json.Json::String(s)) =>
+                        if s == "solid" || s == "dashed" || s == "dotted" {
+                          s
+                        } else {
+                          "solid"
+                        }
+                      _ => "solid"
+                    }
+                    let hidden = match lm.get("hidden") {
+                      Some(@json.Json::True) => true
+                      _ => false
+                    }
+                    specs.push({ id, name, expr: expr_trim, color, style, hidden })
+                  }
+                }
+                _ => ()
+              }
+              i = i + 1
+            }
+            if specs.length() > 0 {
+              out[cell_id] = specs
+            }
+          }
+          _ => return Err("overlays." + cell_id + " 必须是图层数组")
+        }
+      }
+      Ok(out)
+    }
+    Some(_) => Err("字段 overlays 必须是对象 {cellId: [图层]}")
+  }
+}
+
+///|
+fn r21_read_curve_zoom(
+  req : Map[String, @json.Json],
+) -> Result[Map[String, (Double, Double)], String] {
+  let out : Map[String, (Double, Double)] = Map([])
+  match req.get("curveZoom") {
+    None | Some(@json.Json::Null) => Ok(out)
+    Some(@json.Json::Object(m)) => {
+      for cell_id, jv in m {
+        match jv {
+          @json.Json::Array(arr) =>
+            if arr.length() >= 2 {
+              match (arr[0], arr[1]) {
+                (@json.Json::Number(lo, ..), @json.Json::Number(hi, ..)) =>
+                  if lo.is_finite() && hi.is_finite() && hi > lo {
+                    out[cell_id] = (lo, hi)
+                  }
+                _ => ()
+              }
+            }
+          _ => return Err("curveZoom." + cell_id + " 必须是 [lo, hi] 数值数组")
+        }
+      }
+      Ok(out)
+    }
+    Some(_) => Err("字段 curveZoom 必须是对象 {cellId: [lo, hi]}")
+  }
+}
+
+///|
+fn r21_read_sampling(req : Map[String, @json.Json]) -> SamplingOptions {
+  let mut opts : SamplingOptions = {
+    tolerance: r2_sampling_tolerance(),
+    max_samples: r2_sampling_max_samples(),
+  }
+  match req.get("sampling") {
+    Some(@json.Json::Object(m)) => {
+      match m.get("tolerance") {
+        Some(@json.Json::Number(d, ..)) =>
+          if d.is_finite() && d > 0.0 && d <= 0.1 {
+            opts = { tolerance: d, max_samples: opts.max_samples }
+          }
+        _ => ()
+      }
+      match m.get("maxSamples") {
+        Some(@json.Json::Number(d, ..)) =>
+          if d.is_finite() && d >= 16.0 && d <= 65536.0 {
+            opts = {
+              tolerance: opts.tolerance,
+              max_samples: d.to_int(),
+            }
+          }
+        _ => ()
+      }
+    }
+    _ => ()
+  }
+  opts
+}
+
+///|
+fn r21_labels_to_json(labels : Array[LabelInfo]) -> @json.Json {
+  let arr : Array[@json.Json] = []
+  for l in labels {
+    let o : Map[String, @json.Json] = Map([])
+    o["name"] = jstr(l.name)
+    o["cell"] = jstr(l.cell_id)
+    o["kind"] = jstr(l.kind)
+    if l.layer_id != "" {
+      o["layerId"] = jstr(l.layer_id)
+    }
+    arr.push(@json.Json::object(o))
+  }
+  @json.Json::array(arr)
+}
+
+///|
+fn r21_build_run_options(
+  req : Map[String, @json.Json],
+) -> Result[RunOptions, String] {
+  let labels = match r21_read_labels(req) {
+    Ok(x) => x
+    Err(msg) => return Err(msg)
+  }
+  let overlays = match r21_read_overlays(req) {
+    Ok(x) => x
+    Err(msg) => return Err(msg)
+  }
+  let zoom = match r21_read_curve_zoom(req) {
+    Ok(x) => x
+    Err(msg) => return Err(msg)
+  }
+  Ok({
+    labels,
+    overlays,
+    curve_zoom: zoom,
+    sampling: r21_read_sampling(req),
+  })
+}
+
+///|
 fn handle_run(req : Map[String, @json.Json]) -> String {
   match language_error(req, true) {
     Some(d) => run_failure_response([], [d])
@@ -194,15 +413,32 @@ fn handle_run(req : Map[String, @json.Json]) -> String {
               msg, "请求示例:{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[{\"id\":\"a\",\"source\":\"x = 2\"}]}",
             ),
           ])
-        Ok(cells) => {
-          let outcome = run_cells(cells)
-          let results = outcome.results.map(fn(r) { cell_result_to_json(r) })
-          if outcome.errors.length() == 0 {
-            jobj([("ok", jbool(true)), ("results", @json.Json::array(results))]).stringify()
-          } else {
-            run_failure_response(results, outcome.errors)
+        Ok(cells) =>
+          match r21_build_run_options(req) {
+            Err(msg) =>
+              run_failure_response([], [
+                file_diag(
+                  msg,
+                  "R2.1 可选字段 labels/overlays/curveZoom 形状见 docs/R2.1-CONTRACT.md §7",
+                ),
+              ])
+            Ok(opts) => {
+              let outcome = run_cells_ext(cells, opts)
+              let results = outcome.results.map(fn(r) { cell_result_to_json(r) })
+              if outcome.errors.length() == 0 {
+                let fields : Array[(String, @json.Json)] = [
+                  ("ok", jbool(true)),
+                  ("results", @json.Json::array(results)),
+                ]
+                if outcome.labels.length() > 0 {
+                  fields.push(("labels", r21_labels_to_json(outcome.labels)))
+                }
+                jobj(fields).stringify()
+              } else {
+                run_failure_response(results, outcome.errors)
+              }
+            }
           }
-        }
       }
   }
 }

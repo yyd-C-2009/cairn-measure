@@ -228,6 +228,7 @@ fn r2_expr_text(e : Expr) -> String {
   match e {
     ELitInt(_, t, _) => t
     ELitReal(_, t, _) => t
+    EString(s, _) => "\"" + s + "\""
     EMeasure(_, sig, ct, st, atoms, _, _) => {
       let mut s = ct
       match sig {
@@ -312,7 +313,8 @@ fn r2_any_uses_name(items : Array[Expr], name : String) -> Bool {
 /// 用于判定列/约束是"逐行求值"还是"整体求值一次",避免把列向量逐行重复求值。
 fn r2_expr_uses_name(e : Expr, name : String) -> Bool {
   match e {
-    ELitInt(_, _, _) | ELitReal(_, _, _) | EBool(_, _) | EMissing(_) => false
+    ELitInt(_, _, _) | ELitReal(_, _, _) | EBool(_, _) | EMissing(_) |
+    EString(_, _) => false
     EMeasure(_, _, _, _, _, _, _) => false
     EVar(n, _) => n == name
     ECall(_, args, _) => r2_any_uses_name(args, name)

@@ -14,6 +14,7 @@ priv struct Ctx {
   indexes : Array[(String, Int64)] // each 索引栈
   mut depth : Int32 // 公式展开深度
   path : Array[String] // 当前公式调用路径(递归检测)
+  r21 : R21RunState // R2.1:标签/引用/图层选项的共享运行态
 }
 
 ///|
@@ -238,12 +239,86 @@ fn eval_compare_chain(
 ///|
 /// 内核入口:每个 run 从空环境开始,按序执行;遇错停止,只保留此前结果。
 pub fn run_cells(cells : Array[CellInput]) -> RunOutcome {
+  run_cells_ext(cells, r2_run_options_default())
+}
+
+///|
+/// R2.1 入口:带标签清单 / 图层覆盖 / 缩放窗口 / 采样选项。
+/// 先按表达式位置 ref 构图检查计算依赖环;再按序执行;成功后登记表达式标签与 cell 值。
+pub fn run_cells_ext(
+  cells : Array[CellInput],
+  options : RunOptions,
+) -> RunOutcome {
   let env : Map[String, Value] = Map([])
   let formulas : Map[String, FormulaDef] = Map([])
   let results : Array[CellResult] = []
   let errors : Array[Diagnostic] = []
+  let st : R21RunState = {
+    labels: Map([]),
+    order: [],
+    cell_values: Map([]),
+    options,
+    cell_ids: cells.map(fn(c) { c.id }),
+    static_labels: Map([]),
+  }
+  r21_register_manifest(st, options.labels)
+  // 先解析全部 cell(仅用于计算依赖环检查;求值仍按序,遇错停止)。
+  let parsed : Array[Result[Stmt?, Diagnostic]] = []
   for cell in cells {
-    match parse_cell_source(cell.id, cell.source) {
+    parsed.push(parse_cell_source(cell.id, cell.source))
+  }
+  let mut has_parse_error = false
+  for pr in parsed {
+    if pr is Err(_) {
+      has_parse_error = true
+    }
+  }
+  if !has_parse_error {
+    let label_cell : Map[String, String] = Map([])
+    for info in options.labels {
+      if !label_cell.contains(info.name) {
+        label_cell[info.name] = info.cell_id
+      }
+    }
+    for i, cell in cells {
+      let stmt_opt : Stmt? = match parsed[i] {
+        Ok(s) => s
+        Err(_) => None
+      }
+      match stmt_opt {
+        None => ()
+        Some(stmt) => {
+          let refs : Array[String] = []
+          let labels : Array[String] = []
+          r21_scan_stmt(stmt, refs, labels)
+          for nm in labels {
+            if !label_cell.contains(nm) {
+              label_cell[nm] = cell.id
+            }
+          }
+        }
+      }
+    }
+    for nm, cid in label_cell {
+      st.static_labels[nm] = cid
+    }
+    let parsed_stmts : Array[Stmt?] = []
+    for pr in parsed {
+      parsed_stmts.push(match pr {
+        Ok(s) => s
+        Err(_) => None
+      })
+    }
+    match r21_check_cycles(cells, label_cell, parsed_stmts) {
+      Some(d) => {
+        errors.push(d)
+        return { results, errors, labels: r21_collect_labels(st) }
+      }
+      None => ()
+    }
+  }
+  for i, cell in cells {
+    match parsed[i] {
       Err(d) => {
         errors.push(d)
         break
@@ -258,9 +333,27 @@ pub fn run_cells(cells : Array[CellInput]) -> RunOutcome {
           indexes: [],
           depth: 0,
           path: [],
+          r21: st,
         }
         match exec_stmt(ctx, stmt) {
-          Ok(v) => results.push({ id: cell.id, value: v, })
+          Ok(v) => {
+            st.cell_values[cell.id] = v
+            // 表达式标签指向该 cell 的返回值:用最终结果(含 overlay 后的图)更新。
+            for nm in st.order {
+              match st.labels.get(nm) {
+                Some(rt) =>
+                  if rt.origin == "expr" && rt.info.cell_id == cell.id {
+                    st.labels[nm] = {
+                      info: rt.info,
+                      value: Some(v),
+                      origin: rt.origin,
+                    }
+                  }
+                None => ()
+              }
+            }
+            results.push({ id: cell.id, value: v })
+          }
           Err(d) => {
             errors.push(d)
             break
@@ -269,7 +362,7 @@ pub fn run_cells(cells : Array[CellInput]) -> RunOutcome {
       }
     }
   }
-  { results, errors, }
+  { results, errors, labels: r21_collect_labels(st) }
 }
 
 ///|
@@ -650,6 +743,16 @@ fn eval_expr(
           "如 a[x -> x > 0]",
         ),
       )
+    EString(_, span) =>
+      Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span,
+          "字符串字面量只能作为 label/ref 的名称参数,不能单独求值",
+          "标签名写成 label[\"obs\", 表达式] 或 ref[\"obs\"];正文/图注里的 ref[\"obs\"] 是文字引用",
+        ),
+      )
     ERange(_, _, _, span) =>
       Err(
         ctx_diag(
@@ -676,6 +779,97 @@ fn eval_call(
   span : Span,
   scope : Map[String, Value],
 ) -> Result[Value, Diagnostic] {
+  if ascii_eq_ci(name, "label") {
+    return r2_eval_label(ctx, args, span, scope)
+  }
+  if ascii_eq_ci(name, "ref") {
+    return r2_eval_ref(ctx, args, span)
+  }
+  if ascii_eq_ci(name, "plot") {
+    let r = r2_eval_plot(ctx, args, span, scope)
+    return match r {
+      Ok(v) => Ok(r21_apply_overlays_for_cell(ctx, v))
+      Err(d) => Err(d)
+    }
+  }
+  if ascii_eq_ci(name, "curve") {
+    if args.length() != 2 {
+      return Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span,
+          "curve 需要 2 个参数:目标图引用与纵轴表达式(多个表达式用花括号),收到 \{args.length()} 个",
+          "示例:curve[ref[\"fit\"], {t^2, 1.01*t^2}];目标图必须横轴直接绑定当前参数",
+        ),
+      )
+    }
+    let av = match eval_expr(ctx, args[0], scope) {
+      Err(d) => return Err(d)
+      Ok(v) => v
+    }
+    let target = match av {
+      VRef(h) =>
+        match r2_resolve_ref_value(ctx, h, span_of(args[0])) {
+          Err(d) => return Err(d)
+          Ok((v, _tc, _tk, _li)) => v
+        }
+      VChart(ch) => VChart(ch)
+      other =>
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span_of(args[0]),
+            "curve 的第一个参数必须是 ref[\"标签\"] 或图形对象,得到 \{describe_value_kind(other)}",
+            "示例:label[\"fit\", scatter[t, y[t+1], t in 0..4]] 后写 curve[ref[\"fit\"], {t^2, 1.01*t^2}]",
+          ),
+        )
+    }
+    let ch = match target {
+      VChart(ch) => ch
+      other =>
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span_of(args[0]),
+            "curve 的目标必须是图形对象,得到 \{describe_value_kind(other)};表格/行/公式不能叠加连续曲线",
+            "ref 指向图形标签,例如 label[\"fit\", scatter[…]]",
+          ),
+        )
+    }
+    if !ch.can_curve {
+      let why = if ch.curve_reason != "" {
+        ch.curve_reason
+      } else {
+        "横轴不是当前迭代参数的直接绑定"
+      }
+      return Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span_of(args[0]),
+          "目标图不能叠加连续曲线:\{why}",
+          "只在横轴直接写迭代参数(可加括号,如 scatter[(t), y[t+1], it])时允许;x[t]、t^2、2*t、t+0、手动点集都不行;一般参数 scatter 仍可画散点",
+        ),
+      )
+    }
+    let exprs : Array[Expr] = match strip_group(args[1]) {
+      EArray(items, _) => items
+      other => [other]
+    }
+    if exprs.length() == 0 {
+      return Err(
+        ctx_diag(ctx, "params", span_of(args[1]), "curve 至少需要一个纵轴表达式", "示例:curve[ref[\"fit\"], {t^2, 1.01*t^2}]"),
+      )
+    }
+    let r = r2_eval_curve_chart(ctx, ch, exprs, span, scope)
+    return match r {
+      Ok(v) => Ok(r21_apply_overlays_for_cell(ctx, v))
+      Err(d) => Err(d)
+    }
+  }
   if ascii_eq_ci(name, "solve") || ascii_eq_ci(name, "nsolve") {
     return r2_dispatch_solve(ctx, name, args, span, scope)
   }
@@ -697,7 +891,10 @@ fn eval_call(
     return r2_eval_math(ctx, ascii_lower_of(name), args, span, scope)
   }
   if ascii_eq_ci(name, "scatter") {
-    return r2_eval_scatter(ctx, args, span, scope)
+    return match r2_eval_scatter(ctx, args, span, scope) {
+      Ok(v) => Ok(r21_apply_overlays_for_cell(ctx, v))
+      Err(d) => Err(d)
+    }
   }
   if ascii_eq_ci(name, "pi") {
     return Err(
