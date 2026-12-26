@@ -119,3 +119,21 @@ eval 成 `VIter` 再调 `r2_eval_each_iter`;`EArrow(names, body, span)` 合入�
   `{1 m}+{20 cm}` → `{1 m,0.2 m}` 一致)。
 - 旧 VSeq:逐项加法/广播规则未动;`x[1]`(非公式)诊断原样;VSeq 不可索引/不可
   clear(测试断言),旧文件结果不变,无静默改写。
+
+## 集成补记(lead,最终 main)
+
+原 B 子代理在合并 A 后的补测试阶段因供应商连接错误中断;lead 接续并提交:
+
+- `0c14ba7 fix(r2-b)`:接入 A 的 `EArrow(names, body, _)` 谓词分支、绑定前检查保留名;
+  修正合并后的测试上下文(A 新保留常量 `e`,测试改用变量名 `ea`;each 两参测试的体应引用
+  迭代变量 `n` 而非未绑定的 `i`)。A+B 在 main `moon test` = **128 passed / 0 failed**。
+- `068d902 feat(r2)`:在 `interp.mbt` 的 `neg_vals` / `binop_vals` 顶部接入本模块
+  `r2_try_array_neg` / `r2_try_array_binop`;并新增 `tests_r2_integration.mbt` 真实 `run_cells`
+  跨模块回归(数组、索引、`.clear` 别名、字面量统一单位、拼接、each 复用、筛选行键等)。
+- A+B+C+D 最终合入后,main 上 `moon test` = **198 passed / 0 failed**;
+  `node tests/acceptance/r2-lead-acceptance.mjs` 覆盖 B 的 §4 真实端到端并全绿。
+- 单独备份分支 `r2/b2-arrays-fallback`(deepseek-account)也已交付但未合入(避免重复模块);
+  其 121 项测试与字面量逐行统一单位修正只作交叉审阅参考。
+
+至此上文"待集成验证"各项均已在正式 main 执行;未完成的浏览器/移动端边界以 lead 的
+`ACCEPTANCE-R2.md` 与 `README.md` 最终报告为准。
