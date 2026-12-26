@@ -87,16 +87,23 @@ fn lx_escape(s : String) -> String {
 }
 
 ///|
-/// 渲染优先级:等式/范围 0、加减 1、乘除 2、幂 3、原子 4。
+/// 渲染优先级:等式/范围/比较链/逻辑连接/迭代/箭头 0、逻辑非与加减 1、
+/// 乘除 2、幂 3、原子 4。
 fn lx_prec(e : Expr) -> Int32 {
   match e {
     EEq(_, _, _) => 0
     ERange(_, _, _, _) => 0
+    ECompare(_, _, _) => 0
+    ENot(_, _) => 1
+    EIter(_, _, _) => 0
+    EArrow(_, _, _) => 0
     EBinop(op, _, _, _) =>
       if op == "+" || op == "-" {
         1
       } else if op == "^" {
         3
+      } else if op == "&&" || op == "||" || op == "xor" {
+        0
       } else {
         2
       }
@@ -137,6 +144,12 @@ fn lx_expr(e : Expr) -> String {
         "\{lx(l, 1)} - \{lx(r, 2)}"
       } else if op == "*" {
         "\{lx(l, 2)} \\cdot \{lx(r, 2)}"
+      } else if op == "&&" {
+        "\{lx(l, 0)} \\land \{lx(r, 0)}"
+      } else if op == "||" {
+        "\{lx(l, 0)} \\lor \{lx(r, 0)}"
+      } else if op == "xor" {
+        "\{lx(l, 0)} \\oplus \{lx(r, 0)}"
       } else {
         "\{lx(l, 2)} / \{lx(r, 3)}"
       }
@@ -164,6 +177,9 @@ fn lx_expr(e : Expr) -> String {
     ECall(name, args, _) =>
       if ascii_eq_ci(name, "sqrt") && args.length() == 1 {
         "\\sqrt{\{lx_expr(args[0])}}"
+      } else if ascii_eq_ci(name, "abs") && args.length() == 1 {
+        // ||x|| / l||x|| r|| 与 abs[x] 同形
+        "\\left|\{lx_expr(args[0])}\\right|"
       } else if ascii_eq_ci(name, "sin") && args.length() == 1 {
         "\\sin(\{lx_expr(args[0])})"
       } else if ascii_eq_ci(name, "cos") && args.length() == 1 {
@@ -203,6 +219,74 @@ fn lx_expr(e : Expr) -> String {
         b.write_string("]")
         b.to_string()
       }
+    EBool(b, _) => if b { "\\text{true}" } else { "\\text{false}" }
+    EMissing(_) => "\\square"
+    ECompare(operands, ops, _) => {
+      let b = StringBuilder()
+      for i in 0..<operands.length() {
+        if i > 0 {
+          let sym = match ops[i - 1] {
+            "<" => " \\lt "
+            "<=" => " \\leq "
+            ">" => " \\gt "
+            ">=" => " \\geq "
+            "==" => " = "
+            "!=" => " \\neq "
+            _ => " ? "
+          }
+          b.write_string(sym)
+        }
+        b.write_string(lx(operands[i], 1))
+      }
+      b.to_string()
+    }
+    ENot(x, _) => "\\neg \{lx(x, 4)}"
+    EIter(n, c, _) => "\{lx_name(n)} \\in \{lx(c, 1)}"
+    EArray(items, _) => {
+      let b = StringBuilder()
+      b.write_string("\\{")
+      for i, it in items {
+        if i > 0 {
+          b.write_string(", ")
+        }
+        b.write_string(lx_expr(it))
+      }
+      b.write_string("\\}")
+      b.to_string()
+    }
+    EIndex(base, args, _) => {
+      let b = StringBuilder()
+      b.write_string(lx(base, 4))
+      b.write_string("[")
+      for i, a in args {
+        if i > 0 {
+          b.write_string(", ")
+        }
+        b.write_string(lx_expr(a))
+      }
+      b.write_string("]")
+      b.to_string()
+    }
+    EProperty(base, prop, _) => "\{lx(base, 4)}.\{lx_name(prop)}"
+    EArrow(params, body, _) => {
+      let b = StringBuilder()
+      if params.length() == 1 {
+        b.write_string(lx_name(params[0]))
+      } else {
+        b.write_string("(")
+        for i, p in params {
+          if i > 0 {
+            b.write_string(", ")
+          }
+          b.write_string(lx_name(p))
+        }
+        b.write_string(")")
+      }
+      b.write_string(" \\mapsto ")
+      b.write_string(lx(body, 0))
+      b.to_string()
+    }
+    ETable(node, _) => "\\text{table}[\{lx_escape(node.domain_text)}]"
     _ => "\\text{?}"
   }
 }
