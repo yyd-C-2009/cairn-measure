@@ -843,3 +843,360 @@ test "R2C 线性: 病态系统返回 ill-posed，不伪造精确解" {
   assert_true(sol.message.contains("条件数"))
   let _ = a
 }
+
+// ===========================================================================
+// nsolve 测试辅助
+// ===========================================================================
+
+///|
+fn r2c_meas(center : Double, sigma : Double?, atoms : Array[UnitAtom]) -> Expr {
+  EMeasure(center, sigma, center.to_string(), "", atoms, r2c_test_span(), 1)
+}
+
+///|
+fn r2c_guess1(name : String, g : Expr) -> Expr {
+  r2c_arr([r2c_v(name), g])
+}
+
+///|
+fn r2c_guessN(names : Array[String], gs : Array[Expr]) -> Expr {
+  let pairs : Array[Expr] = []
+  for i in 0..<names.length() {
+    pairs.push(r2c_arr([r2c_v(names[i]), gs[i]]))
+  }
+  r2c_arr(pairs)
+}
+
+///|
+fn r2c_run_nsolve(
+  ctx : Ctx,
+  eqs : Array[Expr],
+  guesses : Expr,
+  opts : Array[Expr],
+) -> Result[Value, Diagnostic] {
+  let args : Array[Expr] = [r2c_arr(eqs), guesses]
+  for o in opts {
+    args.push(o)
+  }
+  r2_dispatch_solve(ctx, "nsolve", args, r2c_test_span(), empty_scope())
+}
+
+///|
+fn r2c_expect_nsolve_err(
+  ctx : Ctx,
+  eqs : Array[Expr],
+  guesses : Expr,
+  opts : Array[Expr],
+) -> Diagnostic {
+  match r2c_run_nsolve(ctx, eqs, guesses, opts) {
+    Ok(v) => abort("期望 nsolve 报错，实际: " + value_debug(v))
+    Err(d) => d
+  }
+}
+
+///|
+test "R2C nsolve: cos[x]==x ≈ 0.7390851332（单变量标量）" {
+  let ctx = t_ctx_for_test()
+  let eq = r2c_eqn(ECall("cos", [r2c_v("x")], r2c_test_span()), r2c_v("x"))
+  match r2c_run_nsolve(ctx, [eq], r2c_guess1("x", r2c_n(0.7)), []) {
+    Ok(VReal(x)) => {
+      assert_true(r2c_close(x, 0.7390851332151607, 1.0e-9))
+    }
+    Ok(v) => abort("单变量 nsolve 应返回标量 VReal, 实际: " + value_debug(v))
+    Err(d) => abort("nsolve cos[x]==x 失败: " + d.message)
+  }
+  // reportFlag=1：单变量也返回 VSolution，带逐式残差/迭代数/状态
+  let opt = r2c_arr([r2c_n(1.0e-8), r2c_i(100L), r2c_i(0L), r2c_i(1L)])
+  match r2c_run_nsolve(ctx, [eq], r2c_guess1("x", r2c_n(0.7)), [opt]) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "nsolve")
+      assert_eq(sol.vars.length(), 1)
+      assert_eq(sol.vars[0].name, "x")
+      assert_eq(sol.vars[0].state, "approximate")
+      assert_true(sol.iterations > 0)
+      guard sol.residual is Some(r) else { abort("nsolve 应带 residual") }
+      assert_true(r <= 1.0e-8)
+      assert_true(sol.message.contains("逐式残差"))
+      assert_true(sol.message.contains("迭代"))
+      assert_true(sol.message.contains("初值"))
+      match sol.vars[0].value {
+        VReal(x) => assert_true(r2c_close(x, 0.7390851332151607, 1.0e-9))
+        _ => abort("x 应为 VReal")
+      }
+    }
+    Ok(v) => abort("reportFlag=1 应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("reportFlag nsolve 失败: " + d.message)
+  }
+}
+
+///|
+test "R2C nsolve: 耦合非线性系统 x^2+y^2==5, x-y==1 → 局部解 (2,1)" {
+  let ctx = t_ctx_for_test()
+  let eq1 = r2c_eqn(
+    r2c_op(
+      "+",
+      r2c_op("^", r2c_v("x"), r2c_i(2L)),
+      r2c_op("^", r2c_v("y"), r2c_i(2L)),
+    ),
+    r2c_i(5L),
+  )
+  let eq2 = r2c_eqn(r2c_op("-", r2c_v("x"), r2c_v("y")), r2c_i(1L))
+  let guesses = r2c_guessN(["x", "y"], [r2c_n(2.2), r2c_n(1.1)])
+  match r2c_run_nsolve(ctx, [eq1, eq2], guesses, []) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "nsolve")
+      assert_eq(sol.vars.length(), 2)
+      assert_eq(r2c_find_var(sol, "x").state, "approximate")
+      assert_eq(r2c_find_var(sol, "y").state, "approximate")
+      assert_true(r2c_close(r2c_var_real(sol, "x"), 2.0, 1.0e-8))
+      assert_true(r2c_close(r2c_var_real(sol, "y"), 1.0, 1.0e-8))
+      assert_true(sol.iterations > 0)
+      guard sol.residual is Some(r) else { abort("多变量 nsolve 应带 residual") }
+      assert_true(r <= 1.0e-8)
+      assert_true(sol.message.contains("逐式残差"))
+      assert_true(sol.message.contains("局部"))
+    }
+    Ok(v) => abort("耦合 nsolve 应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("耦合 nsolve 失败: " + d.message)
+  }
+}
+
+///|
+test "R2C nsolve: 带量纲 (2 m/s^2)t^2==8 m, t0=1 s → 2 s（VMeasure, sigma=0）" {
+  let ctx = t_ctx_for_test()
+  let lhs = r2c_op(
+    "*",
+    r2c_meas(2.0, None, [{ name: "m", power: 1 }, { name: "s", power: -2 }]),
+    r2c_op("^", r2c_v("t"), r2c_i(2L)),
+  )
+  let eq = r2c_eqn(lhs, r2c_meas(8.0, None, r2c_atom("m")))
+  match r2c_run_nsolve(ctx, [eq], r2c_guess1("t", r2c_meas(1.0, None, r2c_atom("s"))), []) {
+    Ok(VMeasure(m)) => {
+      let (c, s, u) = m_display(m)
+      assert_true(r2c_close(c, 2.0, 1.0e-8))
+      assert_true(s == 0.0) // 不伪造不确定度
+      assert_eq(u, "s")
+    }
+    Ok(v) => abort("带量纲 nsolve 应返回 VMeasure, 实际: " + value_debug(v))
+    Err(d) => abort("带量纲 nsolve 失败: " + d.message)
+  }
+  // 预声明 var t @s 且用 t^2==4 s^2 的等价形式
+  let ctx2 = t_ctx_for_test()
+  r2c_declare(ctx2, "t", r2c_atom("s"), "s")
+  let eq2 = r2c_eqn(
+    r2c_op("^", r2c_v("t"), r2c_i(2L)),
+    r2c_meas(4.0, None, [{ name: "s", power: 2 }]),
+  )
+  match r2c_run_nsolve(ctx2, [eq2], r2c_guess1("t", r2c_meas(1.0, None, r2c_atom("s"))), []) {
+    Ok(VMeasure(m)) => {
+      let (c, _, u) = m_display(m)
+      assert_true(r2c_close(c, 2.0, 1.0e-8))
+      assert_eq(u, "s")
+    }
+    Ok(v) => abort("声明后 nsolve 应返回 VMeasure, 实际: " + value_debug(v))
+    Err(d) => abort("声明后 nsolve 失败: " + d.message)
+  }
+}
+
+///|
+test "R2C nsolve: 初值相关（局部解）与无实根不伪造" {
+  let ctx = t_ctx_for_test()
+  let eq = r2c_eqn(r2c_op("^", r2c_v("x"), r2c_i(2L)), r2c_i(4L))
+  // 初值 1 → +2；初值 -1 → -2
+  match r2c_run_nsolve(ctx, [eq], r2c_guess1("x", r2c_n(1.0)), []) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 2.0, 1.0e-9))
+    _ => abort("x0=1 应得 +2")
+  }
+  match r2c_run_nsolve(ctx, [eq], r2c_guess1("x", r2c_n(-1.0)), []) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, -2.0, 1.0e-9))
+    _ => abort("x0=-1 应得 -2")
+  }
+  // x^2 + 1 == 0：无实根 → 明确报错，绝不伪报实根
+  let eqn = r2c_eqn(
+    r2c_op("+", r2c_op("^", r2c_v("x"), r2c_i(2L)), r2c_i(1L)),
+    r2c_i(0L),
+  )
+  let d = r2c_expect_nsolve_err(ctx, [eqn], r2c_guess1("x", r2c_i(0L)), [])
+  assert_eq(d.code, "solve")
+  assert_true(d.message.contains("未收敛"))
+  assert_true(d.message.contains("残差"))
+  // 小于最大迭代次数时明确报未收敛
+  let eqc = r2c_eqn(ECall("cos", [r2c_v("x")], r2c_test_span()), r2c_v("x"))
+  let d2 = r2c_expect_nsolve_err(
+    ctx, [eqc], r2c_guess1("x", r2c_n(0.7)),
+    [r2c_arr([r2c_n(1.0e-12), r2c_i(1L)])],
+  )
+  assert_eq(d2.code, "solve")
+  assert_true(d2.message.contains("未收敛"))
+  // 容差更紧仍可收敛
+  match r2c_run_nsolve(
+    ctx, [eqc], r2c_guess1("x", r2c_n(0.7)),
+    [r2c_arr([r2c_n(1.0e-13), r2c_i(100L)])],
+  ) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 0.7390851332151607, 1.0e-11))
+    Ok(v) => abort("紧容差应返回标量, 实际: " + value_debug(v))
+    Err(d) => abort("紧容差 nsolve 失败: " + d.message)
+  }
+}
+
+///|
+test "R2C nsolve: 取消标志与 maxIter=0 → canceled 结果；配置校验" {
+  let ctx = t_ctx_for_test()
+  let eq = r2c_eqn(ECall("cos", [r2c_v("x")], r2c_test_span()), r2c_v("x"))
+  let opt = r2c_arr([r2c_n(1.0e-8), r2c_i(100L), r2c_i(1L)])
+  match r2c_run_nsolve(ctx, [eq], r2c_guess1("x", r2c_n(0.7)), [opt]) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "canceled")
+      assert_eq(sol.iterations, 0)
+      assert_eq(sol.vars.length(), 0)
+      assert_true(sol.message.contains("取消"))
+      assert_true(sol.message.contains("Worker"))
+    }
+    Ok(v) => abort("cancelFlag=1 应返回 canceled VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("取消不应报错: " + d.message)
+  }
+  // maxIter=0 同样取消
+  let opt2 = r2c_arr([r2c_n(1.0e-8), r2c_i(0L)])
+  match r2c_run_nsolve(ctx, [eq], r2c_guess1("x", r2c_n(0.7)), [opt2]) {
+    Ok(VSolution(sol)) => assert_eq(sol.kind, "canceled")
+    _ => abort("maxIter=0 应返回 canceled")
+  }
+  // 非法 tol / maxIter
+  let opt3 = r2c_arr([r2c_n(0.0), r2c_i(100L)])
+  let d = r2c_expect_nsolve_err(ctx, [eq], r2c_guess1("x", r2c_n(0.7)), [opt3])
+  assert_eq(d.code, "params")
+  let opt4 = r2c_arr([r2c_n(1.0e-8), r2c_n(2.5)])
+  let d4 = r2c_expect_nsolve_err(ctx, [eq], r2c_guess1("x", r2c_n(0.7)), [opt4])
+  assert_eq(d4.code, "params")
+}
+
+///|
+test "R2C nsolve: 量纲冲突与初值单位不匹配在迭代前诊断" {
+  // d==3 s，初值 1 m → d 被初值固定为 m，与 s 冲突
+  let ctx = t_ctx_for_test()
+  let eq = r2c_eqn(r2c_v("d"), r2c_meas(3.0, None, r2c_atom("s")))
+  let d = r2c_expect_nsolve_err(ctx, [eq], r2c_guess1("d", r2c_meas(1.0, None, r2c_atom("m"))), [])
+  assert_eq(d.code, "dimension")
+  assert_true(d.message.contains("量纲"))
+  // 方程推断 t 为 s，但初值是无量纲纯数 1 → 初值量纲不匹配
+  let ctx2 = t_ctx_for_test()
+  let eq2 = r2c_eqn(
+    r2c_op(
+      "*",
+      r2c_meas(2.0, None, [{ name: "m", power: 1 }, { name: "s", power: -2 }]),
+      r2c_op("^", r2c_v("t"), r2c_i(2L)),
+    ),
+    r2c_meas(8.0, None, r2c_atom("m")),
+  )
+  let d2 = r2c_expect_nsolve_err(ctx2, [eq2], r2c_guess1("t", r2c_i(1L)), [])
+  assert_eq(d2.code, "dimension")
+  assert_true(d2.message.contains("初值量纲"))
+  assert_true(d2.message.contains("s"))
+  // 初值带单位但方程本应无量纲
+  let ctx3 = t_ctx_for_test()
+  let eq3 = r2c_eqn(ECall("cos", [r2c_v("x")], r2c_test_span()), r2c_v("x"))
+  let d3 = r2c_expect_nsolve_err(
+    ctx3, [eq3], r2c_guess1("x", r2c_meas(1.0, None, r2c_atom("m"))), [],
+  )
+  assert_eq(d3.code, "dimension")
+  // 欠定：方程数 < 未知数
+  let ctx4 = t_ctx_for_test()
+  let eq4 = r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(2L))
+  let d4 = r2c_expect_nsolve_err(
+    ctx4, [eq4], r2c_guessN(["x", "y"], [r2c_n(0.5), r2c_n(0.5)]), [],
+  )
+  assert_eq(d4.code, "solve")
+  assert_true(d4.message.contains("欠定"))
+}
+
+///|
+test "R2C nsolve: abs/ln 的域诊断; sqrt/ln 方程可求根" {
+  let ctx = t_ctx_for_test()
+  // abs 在 0 处不可导 → domain
+  let eqa = r2c_eqn(
+    ECall("abs", [r2c_v("x")], r2c_test_span()),
+    r2c_i(1L),
+  )
+  let da = r2c_expect_nsolve_err(ctx, [eqa], r2c_guess1("x", r2c_i(0L)), [])
+  assert_eq(da.code, "domain")
+  assert_true(da.message.contains("不可导"))
+  // ln[x] == -1 → x = e^{-1}
+  let eql = r2c_eqn(
+    ECall("ln", [r2c_v("x")], r2c_test_span()),
+    r2c_i(-1L),
+  )
+  match r2c_run_nsolve(ctx, [eql], r2c_guess1("x", r2c_n(1.0)), []) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, @math.exp(-1.0), 1.0e-8))
+    Ok(v) => abort("ln 方程应返回标量, 实际: " + value_debug(v))
+    Err(d) => abort("ln 方程 nsolve 失败: " + d.message)
+  }
+}
+
+///|
+test "R2C nsolve: 用户纯公式; 超定相容; 已知测量按中心值" {
+  // 公式 f[x] := cos[x] - x → nsolve[f[x]==0, {x,0.7}]
+  let ctx = t_ctx_for_test()
+  let body = r2c_op(
+    "-",
+    ECall("cos", [r2c_v("x")], r2c_test_span()),
+    r2c_v("x"),
+  )
+  ctx.formulas["f"] = {
+    name: "f",
+    params: ["x"],
+    outputs: [],
+    body: SExpr(body),
+  }
+  let eqf = r2c_eqn(ECall("f", [r2c_v("x")], r2c_test_span()), r2c_i(0L))
+  match r2c_run_nsolve(ctx, [eqf], r2c_guess1("x", r2c_n(0.7)), []) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 0.7390851332151607, 1.0e-8))
+    Ok(v) => abort("公式 nsolve 应返回标量, 实际: " + value_debug(v))
+    Err(d) => abort("公式 nsolve 失败: " + d.message)
+  }
+  // 超定相容：x+y==3, x-y==1, x==2 → (2,1)，逐式残差均小
+  let ctx2 = t_ctx_for_test()
+  let eqs = [
+    r2c_eqn(r2c_op("+", r2c_v("x"), r2c_v("y")), r2c_i(3L)),
+    r2c_eqn(r2c_op("-", r2c_v("x"), r2c_v("y")), r2c_i(1L)),
+    r2c_eqn(r2c_v("x"), r2c_i(2L)),
+  ]
+  match r2c_run_nsolve(ctx2, eqs, r2c_guessN(["x", "y"], [r2c_n(1.5), r2c_n(1.5)]), []) {
+    Ok(VSolution(sol)) => {
+      assert_eq(sol.kind, "nsolve")
+      assert_true(r2c_close(r2c_var_real(sol, "x"), 2.0, 1.0e-8))
+      assert_true(r2c_close(r2c_var_real(sol, "y"), 1.0, 1.0e-8))
+      guard sol.residual is Some(r) else { abort("应带 residual") }
+      assert_true(r <= 1.0e-8)
+    }
+    Ok(v) => abort("超定 nsolve 应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("超定 nsolve 失败: " + d.message)
+  }
+  // 已知带 ± 测量值 a=2±0.1 求 x^2==a：按中心值，不伪造不确定度
+  let ctx3 = t_ctx_for_test()
+  let ma = match measure_make(2.0, 0.1, [], "t:a") {
+    Ok(m) => m
+    Err(_) => abort("measure_make 失败")
+  }
+  ctx3.env["a"] = VMeasure(ma)
+  let eqm = r2c_eqn(r2c_op("^", r2c_v("x"), r2c_i(2L)), r2c_v("a"))
+  let opt = r2c_arr([r2c_n(1.0e-8), r2c_i(100L), r2c_i(0L), r2c_i(1L)])
+  match r2c_run_nsolve(ctx3, [eqm], r2c_guess1("x", r2c_n(1.0)), [opt]) {
+    Ok(VSolution(sol)) => {
+      assert_true(sol.message.contains("中心值"))
+      assert_true(sol.message.contains("不传播"))
+      assert_eq(sol.vars[0].state, "approximate")
+      match sol.vars[0].value {
+        VReal(x) => assert_true(r2c_close(x, 2.0.sqrt(), 1.0e-8))
+        _ => abort("按中心值求解的无量纲根应为 VReal（不附带不确定度）")
+      }
+    }
+    Ok(v) => abort("测量中心值 reportFlag=1 应返回 VSolution, 实际: " + value_debug(v))
+    Err(d) => abort("测量中心值 nsolve 失败: " + d.message)
+  }
+  // 未带 reportFlag 时仍是标量（VReal，无误差）
+  match r2c_run_nsolve(ctx3, [eqm], r2c_guess1("x", r2c_n(1.0)), []) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 2.0.sqrt(), 1.0e-8))
+    Ok(v) => abort("测量中心值未 report 应返回标量, 实际: " + value_debug(v))
+    Err(d) => abort("测量中心值 nsolve 失败2: " + d.message)
+  }
+}

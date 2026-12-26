@@ -1267,6 +1267,11 @@ fn r2c_dim_expr(
           }
           _ => ()
         }
+        // 初值带单位等外部量纲证据固定的未知量
+        match st.fixed_dims[uidx] {
+          Some(d) => return Ok(r2c_dimexpr_const(d))
+          None => ()
+        }
         return Ok(r2c_dimexpr_var(st.vars.get(name).unwrap()))
       }
       // 非未知量：scope → each 索引 → env → 公式名 → pi/e → 错误
@@ -1717,6 +1722,7 @@ fn r2c_infer_dims(
   scope : Map[String, Value],
   var_names : Array[String],
   eqs : Array[(Expr, Expr)],
+  extra_fixed : Array[R2Dim?],
 ) -> Result[R2DimInference, Diagnostic] {
   let n = var_names.length()
   let vars : Map[String, Int] = Map([])
@@ -1754,6 +1760,17 @@ fn r2c_infer_dims(
         }
       }
       _ => ()
+    }
+    if fixed[i] is None && i < extra_fixed.length() {
+      match extra_fixed[i] {
+        Some(d) => {
+          fixed[i] = Some(d)
+          if !r2c_dim_is_zero(d) {
+            evidence = true
+          }
+        }
+        None => ()
+      }
     }
   }
   let st : R2DimState = {
@@ -3330,8 +3347,1895 @@ fn r2c_solve_linear_system(
 }
 
 // ===========================================================================
-// 六、求解入口（nsolve 下一步接入；当前先接通新 solve）
+// 六、nsolve：前向自动微分(Jet) 求残差与解析 Jacobian
 // ===========================================================================
+
+///|
+/// 前向自动微分值：v 为值(规范单位/无量纲)，g 为对缩放未知量 z 的梯度。
+priv struct R2Jet {
+  v : Double
+  g : Array[Double]
+}
+
+///|
+fn r2c_jet_const(n : Int, v : Double) -> R2Jet {
+  { v, g: Array::make(n, 0.0) }
+}
+
+///|
+fn r2c_jet_has_grad(j : R2Jet) -> Bool {
+  let mut any = false
+  for x in j.g {
+    if x != 0.0 {
+      any = true
+    }
+  }
+  any
+}
+
+///|
+fn r2c_jet_add(a : R2Jet, b : R2Jet, sign : Double) -> R2Jet {
+  let g : Array[Double] = []
+  for i in 0..<a.g.length() {
+    g.push(a.g[i] + sign * b.g[i])
+  }
+  { v: a.v + sign * b.v, g }
+}
+
+///|
+/// 数值方程求值状态：z 为按 scale_j 归一化后的当前未知量，var j 的规范值为 scale_j*z_j。
+priv struct R2NumState {
+  ctx : Ctx
+  scope : Map[String, Value]
+  vars : Map[String, Int]
+  n : Int
+  z : Array[Double]
+  scales : Array[Double]
+  stack : Array[String]
+}
+
+///|
+fn r2c_jet_math1(
+  ctx : Ctx,
+  fname : String,
+  a : R2Jet,
+  span : Span,
+) -> Result[R2Jet, Diagnostic] {
+  let n = a.g.length()
+  let dep = r2c_jet_has_grad(a)
+  let mut val = 0.0
+  let mut deriv = 0.0
+  match fname {
+    "sqrt" => {
+      if a.v < 0.0 {
+        return Err(ctx_diag(ctx, "domain", span, "sqrt 的参数不能为负", ""))
+      }
+      if a.v == 0.0 {
+        if dep {
+          return Err(
+            ctx_diag(
+              ctx,
+              "domain",
+              span,
+              "sqrt 在 0 处导数发散,无法求 Jacobian;请换初值或改写方程",
+              "例如把 sqrt 项移到另一侧、平方前确认两边非负",
+            ),
+          )
+        }
+        val = 0.0
+        deriv = 0.0
+      } else {
+        val = a.v.sqrt()
+        deriv = 0.5 / val
+      }
+    }
+    "abs" => {
+      if a.v > 0.0 {
+        val = a.v
+        deriv = 1.0
+      } else if a.v < 0.0 {
+        val = -a.v
+        deriv = -1.0
+      } else {
+        if dep {
+          return Err(
+            ctx_diag(
+              ctx,
+              "domain",
+              span,
+              "abs 在 0 处不可导,无法求 Jacobian;请换初值避开 0",
+              "",
+            ),
+          )
+        }
+        val = 0.0
+        deriv = 0.0
+      }
+    }
+    "sin" => {
+      val = @math.sin(a.v)
+      deriv = @math.cos(a.v)
+    }
+    "cos" => {
+      val = @math.cos(a.v)
+      deriv = -@math.sin(a.v)
+    }
+    "tan" => {
+      let c = @math.cos(a.v)
+      if d_abs(c) <= r2c_tan_pole_eps {
+        return Err(
+          ctx_diag(
+            ctx,
+            "domain",
+            span,
+            "tan 在 π/2 + kπ 处无定义/不可导",
+            "请换初值避开极点",
+          ),
+        )
+      }
+      val = @math.sin(a.v) / c
+      deriv = 1.0 / (c * c)
+    }
+    "asin" => {
+      if a.v < -1.0 || a.v > 1.0 {
+        return Err(
+          ctx_diag(ctx, "domain", span, "asin 的参数必须在 [-1,1] 内", ""),
+        )
+      }
+      if d_abs(a.v) == 1.0 {
+        if dep {
+          return Err(
+            ctx_diag(
+              ctx,
+              "domain",
+              span,
+              "asin 在 ±1 边界处导数发散,无法求 Jacobian;请换初值/改写方程",
+              "",
+            ),
+          )
+        }
+        val = @math.asin(a.v)
+        deriv = 0.0
+      } else {
+        val = @math.asin(a.v)
+        deriv = 1.0 / (1.0 - a.v * a.v).sqrt()
+      }
+    }
+    "acos" => {
+      if a.v < -1.0 || a.v > 1.0 {
+        return Err(
+          ctx_diag(ctx, "domain", span, "acos 的参数必须在 [-1,1] 内", ""),
+        )
+      }
+      if d_abs(a.v) == 1.0 {
+        if dep {
+          return Err(
+            ctx_diag(
+              ctx,
+              "domain",
+              span,
+              "acos 在 ±1 边界处导数发散,无法求 Jacobian;请换初值/改写方程",
+              "",
+            ),
+          )
+        }
+        val = @math.acos(a.v)
+        deriv = 0.0
+      } else {
+        val = @math.acos(a.v)
+        deriv = -1.0 / (1.0 - a.v * a.v).sqrt()
+      }
+    }
+    "atan" => {
+      val = @math.atan(a.v)
+      deriv = 1.0 / (1.0 + a.v * a.v)
+    }
+    "ln" => {
+      if !(a.v > 0.0) {
+        return Err(
+          ctx_diag(
+            ctx,
+            "domain",
+            span,
+            "ln 的参数必须为正数(当前为 \{a.v})",
+            "请把初值/迭代范围限制在定义域内",
+          ),
+        )
+      }
+      val = @math.ln(a.v)
+      deriv = 1.0 / a.v
+    }
+    "exp" => {
+      val = @math.exp(a.v)
+      deriv = val
+    }
+    _ =>
+      return Err(
+        ctx_diag(ctx, "params", span, "未知的数学函数 \{fname}", ""),
+      )
+  }
+  if !d_finite(val) || !d_finite(deriv) {
+    return Err(
+      ctx_diag(
+        ctx,
+        "domain",
+        span,
+        "\{fname} 在此处的值/导数不是有限实数（越域或溢出）",
+        "请调整初值或检查方程定义域",
+      ),
+    )
+  }
+  let g : Array[Double] = Array::make(n, 0.0)
+  if dep {
+    for i in 0..<n {
+      let gi = deriv * a.g[i]
+      if !d_finite(gi) {
+        return Err(
+          ctx_diag(
+            ctx,
+            "domain",
+            span,
+            "\{fname} 的导数传播不是有限实数（可能接近奇异点）",
+            "请调整初值远离不可导/奇异点",
+          ),
+        )
+      }
+      g[i] = gi
+    }
+  }
+  Ok({ v: val, g })
+}
+
+///|
+/// 幂的 Jet 求值：常数指数/变量指数分别处理；负底数仅允许整数常数指数。
+fn r2c_jet_pow(
+  ctx : Ctx,
+  base : R2Jet,
+  exp : R2Jet,
+  span : Span,
+) -> Result[R2Jet, Diagnostic] {
+  let n = base.g.length()
+  let exp_dep = r2c_jet_has_grad(exp)
+  let base_dep = r2c_jet_has_grad(base)
+  if !exp_dep {
+    let k = exp.v
+    let b = base.v
+    let mut val = 0.0
+    if b == 0.0 {
+      if k < 0.0 {
+        return Err(ctx_diag(ctx, "domain", span, "除零:0 不能取负幂", ""))
+      } else if k == 0.0 {
+        val = 1.0
+      } else {
+        val = 0.0
+      }
+    } else if b < 0.0 {
+      let rk = k.round()
+      let mx = if d_abs(k) > 1.0 { d_abs(k) } else { 1.0 }
+      if d_abs(k - rk) > 1.0e-9 * mx {
+        return Err(
+          ctx_diag(
+            ctx,
+            "domain",
+            span,
+            "负数不能开非整数次幂（底数 \{b}，指数 \{k}）",
+            "",
+          ),
+        )
+      }
+      val = match d_pow(b, k) {
+        Ok(v) => v
+        Err(s) => return Err(ctx_diag(ctx, "domain", span, s, ""))
+      }
+    } else {
+      val = match d_pow(b, k) {
+        Ok(v) => v
+        Err(s) => return Err(ctx_diag(ctx, "domain", span, s, ""))
+      }
+    }
+    if !d_finite(val) {
+      return Err(
+        ctx_diag(ctx, "domain", span, "幂结果不是有限实数（溢出/越域）", ""),
+      )
+    }
+    let g : Array[Double] = Array::make(n, 0.0)
+    if base_dep {
+      if b == 0.0 {
+        if k == 1.0 {
+          for i in 0..<n {
+            g[i] = base.g[i]
+          }
+        } else if k > 1.0 {
+          // 导数在 0 处为 0
+        } else {
+          return Err(
+            ctx_diag(
+              ctx,
+              "domain",
+              span,
+              "幂函数在 0 处导数不存在/发散,无法求 Jacobian",
+              "",
+            ),
+          )
+        }
+      } else {
+        let deriv = if k == 0.0 { 0.0 } else { k * val / b }
+        if !d_finite(deriv) {
+          return Err(
+            ctx_diag(
+              ctx,
+              "domain",
+              span,
+              "幂函数的导数不是有限实数（可能接近奇异点）",
+              "",
+            ),
+          )
+        }
+        for i in 0..<n {
+          let gi = deriv * base.g[i]
+          if !d_finite(gi) {
+            return Err(
+              ctx_diag(ctx, "domain", span, "幂函数导数传播非有限", ""),
+            )
+          }
+          g[i] = gi
+        }
+      }
+    }
+    return Ok({ v: val, g })
+  }
+  // 变量指数：底数必须 > 0
+  let b = base.v
+  if !(b > 0.0) {
+    return Err(
+      ctx_diag(
+        ctx,
+        "domain",
+        span,
+        "变量指数要求底数 > 0（当前底数 \{b}），否则不是实可导函数",
+        "请限制底数为正，或改写方程",
+      ),
+    )
+  }
+  let lv = @math.ln(b)
+  let val = @math.exp(exp.v * lv)
+  if !d_finite(val) {
+    return Err(
+      ctx_diag(ctx, "domain", span, "变量指数幂结果非有限（溢出/越域）", ""),
+    )
+  }
+  let g : Array[Double] = Array::make(n, 0.0)
+  if base_dep || exp_dep {
+    for i in 0..<n {
+      let term = exp.g[i] * lv + exp.v * base.g[i] / b
+      let gi = val * term
+      if !d_finite(gi) {
+        return Err(
+          ctx_diag(ctx, "domain", span, "变量指数幂的导数传播非有限", ""),
+        )
+      }
+      g[i] = gi
+    }
+  }
+  Ok({ v: val, g })
+}
+
+///|
+/// 对数值方程表达式做 Jet 求值（同时得到规范值与对 z 的梯度）。
+fn r2c_jet_expr(
+  st : R2NumState,
+  e : Expr,
+  locals : Map[String, R2Jet],
+) -> Result[R2Jet, Diagnostic] {
+  let ctx = st.ctx
+  let span = span_of(e)
+  let n = st.n
+  match e {
+    ELitInt(v, _, _) => Ok(r2c_jet_const(n, v.to_double()))
+    ELitReal(v, _, _) =>
+      if !d_finite(v) {
+        Err(ctx_diag(ctx, "domain", span, "方程中出现非有限数值", ""))
+      } else {
+        Ok(r2c_jet_const(n, v))
+      }
+    EMeasure(center, _, _, _, atoms, sp, _) => {
+      let f = match unit_factor(atoms) {
+        Err(e2) => return Err(ctx_diag(ctx, "dimension", sp, e2, ""))
+        Ok(f) => f
+      }
+      let c = center * f
+      if !d_finite(c) {
+        return Err(ctx_diag(ctx, "domain", sp, "方程中的测量量换算后非有限", ""))
+      }
+      Ok(r2c_jet_const(n, c))
+    }
+    EGroup(x, _) => {
+      r2c_jet_expr(st, x, locals)
+    }
+    ENeg(x, _) =>
+      match r2c_jet_expr(st, x, locals) {
+        Err(d) => Err(d)
+        Ok(j) => Ok({ v: -j.v, g: j.g.map(fn(x) { -x }) })
+      }
+    EVar(name, sp) => {
+      match locals.get(name) {
+        Some(j) => return Ok(j)
+        None => ()
+      }
+      match st.vars.get(name) {
+        Some(idx) => {
+          let g : Array[Double] = Array::make(n, 0.0)
+          g[idx] = st.scales[idx]
+          return Ok({ v: st.scales[idx] * st.z[idx], g })
+        }
+        None => ()
+      }
+      match r2c_lookup_known(ctx, st.scope, name) {
+        Some(v) =>
+          match v {
+            VInt(i) => Ok(r2c_jet_const(n, i.to_double()))
+            VReal(d) =>
+              if !d_finite(d) {
+                Err(ctx_diag(ctx, "domain", sp, "方程中出现非有限数值", ""))
+              } else {
+                Ok(r2c_jet_const(n, d))
+              }
+            VMeasure(m) => {
+              if !d_finite(m.center_canonical) {
+                return Err(
+                  ctx_diag(ctx, "domain", sp, "方程中出现非有限数值", ""),
+                )
+              }
+              Ok(r2c_jet_const(n, m.center_canonical))
+            }
+            VVar(info) =>
+              Err(
+                ctx_diag(
+                  ctx,
+                  "params",
+                  sp,
+                  "变量 \{info.name} 已声明但尚未赋值,不能作为已知参数；请先赋值或把它列入未知量",
+                  "",
+                ),
+              )
+            VFormula(_) =>
+              Err(ctx_diag(ctx, "params", sp, "公式名不能参与数值运算", ""))
+            _ =>
+              Err(
+                ctx_diag(
+                  ctx,
+                  "params",
+                  sp,
+                  "方程中名称 \{name} 的值不是数值/测量量",
+                  "",
+                ),
+              )
+          }
+        None => {
+          if ctx.formulas.contains(name) {
+            return Err(
+              ctx_diag(ctx, "params", sp, "公式名不能参与数值运算", ""),
+            )
+          }
+          if ascii_eq_ci(name, "pi") {
+            return Ok(r2c_jet_const(n, pi_value()))
+          }
+          if ascii_eq_ci(name, "e") {
+            return Ok(r2c_jet_const(n, d_e()))
+          }
+          match reserved_kind(name) {
+            Some(kind) =>
+              Err(
+                ctx_diag(
+                  ctx,
+                  "undefined",
+                  sp,
+                  "\{name} 是保留的\{kind}名,不能作为变量使用",
+                  "",
+                ),
+              )
+            None =>
+              Err(ctx_diag(ctx, "undefined", sp, "未定义的名称 \{name}", ""))
+          }
+        }
+      }
+    }
+    EBinop(op, l, r, sp) =>
+      match op {
+        "+" | "-" =>
+          match r2c_jet_expr(st, l, locals) {
+            Err(d) => Err(d)
+            Ok(lj) =>
+              match r2c_jet_expr(st, r, locals) {
+                Err(d) => Err(d)
+                Ok(rj) => Ok(r2c_jet_add(lj, rj, if op == "+" { 1.0 } else { -1.0 }))
+              }
+          }
+        "*" =>
+          match r2c_jet_expr(st, l, locals) {
+            Err(d) => Err(d)
+            Ok(lj) =>
+              match r2c_jet_expr(st, r, locals) {
+                Err(d) => Err(d)
+                Ok(rj) => {
+                  let val = lj.v * rj.v
+                  if !d_finite(val) {
+                    return Err(
+                      ctx_diag(ctx, "domain", sp, "乘法结果非有限（溢出）", ""),
+                    )
+                  }
+                  let g : Array[Double] = []
+                  for i in 0..<n {
+                    let gi = rj.v * lj.g[i] + lj.v * rj.g[i]
+                    if !d_finite(gi) {
+                      return Err(
+                        ctx_diag(ctx, "domain", sp, "乘法导数非有限", ""),
+                      )
+                    }
+                    g.push(gi)
+                  }
+                  Ok({ v: val, g })
+                }
+              }
+          }
+        "/" =>
+          match r2c_jet_expr(st, l, locals) {
+            Err(d) => Err(d)
+            Ok(lj) =>
+              match r2c_jet_expr(st, r, locals) {
+                Err(d) => Err(d)
+                Ok(rj) =>
+                  if rj.v == 0.0 {
+                    Err(ctx_diag(ctx, "domain", sp, "除零", "检查分母在迭代点是否为 0"))
+                  } else {
+                    let val = lj.v / rj.v
+                    if !d_finite(val) {
+                      return Err(
+                        ctx_diag(ctx, "domain", sp, "除法结果非有限", ""),
+                      )
+                    }
+                    let g : Array[Double] = []
+                    for i in 0..<n {
+                      let gi = (rj.v * lj.g[i] - lj.v * rj.g[i]) /
+                        (rj.v * rj.v)
+                      if !d_finite(gi) {
+                        return Err(
+                          ctx_diag(ctx, "domain", sp, "除法导数非有限", ""),
+                        )
+                      }
+                      g.push(gi)
+                    }
+                    Ok({ v: val, g })
+                  }
+              }
+          }
+        "^" =>
+          match r2c_jet_expr(st, l, locals) {
+            Err(d) => Err(d)
+            Ok(base) =>
+              match r2c_jet_expr(st, r, locals) {
+                Err(d) => Err(d)
+                Ok(ex) => r2c_jet_pow(ctx, base, ex, sp)
+              }
+          }
+        _ => Err(ctx_diag(ctx, "params", sp, "未知的运算符 \{op}", ""))
+      }
+    ERange(_, _, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "方程中不能使用范围", ""))
+    EEq(_, _, sp) => Err(ctx_diag(ctx, "params", sp, "方程中不能嵌套方程", ""))
+    EBool(_, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "布尔值不能参与数值方程", ""))
+    EMissing(sp) =>
+      Err(ctx_diag(ctx, "params", sp, "缺测值 _ 不能参与数值方程", ""))
+    ECompare(_, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "条件比较不能作为数值方程的一部分", ""))
+    ENot(_, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "逻辑表达式不能参与数值方程", ""))
+    EIter(_, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "迭代器表达式不能参与数值方程", ""))
+    EIndex(_, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "索引表达式不能参与数值方程", ""))
+    EProperty(_, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "属性访问不能参与数值方程", ""))
+    ETable(_, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "表格不能参与数值方程", ""))
+    EArray(_, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "数组不能直接参与数值方程", ""))
+    ECall(name, args, sp) => {
+      let f = r2c_math_canonical(name)
+      let is_math = f
+        is ("sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "ln"
+        | "exp" | "abs" | "min" | "max")
+      if is_math {
+        if f == "min" || f == "max" {
+          // 构造元素列表（允许唯一一维数组参数）
+          let vals : Array[R2Jet] = []
+          if args.length() == 0 {
+            return Err(
+              ctx_diag(ctx, "params", sp, "\{f} 需要至少 1 个参数", ""),
+            )
+          }
+          for a in args {
+            match strip_group(a) {
+              EArray(items, _) => {
+                for it in items {
+                  if strip_group(it) is EArray(_, _) {
+                    return Err(
+                      ctx_diag(ctx, "params", sp, "\{f} 仅支持一维数组/数列", ""),
+                    )
+                  }
+                  match r2c_jet_expr(st, it, locals) {
+                    Err(d) => return Err(d)
+                    Ok(j) => vals.push(j)
+                  }
+                }
+              }
+              _ =>
+                match r2c_jet_expr(st, a, locals) {
+                  Err(d) => return Err(d)
+                  Ok(j) => vals.push(j)
+                }
+            }
+          }
+          if vals.length() == 0 {
+            return Err(
+              ctx_diag(ctx, "params", sp, "\{f} 需要非空一维数列/数组", ""),
+            )
+          }
+          let mut best = 0
+          for i in 1..<vals.length() {
+            if (f == "min" && vals[i].v < vals[best].v) ||
+              (f == "max" && vals[i].v > vals[best].v) {
+              best = i
+            }
+          }
+          // 并列且梯度不同 → 不可导
+          for i in 0..<vals.length() {
+            if i == best {
+              continue
+            }
+            if r2c_near_equal(vals[i].v, vals[best].v) && vals[i].v == vals[best].v {
+              let mut same = true
+              for k in 0..<n {
+                let a1 = vals[best].g[k]
+                let a2 = vals[i].g[k]
+                if d_abs(a1 - a2) > 1.0e-12 * (1.0 + d_abs(a1) + d_abs(a2)) {
+                  same = false
+                }
+              }
+              if !same {
+                return Err(
+                  ctx_diag(
+                    ctx,
+                    "domain",
+                    sp,
+                    "\{f} 在并列点两侧导数不同,不可导;请换初值或改写方程",
+                    "",
+                  ),
+                )
+              }
+            }
+          }
+          return Ok(vals[best])
+        }
+        if args.length() != 1 {
+          return Err(
+            ctx_diag(
+              ctx,
+              "params",
+              sp,
+              "\{f} 需要 1 个参数,收到 \{args.length()} 个",
+              "",
+            ),
+          )
+        }
+        let aj = match r2c_jet_expr(st, args[0], locals) {
+          Err(d) => return Err(d)
+          Ok(j) => j
+        }
+        return r2c_jet_math1(ctx, f, aj, sp)
+      }
+      if ascii_eq_ci(name, "pi") || ascii_eq_ci(name, "e") {
+        return Err(
+          ctx_diag(ctx, "params", sp, "\{name} 是常量,不能作为函数调用", ""),
+        )
+      }
+      if ascii_eq_ci(name, "solve") ||
+        ascii_eq_ci(name, "nsolve") ||
+        ascii_eq_ci(name, "each") ||
+        ascii_eq_ci(name, "scatter") ||
+        ascii_eq_ci(name, "table") {
+        return Err(
+          ctx_diag(ctx, "params", sp, "方程中不能嵌套调用 \{name}", ""),
+        )
+      }
+      match resolve_formula(ctx, name) {
+        Some(def) => {
+          if def.outputs.length() > 0 {
+            return Err(
+              ctx_diag(ctx, "solve", sp, "方程中不能使用带回写的公式", ""),
+            )
+          }
+          if args.length() != def.params.length() {
+            return Err(
+              ctx_diag(
+                ctx,
+                "params",
+                sp,
+                "\{name} 需要 \{def.params.length()} 个参数,收到 \{args.length()} 个",
+                "",
+              ),
+            )
+          }
+          if st.stack.contains(name) {
+            return Err(ctx_diag(ctx, "limit", sp, "检测到递归调用:\{name}", ""))
+          }
+          if st.stack.length() >= 64 {
+            return Err(
+              ctx_diag(ctx, "limit", sp, "公式展开深度超过上限 64", ""),
+            )
+          }
+          let argjets : Array[R2Jet] = []
+          for a in args {
+            match r2c_jet_expr(st, a, locals) {
+              Err(d) => return Err(d)
+              Ok(j) => argjets.push(j)
+            }
+          }
+          let body = match r2c_formula_body_expr(ctx, def, sp) {
+            Err(d) => return Err(d)
+            Ok(b) => b
+          }
+          let nl : Map[String, R2Jet] = Map([])
+          for k, v in locals {
+            nl[k] = v
+          }
+          for i in 0..<def.params.length() {
+            nl[def.params[i]] = argjets[i]
+          }
+          st.stack.push(name)
+          let res = r2c_jet_expr(st, body, nl)
+          let _ = st.stack.pop()
+          res
+        }
+        None =>
+          match r2c_lookup_known(ctx, st.scope, name) {
+            Some(_) =>
+              Err(
+                ctx_diag(ctx, "params", sp, "\{name} 不是公式,不能调用", ""),
+              )
+            None =>
+              Err(ctx_diag(ctx, "undefined", sp, "未定义的名称 \{name}", ""))
+          }
+      }
+    }
+  }
+}
+
+// ===========================================================================
+// 七、nsolve 入口：初值/配置解析、尺度归一化、LM 迭代与结果
+// ===========================================================================
+
+///|
+priv struct R2GuessSpec {
+  name : String
+  guess : Expr?
+  span : Span
+}
+
+///|
+/// nsolve 初值规格解析：
+///   `{x, 0.7}`（单变量；也允许 `{{x,0.7}}`）或 `{{x,2.2},{y,1.1}}`（多变量）；
+///   也允许只给变量名 `{x}` / `x`，此时取外部已知值或默认 0。
+fn r2c_parse_guess_specs(
+  ctx : Ctx,
+  e : Expr,
+  fname : String,
+) -> Result[Array[R2GuessSpec], Diagnostic] {
+  let s = strip_group(e)
+  let specs : Array[R2GuessSpec] = []
+  match s {
+    EVar(n, sp) =>
+      specs.push({ name: n, guess: None, span: sp })
+    EArray(items, sp) => {
+      if items.length() == 0 {
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            sp,
+            "\{fname} 的初值列表不能为空",
+            "单变量：{x, 0.7}；多变量：{{x, 2.2}, {y, 1.1}}",
+          ),
+        )
+      }
+      let all_nested = items.all(fn(it) { strip_group(it) is EArray(_, _) })
+      if all_nested {
+        for it in items {
+          match strip_group(it) {
+            EArray(pair, psp) => {
+              if pair.length() == 0 || pair.length() > 2 {
+                return Err(
+                  ctx_diag(
+                    ctx,
+                    "params",
+                    psp,
+                    "\{fname} 每个初值对写作 {变量, 初值}（初值可省略）",
+                    "例如 {{x, 2.2}, {y, 1.1}}",
+                  ),
+                )
+              }
+              match strip_group(pair[0]) {
+                EVar(n, nsp) => {
+                  if pair.length() == 2 {
+                    let g = strip_group(pair[1])
+                    if g is EArray(_, _) {
+                      return Err(
+                        ctx_diag(
+                          ctx,
+                          "params",
+                          span_of(g),
+                          "\{fname} 的初值必须是数值或测量量，不能是数组",
+                          "",
+                        ),
+                      )
+                    }
+                    specs.push({ name: n, guess: Some(g), span: nsp })
+                  } else {
+                    specs.push({ name: n, guess: None, span: nsp })
+                  }
+                }
+                _ =>
+                  return Err(
+                    ctx_diag(
+                      ctx,
+                      "params",
+                      span_of(pair[0]),
+                      "\{fname} 初值对的第一个元素必须是变量名",
+                      "例如 {{x, 2.2}, {y, 1.1}}",
+                    ),
+                  )
+              }
+            }
+            _ => ()
+          }
+        }
+      } else {
+        // 单变量 [EVar, 初值] 或 [EVar]
+        if items.length() > 2 {
+          return Err(
+            ctx_diag(
+              ctx,
+              "params",
+              sp,
+              "\{fname} 单变量初值写作 {x, 初值}；多变量写作 {{x, 初值}, {y, 初值}}",
+              "例如 nsolve[cos[x]==x, {x, 0.7}]",
+            ),
+          )
+        }
+        match strip_group(items[0]) {
+          EVar(n, nsp) =>
+            if items.length() == 2 {
+              let g = strip_group(items[1])
+              if g is EArray(_, _) {
+                return Err(
+                  ctx_diag(
+                    ctx,
+                    "params",
+                    span_of(g),
+                    "\{fname} 的初值必须是数值或测量量，不能是数组",
+                    "多变量请写作 {{x, 初值}, {y, 初值}}",
+                  ),
+                )
+              }
+              specs.push({ name: n, guess: Some(g), span: nsp })
+            } else {
+              specs.push({ name: n, guess: None, span: nsp })
+            }
+          _ =>
+            return Err(
+              ctx_diag(
+                ctx,
+                "params",
+                span_of(items[0]),
+                "\{fname} 的初值必须从变量名开始",
+                "例如 nsolve[cos[x]==x, {x, 0.7}] 或 {{x, 2.2}, {y, 1.1}}",
+              ),
+            )
+        }
+      }
+    }
+    _ =>
+      return Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span_of(e),
+          "\{fname} 的第二参数需要是 {变量, 初值} 或 {{变量, 初值}, ...}",
+          "例如 nsolve[cos[x]==x, {x, 0.7}]",
+        ),
+      )
+  }
+  // 名称校验
+  let seen : Array[String] = []
+  for sp in specs {
+    if r2c_is_reserved_unknown(sp.name) {
+      return Err(
+        ctx_diag(
+          ctx,
+          "params",
+          sp.span,
+          "\{fname} 的未知量不能是保留名:\{sp.name}",
+          "",
+        ),
+      )
+    }
+    if seen.contains(sp.name) {
+      return Err(
+        ctx_diag(
+          ctx,
+          "params",
+          sp.span,
+          "\{fname} 的未知量重复:\{sp.name}",
+          "每个未知量只列一次",
+        ),
+      )
+    }
+    seen.push(sp.name)
+  }
+  Ok(specs)
+}
+
+///|
+priv struct R2GuessVal {
+  x0 : Double
+  dim : R2Dim
+  atoms : Array[UnitAtom]?
+  uncertain : Bool
+  span : Span
+}
+
+///|
+/// 求初值：若给了初值表达式，走正常表达式求值（不接受引用未知量）；
+/// 未给初值则取外部已赋值/声明单位，默认 0。
+fn r2c_eval_guess(
+  ctx : Ctx,
+  scope : Map[String, Value],
+  spec : R2GuessSpec,
+  unknown : Map[String, Int],
+) -> Result[R2GuessVal, Diagnostic] {
+  match spec.guess {
+    Some(g) => {
+      let gsp = span_of(g)
+      if r2c_expr_has_unknown(ctx, g, unknown, [], 0) {
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            gsp,
+            "初值不能引用未知量；请给出具体数值/带单位量",
+            "例如 {x, 0.7} 或 {t, 1 s}",
+          ),
+        )
+      }
+      let v = match eval_expr(ctx, g, scope) {
+        Err(d) => return Err(d)
+        Ok(v) => v
+      }
+      match v {
+        VInt(i) =>
+          Ok({
+            x0: i.to_double(),
+            dim: r2c_dim_zero(),
+            atoms: None,
+            uncertain: false,
+            span: gsp,
+          })
+        VReal(d) =>
+          if !d_finite(d) {
+            Err(ctx_diag(ctx, "domain", gsp, "初值不是有限实数", ""))
+          } else {
+            Ok({
+              x0: d,
+              dim: r2c_dim_zero(),
+              atoms: None,
+              uncertain: false,
+              span: gsp,
+            })
+          }
+        VMeasure(m) => {
+          let d = match r2c_dim_of_atoms(ctx, m.unit, gsp) {
+            Err(err) => return Err(err)
+            Ok(d) => d
+          }
+          if !d_finite(m.center_canonical) {
+            return Err(ctx_diag(ctx, "domain", gsp, "初值不是有限实数", ""))
+          }
+          Ok({
+            x0: m.center_canonical,
+            dim: d,
+            atoms: Some(m.unit.copy()),
+            uncertain: m.sigma_canonical > 0.0,
+            span: gsp,
+          })
+        }
+        VVar(info) =>
+          Err(
+            ctx_diag(
+              ctx,
+              "params",
+              gsp,
+              "变量 \{info.name} 已声明但尚未赋值,不能作为初值",
+              "请给出具体初值（如 {t, 1 s}）",
+            ),
+          )
+        _ =>
+          Err(
+            ctx_diag(
+              ctx,
+              "params",
+              gsp,
+              "初值必须是数值或测量量",
+              "例如 {x, 0.7} 或 {t, 1 s}",
+            ),
+          )
+      }
+    }
+    None => {
+      // 没有显式初值：按声明/已有值补默认初值
+      match ctx.env.get(spec.name) {
+        Some(VVar(info)) => {
+          let d = match r2c_dim_of_atoms(ctx, info.unit, spec.span) {
+            Err(err) => return Err(err)
+            Ok(d) => d
+          }
+          Ok({
+            x0: 0.0,
+            dim: d,
+            atoms: Some(info.unit.copy()),
+            uncertain: false,
+            span: spec.span,
+          })
+        }
+        Some(VMeasure(m)) => {
+          let d = match r2c_dim_of_atoms(ctx, m.unit, spec.span) {
+            Err(err) => return Err(err)
+            Ok(d) => d
+          }
+          Ok({
+            x0: m.center_canonical,
+            dim: d,
+            atoms: Some(m.unit.copy()),
+            uncertain: m.sigma_canonical > 0.0,
+            span: spec.span,
+          })
+        }
+        Some(VInt(i)) =>
+          Ok({
+            x0: i.to_double(),
+            dim: r2c_dim_zero(),
+            atoms: None,
+            uncertain: false,
+            span: spec.span,
+          })
+        Some(VReal(d)) =>
+          Ok({
+            x0: d,
+            dim: r2c_dim_zero(),
+            atoms: None,
+            uncertain: false,
+            span: spec.span,
+          })
+        _ =>
+          Ok({
+            x0: 0.0,
+            dim: r2c_dim_zero(),
+            atoms: None,
+            uncertain: false,
+            span: spec.span,
+          })
+      }
+    }
+  }
+}
+
+///|
+priv struct R2NsOptions {
+  tol : Double
+  max_iter : Int32
+  cancel : Bool
+  report : Bool
+}
+
+///|
+fn r2c_option_truthy(v : Value) -> Bool? {
+  match v {
+    VBool(b) => Some(b)
+    VInt(i) => Some(i != 0L)
+    VReal(d) =>
+      if d_finite(d) {
+        Some(d != 0.0)
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
+/// nsolve 可选配置：第 3 参起按位置给 tol、maxIter、cancelFlag、reportFlag；
+/// 每项可以是标量，或一维 EArray（多参时按顺序拼接）。尾部可省。
+/// 默认 tol=1e-8、maxIter=100、cancel=false、report=false。
+fn r2c_parse_nsolve_options(
+  ctx : Ctx,
+  args : Array[Expr],
+  scope : Map[String, Value],
+  span : Span,
+) -> Result[R2NsOptions, Diagnostic] {
+  let vals : Array[Value] = []
+  for i in 2..<args.length() {
+    let a = args[i]
+    match strip_group(a) {
+      EArray(items, sp) => {
+        for it in items {
+          if strip_group(it) is EArray(_, _) {
+            return Err(
+              ctx_diag(
+                ctx,
+                "params",
+                sp,
+                "nsolve 的配置必须是一维数组 {tol, maxIter, cancelFlag, reportFlag}",
+                "例如 nsolve[eq, {x, 0.7}, {1e-10, 50}]",
+              ),
+            )
+          }
+          match eval_expr(ctx, it, scope) {
+            Err(d) => return Err(d)
+            Ok(v) => vals.push(v)
+          }
+        }
+      }
+      _ =>
+        match eval_expr(ctx, a, scope) {
+          Err(d) => return Err(d)
+          Ok(v) => vals.push(v)
+        }
+    }
+  }
+  if vals.length() > 4 {
+    return Err(
+      ctx_diag(
+        ctx,
+        "params",
+        span,
+        "nsolve 配置最多 4 项：{tol, maxIter, cancelFlag, reportFlag}",
+        "尾部可省略",
+      ),
+    )
+  }
+  let mut tol = 1.0e-8
+  let mut max_iter : Int32 = 100
+  let mut cancel = false
+  let mut report = false
+  for i in 0..<vals.length() {
+    let v = vals[i]
+    if i == 0 {
+      match v {
+        VInt(x) =>
+          if x > 0L {
+            tol = x.to_double()
+          } else {
+            return Err(
+              ctx_diag(ctx, "params", span, "nsolve 的 tol 必须为正数", ""),
+            )
+          }
+        VReal(x) =>
+          if d_finite(x) && x > 0.0 {
+            tol = x
+          } else {
+            return Err(
+              ctx_diag(ctx, "params", span, "nsolve 的 tol 必须为正的有限数", ""),
+            )
+          }
+        _ =>
+          return Err(
+            ctx_diag(ctx, "params", span, "nsolve 的 tol 必须是正数", ""),
+          )
+      }
+    } else if i == 1 {
+      let mi : Int64? = match v {
+        VInt(x) => Some(x)
+        VReal(x) =>
+          if d_finite(x) && x == x.round() {
+            Some(x.to_int64())
+          } else {
+            None
+          }
+        _ => None
+      }
+      match mi {
+        Some(x) =>
+          if x >= 0L && x <= 1000000L {
+            max_iter = x.to_int()
+          } else {
+            return Err(
+              ctx_diag(
+                ctx,
+                "params",
+                span,
+                "nsolve 的 maxIter 必须在 0..1000000 内",
+                "",
+              ),
+            )
+          }
+        None =>
+          return Err(
+            ctx_diag(
+              ctx,
+              "params",
+              span,
+              "nsolve 的 maxIter 必须是非负整数",
+              "",
+            ),
+          )
+      }
+    } else {
+      match r2c_option_truthy(v) {
+        Some(b) =>
+          if i == 2 {
+            cancel = b
+          } else {
+            report = b
+          }
+        None =>
+          return Err(
+            ctx_diag(
+              ctx,
+              "params",
+              span,
+              if i == 2 {
+                "nsolve 的 cancelFlag 必须是 0/1 或布尔值"
+              } else {
+                "nsolve 的 reportFlag 必须是 0/1 或布尔值"
+              },
+              "",
+            ),
+          )
+      }
+    }
+  }
+  Ok({ tol, max_iter, cancel, report })
+}
+
+///|
+fn r2c_max_abs(a : Array[Double]) -> Double {
+  let mut m = 0.0
+  for x in a {
+    let ax = d_abs(x)
+    if ax > m {
+      m = ax
+    }
+  }
+  m
+}
+
+///|
+/// 在 st.z 处求归一化残差向量 F_i = (LHS-RHS)/S_i。
+fn r2c_eval_f(
+  st : R2NumState,
+  eqs : Array[(Expr, Expr)],
+  row_scale : Array[Double],
+) -> Result[Array[Double], Diagnostic] {
+  let locals : Map[String, R2Jet] = Map([])
+  let out : Array[Double] = []
+  for i in 0..<eqs.length() {
+    let eq = eqs[i]
+    let lj = match r2c_jet_expr(st, eq.0, locals) {
+      Err(d) => return Err(d)
+      Ok(j) => j
+    }
+    let rj = match r2c_jet_expr(st, eq.1, locals) {
+      Err(d) => return Err(d)
+      Ok(j) => j
+    }
+    let f = (lj.v - rj.v) / row_scale[i]
+    if !d_finite(f) {
+      return Err(
+        ctx_diag(
+          st.ctx,
+          "domain",
+          span_of(eq.0),
+          "第 \{i + 1} 个方程的残差不是有限实数（溢出/越域）",
+          "请调整初值或检查方程定义域",
+        ),
+      )
+    }
+    out.push(f)
+  }
+  Ok(out)
+}
+
+///|
+/// 在 st.z 处求归一化残差向量 F 与 Jacobian J[i][j]=∂F_i/∂z_j。
+fn r2c_eval_fj(
+  st : R2NumState,
+  eqs : Array[(Expr, Expr)],
+  row_scale : Array[Double],
+) -> Result[(Array[Double], Array[Array[Double]]), Diagnostic] {
+  let locals : Map[String, R2Jet] = Map([])
+  let f : Array[Double] = []
+  let jac : Array[Array[Double]] = []
+  for i in 0..<eqs.length() {
+    let eq = eqs[i]
+    let lj = match r2c_jet_expr(st, eq.0, locals) {
+      Err(d) => return Err(d)
+      Ok(j) => j
+    }
+    let rj = match r2c_jet_expr(st, eq.1, locals) {
+      Err(d) => return Err(d)
+      Ok(j) => j
+    }
+    let fi = (lj.v - rj.v) / row_scale[i]
+    if !d_finite(fi) {
+      return Err(
+        ctx_diag(
+          st.ctx, "domain", span_of(eq.0), "归一化残差非有限", "",
+        ),
+      )
+    }
+    f.push(fi)
+    let row : Array[Double] = []
+    for j in 0..<st.n {
+      let ji = (lj.g[j] - rj.g[j]) / row_scale[i]
+      if !d_finite(ji) {
+        return Err(
+          ctx_diag(
+            st.ctx,
+            "domain",
+            span_of(eq.0),
+            "Jacobian 元素非有限（可能接近奇异点/越域）",
+            "请调整初值或检查方程",
+          ),
+        )
+      }
+      row.push(ji)
+    }
+    jac.push(row)
+  }
+  Ok((f, jac))
+}
+
+///|
+/// 残差文本（逐式：规范单位实际残差 + 归一化残差）。
+fn r2c_residual_text(f : Array[Double], row_scale : Array[Double]) -> String {
+  let parts : Array[String] = []
+  for i in 0..<f.length() {
+    parts.push(
+      "式" +
+      (i + 1).to_string() +
+      "=" +
+      r2c_fmt(d_abs(f[i]) * row_scale[i]) +
+      "(归一化 " +
+      r2c_fmt(d_abs(f[i])) +
+      ")",
+    )
+  }
+  parts.join("; ")
+}
+
+///|
+/// 尺度向量文本。
+fn r2c_scales_text(a : Array[Double]) -> String {
+  let parts : Array[String] = []
+  for x in a {
+    parts.push(r2c_fmt(x))
+  }
+  "[" + parts.join(", ") + "]"
+}
+
+///|
+priv struct R2LmOutcome {
+  converged : Bool
+  z : Array[Double]
+  f : Array[Double]
+  iterations : Int32
+  reason : String
+  detail : String
+}
+
+///|
+/// Levenberg–Marquardt：在缩放坐标 z 下最小化 0.5||F||²，阻尼步用
+/// Householder QR 解增广最小二乘 min ||[J; sqrt(λ)I] δ + [F;0]||（不显式求逆）。
+/// 收敛判据只看逐式归一化残差；步长小不算成功。
+fn r2c_lm_solve(
+  st : R2NumState,
+  eqs : Array[(Expr, Expr)],
+  row_scale : Array[Double],
+  tol : Double,
+  max_iter : Int32,
+) -> Result[R2LmOutcome, Diagnostic] {
+  let m = eqs.length()
+  let n = st.n
+  let f0 = match r2c_eval_f(st, eqs, row_scale) {
+    Err(d) => return Err(d)
+    Ok(f) => f
+  }
+  let mut f = f0
+  if r2c_max_abs(f) <= tol {
+    return Ok({
+      converged: true,
+      z: st.z.copy(),
+      f,
+      iterations: 0,
+      reason: "",
+      detail: "",
+    })
+  }
+  let mut iterations : Int32 = 0
+  let mut lambda = 1.0e-6
+  let mut reason = ""
+  let mut detail = ""
+  let mut last_domain = ""
+  let mut converged = false
+  let mut done = false
+  while iterations < max_iter && !done {
+    let fj = match r2c_eval_fj(st, eqs, row_scale) {
+      Err(d) => return Err(d)
+      Ok(v) => v
+    }
+    f = fj.0
+    let jac = fj.1
+    if r2c_max_abs(f) <= tol {
+      converged = true
+      break
+    }
+    let mut cost = 0.0
+    for i in 0..<m {
+      cost = cost + 0.5 * f[i] * f[i]
+    }
+    let mut accepted = false
+    let mut tiny = false
+    let mut attempt = 0
+    while attempt < 45 && !accepted {
+      attempt += 1
+      let rows = m + n
+      let aaug : Array[Array[Double]] = []
+      for i in 0..<m {
+        aaug.push(jac[i].copy())
+      }
+      let sl = lambda.sqrt()
+      for j in 0..<n {
+        let row : Array[Double] = Array::make(n, 0.0)
+        row[j] = sl
+        aaug.push(row)
+      }
+      let baug : Array[Double] = Array::make(rows, 0.0)
+      for i in 0..<m {
+        baug[i] = -f[i]
+      }
+      let step = match r2c_lstsq_qr(aaug, baug, rows, n) {
+        Some(v) => v
+        None => {
+          lambda = lambda * 10.0
+          if lambda > 1.0e18 {
+            break
+          }
+          continue
+        }
+      }
+      let mut sn2 = 0.0
+      for j in 0..<n {
+        sn2 = sn2 + step[j] * step[j]
+      }
+      let snorm = sn2.sqrt()
+      if !d_finite(snorm) {
+        lambda = lambda * 10.0
+        if lambda > 1.0e18 {
+          break
+        }
+        continue
+      }
+      let alpha = if snorm > 10.0 { 10.0 / snorm } else { 1.0 }
+      let oldz = st.z.copy()
+      for j in 0..<n {
+        st.z[j] = oldz[j] + alpha * step[j]
+      }
+      match r2c_eval_f(st, eqs, row_scale) {
+        Err(d) => {
+          last_domain = d.message
+          for j in 0..<n {
+            st.z[j] = oldz[j]
+          }
+          lambda = lambda * 10.0
+          if lambda > 1.0e18 {
+            break
+          }
+        }
+        Ok(ft) => {
+          let mut ct = 0.0
+          for i in 0..<m {
+            ct = ct + 0.5 * ft[i] * ft[i]
+          }
+          if d_finite(ct) && ct < cost {
+            accepted = true
+            f = ft
+            iterations = iterations + 1
+            lambda = lambda * 0.25
+            if lambda < 1.0e-15 {
+              lambda = 1.0e-15
+            }
+            let step_taken = alpha * snorm
+            if r2c_max_abs(ft) <= tol {
+              converged = true
+            } else if step_taken <= 1.0e-12 * (1.0 + r2c_max_abs(st.z)) {
+              tiny = true
+            }
+          } else {
+            for j in 0..<n {
+              st.z[j] = oldz[j]
+            }
+            lambda = lambda * 10.0
+            if lambda > 1.0e18 {
+              break
+            }
+          }
+        }
+      }
+    }
+    if converged {
+      break
+    }
+    if accepted {
+      if tiny {
+        reason = "stall"
+        detail = "步长过小但残差未达容差（迭代停滞：可能 Jacobian 奇异、初值在平坦区域、或方程无实根/不相容）"
+        done = true
+      } else if iterations >= max_iter {
+        done = true
+      }
+    } else {
+      reason = "no-step"
+      detail = "无法找到使残差下降的步长（可能处于局部极小、无实根、Jacobian 奇异，或初值越域）"
+      if last_domain != "" {
+        detail = detail + "；试算时曾遇到： " + last_domain
+      }
+      done = true
+    }
+  }
+  // 逐式代回最终残差（独立于步长判据）
+  let final_f = match r2c_eval_f(st, eqs, row_scale) {
+    Err(d) => return Err(d)
+    Ok(f) => f
+  }
+  let ok = r2c_max_abs(final_f) <= tol
+  Ok({
+    converged: ok,
+    z: st.z.copy(),
+    f: final_f,
+    iterations,
+    reason,
+    detail,
+  })
+}
+
+///|
+/// 取消的明确结果（同步内核的边界：不能异步抢占正在执行的迭代）。
+fn r2c_canceled_value() -> Value {
+  VSolution({
+    kind: "canceled",
+    vars: [],
+    free_vars: [],
+    residual: None,
+    iterations: 0,
+    message: "nsolve 已取消（cancelFlag=1 或 maxIter=0）：未执行迭代，未产生任何解或伪根。同步 JS 内核不能异步抢占正在运行的迭代；前端长任务请用 Worker terminate，或把 maxIter 分块设小后重试",
+  })
+}
+
+///|
+/// 构造 nsolve 成功结果：单变量默认标量（reportFlag=1 时也返回 VSolution），
+/// 多变量返回 VSolution(kind="nsolve", state="approximate")。
+fn r2c_nsolve_success_value(
+  ctx : Ctx,
+  st : R2NumState,
+  eqs : Array[(Expr, Expr)],
+  row_scale : Array[Double],
+  f : Array[Double],
+  iterations : Int32,
+  tol : Double,
+  report : Bool,
+  dims : Array[R2Dim],
+  guess_atoms : Array[Array[UnitAtom]?],
+  var_spans : Array[Span],
+  var_names : Array[String],
+  used_measure : Bool,
+  whole_span : Span,
+) -> Result[Value, Diagnostic] {
+  let n = st.n
+  let maxf = r2c_max_abs(f)
+  let vars : Array[SolutionVar] = []
+  for j in 0..<n {
+    // 显示单位：声明单位（非空）优先，其次初值单位，否则规范基本单位。
+    let declared = r2c_declared_atoms(ctx, var_names[j])
+    let disp : Array[UnitAtom]? = match declared {
+      Some(a) =>
+        if a.length() > 0 {
+          Some(a)
+        } else {
+          guess_atoms[j]
+        }
+      None => guess_atoms[j]
+    }
+    let canonical = st.scales[j] * st.z[j]
+    let sv = match r2c_solution_var(
+      ctx,
+      var_names[j],
+      dims[j],
+      canonical,
+      disp,
+      "approximate",
+      var_spans[j],
+    ) {
+      Err(d) => return Err(d)
+      Ok(v) => v
+    }
+    vars.push(sv)
+  }
+  let mut msg = "nsolve 已收敛（status=converged）：迭代 " +
+    iterations.to_string() +
+    " 次；最大归一化残差 " +
+    r2c_fmt(maxf) +
+    " ≤ tol " +
+    r2c_fmt(tol) +
+    "；逐式残差（规范单位；归一化）：" +
+    r2c_residual_text(f, row_scale) +
+    "；各方程尺度 S=" +
+    r2c_scales_text(row_scale) +
+    "。这是初值相关的局部数值解（state=approximate），不保证找到全部根或任意初值都收敛"
+  if used_measure {
+    msg = msg +
+      "；输入含带 ± 不确定度的测量值：按测量中心值求解，不传播不确定度、不伪造解的误差（解不附带不确定度）"
+  }
+  if n == 1 && !report {
+    return Ok(vars[0].value)
+  }
+  let _ = whole_span
+  Ok(
+    VSolution({
+      kind: "nsolve",
+      vars,
+      free_vars: [],
+      residual: Some(maxf),
+      iterations,
+      message: msg,
+    }),
+  )
+}
+
+///|
+/// nsolve 主入口。
+fn r2c_dispatch_nsolve(
+  ctx : Ctx,
+  args : Array[Expr],
+  span : Span,
+  scope : Map[String, Value],
+) -> Result[Value, Diagnostic] {
+  if args.length() < 2 || args.length() > 6 {
+    return Err(
+      ctx_diag(
+        ctx,
+        "params",
+        span,
+        "nsolve 需要 2 个参数（方程, 初值），可选配置 {tol, maxIter, cancelFlag, reportFlag}",
+        "例如 nsolve[cos[x]==x, {x, 0.7}] 或 nsolve[eqs, {{x,2.2},{y,1.1}}, {1e-10, 50}]",
+      ),
+    )
+  }
+  let opts = match r2c_parse_nsolve_options(ctx, args, scope, span) {
+    Err(d) => return Err(d)
+    Ok(o) => o
+  }
+  if opts.cancel || opts.max_iter == 0 {
+    return Ok(r2c_canceled_value())
+  }
+  let eqs = match r2c_parse_eq_list(ctx, args[0], "nsolve") {
+    Err(d) => return Err(d)
+    Ok(v) => v
+  }
+  let specs = match r2c_parse_guess_specs(ctx, args[1], "nsolve") {
+    Err(d) => return Err(d)
+    Ok(v) => v
+  }
+  let n = specs.length()
+  let var_names : Array[String] = []
+  let var_spans : Array[Span] = []
+  let unknown_map : Map[String, Int] = Map([])
+  for i in 0..<n {
+    var_names.push(specs[i].name)
+    var_spans.push(specs[i].span)
+    unknown_map[specs[i].name] = i
+  }
+  // 求初值
+  let gvals : Array[R2GuessVal] = []
+  for i in 0..<n {
+    match r2c_eval_guess(ctx, scope, specs[i], unknown_map) {
+      Err(d) => return Err(d)
+      Ok(g) => gvals.push(g)
+    }
+  }
+  // 带单位的初值作为量纲证据；纯数初值不强制无量纲（由方程推断后再核对）
+  let extra : Array[R2Dim?] = Array::make(n, None)
+  for i in 0..<n {
+    if !r2c_dim_is_zero(gvals[i].dim) {
+      extra[i] = Some(gvals[i].dim)
+    }
+  }
+  // 所有求解入口先做符号量纲检查
+  let inferred = match r2c_infer_dims(
+    ctx, scope, var_names, eqs, extra,
+  ) {
+    Err(d) => return Err(d)
+    Ok(v) => v
+  }
+  let dims = inferred.dims
+  // 初值量纲必须与推断/声明单位一致
+  for j in 0..<n {
+    if !r2c_dim_equal(gvals[j].dim, dims[j]) {
+      let gsp = gvals[j].span
+      let hint = if r2c_dim_is_zero(gvals[j].dim) {
+        "初值是无量纲纯数，但变量应为 " +
+        r2c_dim_label(dims[j]) +
+        "；请写成带单位的初值（如 1 " +
+        unit_display(r2c_dim_atoms(dims[j])) +
+        "）"
+      } else if r2c_dim_is_zero(dims[j]) {
+        "该变量应为无量纲纯数，初值却带单位 " +
+        r2c_dim_label(gvals[j].dim)
+      } else {
+        "请把初值换算为与推断单位一致的量"
+      }
+      return Err(
+        ctx_diag(
+          ctx,
+          "dimension",
+          gsp,
+          "初值量纲与推断不一致：变量 \{var_names[j]} 的量纲应为 " +
+          r2c_dim_label(dims[j]) +
+          "，但初值为 " +
+          r2c_dim_label(gvals[j].dim),
+          hint,
+        ),
+      )
+    }
+  }
+  // 是否使用了带 ± 不确定度的测量值（用于"按中心值求解"标注）
+  let mut used_measure = false
+  for i in 0..<n {
+    if gvals[i].uncertain {
+      used_measure = true
+    }
+  }
+  for eq in eqs {
+    if r2c_expr_uses_uncertain_measure(
+      ctx, eq.0, scope, unknown_map, [], 0,
+    ) ||
+      r2c_expr_uses_uncertain_measure(
+        ctx, eq.1, scope, unknown_map, [], 0,
+      ) {
+      used_measure = true
+    }
+  }
+  // m < n：欠定，nsolve 无唯一解
+  if eqs.length() < n {
+    return Err(
+      ctx_diag(
+        ctx,
+        "solve",
+        span,
+        "nsolve 欠定：方程数 " +
+        eqs.length().to_string() +
+        " 少于未知数 " +
+        n.to_string() +
+        "，无法确定唯一数值解",
+        "请补充方程或固定部分变量；线性欠定系统可用 solve 查看自由变量与通解",
+      ),
+    )
+  }
+  // 归一化：每个未知量独立尺度 scale_j（初值模；初值 0 时取 1），
+  // 每条残差独立尺度 S_i（初值处 |LHS|,|RHS| 的较大者）。
+  let scales : Array[Double] = Array::make(n, 1.0)
+  let z : Array[Double] = Array::make(n, 0.0)
+  for j in 0..<n {
+    let ax = d_abs(gvals[j].x0)
+    let s = if ax > 1.0e-300 { ax } else { 1.0 }
+    scales[j] = s
+    z[j] = gvals[j].x0 / s
+  }
+  // 先在初值处求 LHS/RHS 得到残差尺度
+  let st : R2NumState = {
+    ctx,
+    scope,
+    vars: unknown_map,
+    n,
+    z,
+    scales,
+    stack: [],
+  }
+  let locals : Map[String, R2Jet] = Map([])
+  let row_scale : Array[Double] = []
+  for i in 0..<eqs.length() {
+    let eq = eqs[i]
+    let lj = match r2c_jet_expr(st, eq.0, locals) {
+      Err(d) => return Err(d)
+      Ok(j) => j
+    }
+    let rj = match r2c_jet_expr(st, eq.1, locals) {
+      Err(d) => return Err(d)
+      Ok(j) => j
+    }
+    let mut s = d_abs(lj.v)
+    if d_abs(rj.v) > s {
+      s = d_abs(rj.v)
+    }
+    if !(s > 1.0e-300) {
+      s = 1.0
+    }
+    row_scale.push(s)
+  }
+  let out = match r2c_lm_solve(st, eqs, row_scale, opts.tol, opts.max_iter) {
+    Err(d) => return Err(d)
+    Ok(o) => o
+  }
+  if !out.converged {
+    let why = if out.reason == "stall" || out.reason == "no-step" {
+      out.detail
+    } else {
+      "达到最大迭代次数 " +
+      opts.max_iter.to_string() +
+      " 仍未收敛（残差未达容差；可增大 maxIter、调整初值/尺度，或检查方程是否有实根/是否矛盾）"
+    }
+    return Err(
+      ctx_diag(
+        ctx,
+        "solve",
+        span,
+        "nsolve 未收敛：迭代 " +
+        out.iterations.to_string() +
+        " 次，最大归一化残差 " +
+        r2c_fmt(r2c_max_abs(out.f)) +
+        " 超过 tol " +
+        r2c_fmt(opts.tol) +
+        "；" +
+        why +
+        "；逐式残差（规范单位；归一化）：" +
+        r2c_residual_text(out.f, row_scale) +
+        "；各方程尺度 S=" +
+        r2c_scales_text(row_scale),
+        "这是局部数值求根：结果依赖初值，不保证找全所有根；无实根（如 x^2+1==0）不会伪造实根。可换初值、增大 maxIter 或检查方程尺度/量纲",
+      ),
+    )
+  }
+  // 用最终 z 重建 st.z（已就地更新），构造结果
+  let guess_atoms : Array[Array[UnitAtom]?] = []
+  for j in 0..<n {
+    guess_atoms.push(gvals[j].atoms)
+  }
+  r2c_nsolve_success_value(
+    ctx,
+    st,
+    eqs,
+    row_scale,
+    out.f,
+    out.iterations,
+    opts.tol,
+    opts.report,
+    dims,
+    guess_atoms,
+    var_spans,
+    var_names,
+    used_measure,
+    span,
+  )
+}
 
 ///|
 fn r2_dispatch_solve(
@@ -3343,8 +5247,10 @@ fn r2_dispatch_solve(
 ) -> Result[Value, Diagnostic] {
   if ascii_eq_ci(fname, "solve") {
     r2c_dispatch_solve_linear(ctx, args, span, scope)
+  } else if ascii_eq_ci(fname, "nsolve") {
+    r2c_dispatch_nsolve(ctx, args, span, scope)
   } else {
-    Err(ctx_diag(ctx, "solve", span, "nsolve 尚未接入", ""))
+    Err(ctx_diag(ctx, "solve", span, "未知的求解入口 \{fname}", ""))
   }
 }
 
@@ -3391,7 +5297,9 @@ fn r2c_dispatch_solve_linear(
     }
   }
   // 所有求解入口先做符号量纲检查
-  let inferred = match r2c_infer_dims(ctx, scope, var_names, eqs) {
+  let inferred = match r2c_infer_dims(
+    ctx, scope, var_names, eqs, Array::make(n, None),
+  ) {
     Err(d) => return Err(d)
     Ok(v) => v
   }
