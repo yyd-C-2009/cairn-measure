@@ -54,9 +54,23 @@ pub fn pi_value() -> Double
 
 pub fn protocol_version() -> String
 
+pub fn r2_curve_palette() -> Array[String]
+
+pub fn r2_handle_export_request(String) -> String?
+
+pub fn r2_latex_options_default() -> TableLatexOptions
+
+pub fn r2_run_options_default() -> RunOptions
+
+pub fn r2_sampling_max_samples() -> Int32
+
+pub fn r2_sampling_tolerance() -> Double
+
 pub fn response_is_ok(String) -> Bool
 
 pub fn run_cells(Array[CellInput]) -> RunOutcome
+
+pub fn run_cells_ext(Array[CellInput], RunOptions) -> RunOutcome
 
 pub fn solve_real_roots(Array[Double]) -> SolveResult
 
@@ -104,6 +118,32 @@ pub struct ChartData {
   points : Array[ChartPoint]
   skipped_count : Int32
   skipped_reason : String
+  x_unit : String
+  y_unit : String
+  x_expr : String
+  y_expr : String
+  selection : String
+  source : String
+  skipped : Array[String]
+  x_min : Double?
+  x_max : Double?
+  y_min : Double?
+  y_max : Double?
+  chart_kind : String
+  x_param : String
+  domain_lo : Double?
+  domain_hi : Double?
+  domain_unit : String
+  domain_text : String
+  can_curve : Bool
+  curve_reason : String
+  curves : Array[CurveData]
+  auto_x_min : Double?
+  auto_x_max : Double?
+  auto_y_min : Double?
+  auto_y_max : Double?
+  sampled_window_lo : Double?
+  sampled_window_hi : Double?
 }
 
 pub struct ChartPoint {
@@ -111,6 +151,44 @@ pub struct ChartPoint {
   x : Value
   y : Value
   source : String
+}
+
+pub struct CurveData {
+  id : String
+  name : String
+  expr : String
+  color : String
+  style : String
+  hidden : Bool
+  state : String
+  reason : String
+  param : String
+  domain_lo : Double?
+  domain_hi : Double?
+  domain_unit : String
+  unit : String
+  segments : Array[CurveSegment]
+  sample_count : Int32
+  breaks : Array[String]
+  legend : String
+}
+
+pub struct CurvePoint {
+  x : Double
+  y : Double
+}
+
+pub struct CurveSegment {
+  points : Array[CurvePoint]
+}
+
+pub struct CurveSpec {
+  id : String
+  name : String
+  expr : String
+  color : String
+  style : String
+  hidden : Bool
 }
 
 pub struct Diagnostic {
@@ -148,6 +226,13 @@ pub struct IterState {
   source : String
 }
 
+pub struct LabelInfo {
+  name : String
+  cell_id : String
+  kind : String
+  layer_id : String
+}
+
 pub struct Measure {
   center_canonical : Double
   sigma_canonical : Double
@@ -165,9 +250,30 @@ pub struct NameRead {
   col_end : Int32
 }
 
+pub struct RefHandle {
+  name : String
+  target_cell : String
+  target_kind : String
+  layer_id : String
+  resolved : Bool
+}
+
+pub struct RunOptions {
+  labels : Array[LabelInfo]
+  overlays : Map[String, Array[CurveSpec]]
+  curve_zoom : Map[String, (Double, Double)]
+  sampling : SamplingOptions
+}
+
 pub struct RunOutcome {
   results : Array[CellResult]
   errors : Array[Diagnostic]
+  labels : Array[LabelInfo]
+}
+
+pub struct SamplingOptions {
+  tolerance : Double
+  max_samples : Int32
 }
 
 pub struct SolutionData {
@@ -205,6 +311,9 @@ pub struct TableColumn {
   unit : String
   hidden : Bool
   cells : Array[TableCell]
+  title : String
+  format : String
+  align : String
 }
 
 pub struct TableColumnNode {
@@ -219,6 +328,18 @@ pub struct TableData {
   domain_name : String
   columns : Array[TableColumn]
   row_keys : Array[String]
+  source : String
+  title : String
+}
+
+pub struct TableLatexOptions {
+  mut hidden : Array[String]
+  mut titles : Map[String, String]
+  mut formats : Map[String, String]
+  mut align : Map[String, String]
+  mut uncertainty_digits : Int32
+  notation : String
+  title : String
 }
 
 pub struct TableNode {
@@ -247,6 +368,7 @@ pub enum Value {
   VChart(ChartData)
   VSolution(SolutionData)
   VVar(VarInfo)
+  VRef(RefHandle)
 }
 
 pub struct VarInfo {
