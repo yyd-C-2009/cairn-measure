@@ -3347,6 +3347,605 @@ fn r2c_solve_linear_system(
 }
 
 // ===========================================================================
+// 五之二、一元带量纲多项式（新单变量 solve 的 1–5 次精确根扩展）
+//   旧纯数路径仍走旧 eval_solve；这里只处理带单位/带量纲的一元 2–5 次多项式。
+//   多项式系数取规范单位值，求根后按声明/规范单位还原。
+// ===========================================================================
+
+///|
+priv struct R2PolyState {
+  ctx : Ctx
+  scope : Map[String, Value]
+  vars : Map[String, Int]
+  stack : Array[String]
+}
+
+///|
+fn r2c_poly_trim(a : Array[Double]) -> Array[Double] {
+  let mut n = a.length()
+  while n > 0 && a[n - 1] == 0.0 {
+    n -= 1
+  }
+  let out : Array[Double] = []
+  for i in 0..<n {
+    out.push(a[i])
+  }
+  out
+}
+
+///|
+fn r2c_poly_add(a : Array[Double], b : Array[Double], sign : Double) -> Array[Double] {
+  let n = if a.length() > b.length() { a.length() } else { b.length() }
+  let out : Array[Double] = []
+  for i in 0..<n {
+    let x = if i < a.length() { a[i] } else { 0.0 }
+    let y = if i < b.length() { b[i] } else { 0.0 }
+    out.push(x + sign * y)
+  }
+  out
+}
+
+///|
+fn r2c_poly_has_x(a : Array[Double]) -> Bool {
+  let mut dep = false
+  for i in 1..<a.length() {
+    if a[i] != 0.0 {
+      dep = true
+    }
+  }
+  dep
+}
+
+///|
+fn r2c_poly_mul(
+  ctx : Ctx,
+  a : Array[Double],
+  b : Array[Double],
+  span : Span,
+) -> Result[Array[Double], Diagnostic] {
+  let deg = a.length() + b.length() - 2
+  if deg > 12 {
+    return Err(
+      ctx_diag(
+        ctx,
+        "solve",
+        span,
+        "多项式次数过高（超过一元 5 次精确求根范围）",
+        "高次/非线性方程请用 nsolve 数值求根",
+      ),
+    )
+  }
+  let out : Array[Double] = Array::make(a.length() + b.length() - 1, 0.0)
+  for i in 0..<a.length() {
+    for j in 0..<b.length() {
+      out[i + j] = out[i + j] + a[i] * b[j]
+    }
+  }
+  for c in out {
+    if !d_finite(c) {
+      return Err(ctx_diag(ctx, "domain", span, "多项式系数非有限（溢出）", ""))
+    }
+  }
+  Ok(out)
+}
+
+///|
+/// 把一元表达式化为规范值系数多项式（升序）。仅允许关于未知量的一元多项式；
+/// 其他非线性/越域错误给出定位诊断。
+fn r2c_poly_expr(
+  st : R2PolyState,
+  e : Expr,
+  locals : Map[String, Array[Double]],
+) -> Result[Array[Double], Diagnostic] {
+  let ctx = st.ctx
+  let span = span_of(e)
+  match e {
+    ELitInt(v, _, _) => Ok([v.to_double()])
+    ELitReal(v, _, _) =>
+      if !d_finite(v) {
+        Err(ctx_diag(ctx, "domain", span, "方程中出现非有限数值", ""))
+      } else {
+        Ok([v])
+      }
+    EMeasure(center, _, _, _, atoms, sp, _) => {
+      let f = match unit_factor(atoms) {
+        Err(e2) => return Err(ctx_diag(ctx, "dimension", sp, e2, ""))
+        Ok(f) => f
+      }
+      let c = center * f
+      if !d_finite(c) {
+        return Err(ctx_diag(ctx, "domain", sp, "方程中的测量量换算后非有限", ""))
+      }
+      Ok([c])
+    }
+    EGroup(x, _) => {
+      r2c_poly_expr(st, x, locals)
+    }
+    ENeg(x, _) =>
+      match r2c_poly_expr(st, x, locals) {
+        Err(d) => Err(d)
+        Ok(p) => Ok(p.map(fn(c) { -c }))
+      }
+    EVar(name, sp) => {
+      match locals.get(name) {
+        Some(p) => return Ok(p)
+        None => ()
+      }
+      if st.vars.contains(name) {
+        return Ok([0.0, 1.0])
+      }
+      match r2c_lookup_known(ctx, st.scope, name) {
+        Some(v) =>
+          match v {
+            VInt(i) => Ok([i.to_double()])
+            VReal(d) =>
+              if !d_finite(d) {
+                Err(ctx_diag(ctx, "domain", sp, "方程中出现非有限数值", ""))
+              } else {
+                Ok([d])
+              }
+            VMeasure(m) => {
+              if !d_finite(m.center_canonical) {
+                return Err(
+                  ctx_diag(ctx, "domain", sp, "方程中出现非有限数值", ""),
+                )
+              }
+              Ok([m.center_canonical])
+            }
+            VVar(info) =>
+              Err(
+                ctx_diag(
+                  ctx,
+                  "params",
+                  sp,
+                  "变量 \{info.name} 已声明但尚未赋值,不能作为已知参数；请先赋值或把它列入未知量",
+                  "",
+                ),
+              )
+            VFormula(_) =>
+              Err(ctx_diag(ctx, "params", sp, "公式名不能参与数值运算", ""))
+            _ =>
+              Err(
+                ctx_diag(
+                  ctx,
+                  "params",
+                  sp,
+                  "方程中名称 \{name} 的值不是数值/测量量",
+                  "",
+                ),
+              )
+          }
+        None => {
+          if ctx.formulas.contains(name) {
+            return Err(
+              ctx_diag(ctx, "params", sp, "公式名不能参与数值运算", ""),
+            )
+          }
+          if ascii_eq_ci(name, "pi") {
+            return Ok([pi_value()])
+          }
+          if ascii_eq_ci(name, "e") {
+            return Ok([d_e()])
+          }
+          match reserved_kind(name) {
+            Some(kind) =>
+              Err(
+                ctx_diag(
+                  ctx,
+                  "undefined",
+                  sp,
+                  "\{name} 是保留的\{kind}名,不能作为变量使用",
+                  "",
+                ),
+              )
+            None =>
+              Err(ctx_diag(ctx, "undefined", sp, "未定义的名称 \{name}", ""))
+          }
+        }
+      }
+    }
+    EBinop(op, l, r, sp) =>
+      match op {
+        "+" | "-" =>
+          match r2c_poly_expr(st, l, locals) {
+            Err(d) => Err(d)
+            Ok(lp) =>
+              match r2c_poly_expr(st, r, locals) {
+                Err(d) => Err(d)
+                Ok(rp) =>
+                  Ok(r2c_poly_add(lp, rp, if op == "+" { 1.0 } else { -1.0 }))
+              }
+          }
+        "*" =>
+          match r2c_poly_expr(st, l, locals) {
+            Err(d) => Err(d)
+            Ok(lp) =>
+              match r2c_poly_expr(st, r, locals) {
+                Err(d) => Err(d)
+                Ok(rp) => r2c_poly_mul(ctx, lp, rp, sp)
+              }
+          }
+        "/" =>
+          match r2c_poly_expr(st, l, locals) {
+            Err(d) => Err(d)
+            Ok(lp) =>
+              match r2c_poly_expr(st, r, locals) {
+                Err(d) => Err(d)
+                Ok(rp) =>
+                  if r2c_poly_has_x(rp) {
+                    Err(
+                      r2c_nl_solve_diag(ctx, sp, "未知量出现在分母（分式非线性）"),
+                    )
+                  } else if rp.length() == 0 || rp[0] == 0.0 {
+                    Err(ctx_diag(ctx, "domain", sp, "方程中出现除零", ""))
+                  } else {
+                    let c = rp[0]
+                    Ok(lp.map(fn(x) { x / c }))
+                  }
+              }
+          }
+        "^" => {
+          let base = match r2c_poly_expr(st, l, locals) {
+            Err(d) => return Err(d)
+            Ok(p) => p
+          }
+          let mut dynamic = r2c_expr_has_unknown(ctx, r, st.vars, [], 0)
+          if !dynamic {
+            for nm, _ in locals {
+              if r2c_expr_mentions_var(ctx, r, nm, 0) {
+                dynamic = true
+              }
+            }
+          }
+          if dynamic {
+            return Err(
+              r2c_nl_solve_diag(ctx, sp, "幂指数含未知量/形参（非线性）"),
+            )
+          }
+          let k = match r2c_try_const_number(ctx, r, st.scope) {
+            Some(k) => k
+            None =>
+              return Err(
+                r2c_nl_solve_diag(ctx, sp, "幂指数无法确定为常数（非线性）"),
+              )
+          }
+          let mx = if d_abs(k) > 1.0 { d_abs(k) } else { 1.0 }
+          let rounded = k.round()
+          if d_abs(k - rounded) > 1.0e-9 * mx {
+            if r2c_poly_has_x(base) {
+              return Err(
+                r2c_nl_solve_diag(ctx, sp, "未知量的非整数次幂（非线性）"),
+              )
+            }
+            let b0 = if base.length() > 0 { base[0] } else { 0.0 }
+            match d_pow(b0, k) {
+              Err(s) => return Err(ctx_diag(ctx, "domain", sp, s, ""))
+              Ok(v) =>
+                if !d_finite(v) {
+                  return Err(ctx_diag(ctx, "domain", sp, "幂结果非有限", ""))
+                } else {
+                  return Ok([v])
+                }
+            }
+          }
+          let ki = rounded.to_int64()
+          if ki == 0L {
+            return Ok([1.0])
+          }
+          if ki < 0L {
+            if r2c_poly_has_x(base) {
+              return Err(
+                r2c_nl_solve_diag(ctx, sp, "未知量的负次幂（分式非线性）"),
+              )
+            }
+            let b0 = if base.length() > 0 { base[0] } else { 0.0 }
+            match d_pow(b0, k) {
+              Err(s) => return Err(ctx_diag(ctx, "domain", sp, s, ""))
+              Ok(v) =>
+                if !d_finite(v) {
+                  return Err(ctx_diag(ctx, "domain", sp, "幂结果非有限", ""))
+                } else {
+                  return Ok([v])
+                }
+            }
+          }
+          if ki > 8L {
+            return Err(
+              ctx_diag(
+                ctx,
+                "solve",
+                sp,
+                "多项式次数过高（未知量次数 " +
+                ki.to_string() +
+                " 超出精确求根范围）",
+                "高次/非线性方程请用 nsolve 数值求根",
+              ),
+            )
+          }
+          let mut result : Array[Double] = [1.0]
+          let mut idx = 0
+          while idx < ki.to_int() {
+            result = match r2c_poly_mul(ctx, result, base, sp) {
+              Err(d) => return Err(d)
+              Ok(p) => p
+            }
+            idx += 1
+          }
+          Ok(result)
+        }
+        _ => Err(ctx_diag(ctx, "params", sp, "未知的运算符 \{op}", ""))
+      }
+    ERange(_, _, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "方程中不能使用范围", ""))
+    EEq(_, _, sp) => Err(ctx_diag(ctx, "params", sp, "方程中不能嵌套方程", ""))
+    EBool(_, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "布尔值不能参与数值方程", ""))
+    EMissing(sp) =>
+      Err(ctx_diag(ctx, "params", sp, "缺测值 _ 不能参与数值方程", ""))
+    ECompare(_, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "条件比较不能作为数值方程的一部分", ""))
+    ENot(_, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "逻辑表达式不能参与数值方程", ""))
+    EIter(_, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "迭代器表达式不能参与数值方程", ""))
+    EIndex(_, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "索引表达式不能参与数值方程", ""))
+    EProperty(_, _, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "属性访问不能参与数值方程", ""))
+    ETable(_, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "表格不能参与数值方程", ""))
+    EArray(_, sp) =>
+      Err(ctx_diag(ctx, "params", sp, "数组不能直接参与数值方程", ""))
+    ECall(name, args, sp) => {
+      let f = r2c_math_canonical(name)
+      let is_math = f
+        is ("sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "ln"
+        | "exp" | "abs" | "min" | "max")
+      if is_math {
+        let vals : Array[Double] = []
+        if f == "min" || f == "max" {
+          if args.length() == 0 {
+            return Err(
+              ctx_diag(ctx, "params", sp, "\{f} 需要至少 1 个参数", ""),
+            )
+          }
+          for a in args {
+            match strip_group(a) {
+              EArray(items, _) => {
+                for it in items {
+                  if strip_group(it) is EArray(_, _) {
+                    return Err(
+                      ctx_diag(
+                        ctx, "params", sp, "\{f} 仅支持一维数组/数列", "",
+                      ),
+                    )
+                  }
+                  let p = match r2c_poly_expr(st, it, locals) {
+                    Err(d) => return Err(d)
+                    Ok(p) => p
+                  }
+                  if r2c_poly_has_x(p) {
+                    return Err(
+                      r2c_nl_solve_diag(
+                        ctx, sp, "\{f} 内含未知量（分段非线性）",
+                      ),
+                    )
+                  }
+                  vals.push(if p.length() > 0 { p[0] } else { 0.0 })
+                }
+              }
+              _ => {
+                let p = match r2c_poly_expr(st, a, locals) {
+                  Err(d) => return Err(d)
+                  Ok(p) => p
+                }
+                if r2c_poly_has_x(p) {
+                  return Err(
+                    r2c_nl_solve_diag(
+                      ctx, sp, "\{f} 内含未知量（分段非线性）",
+                    ),
+                  )
+                }
+                vals.push(if p.length() > 0 { p[0] } else { 0.0 })
+              }
+            }
+          }
+          let v = match r2c_const_math_value(ctx, vals, f, sp) {
+            Err(d) => return Err(d)
+            Ok(v) => v
+          }
+          return Ok([v])
+        }
+        if args.length() != 1 {
+          return Err(
+            ctx_diag(
+              ctx,
+              "params",
+              sp,
+              "\{f} 需要 1 个参数,收到 \{args.length()} 个",
+              "",
+            ),
+          )
+        }
+        let p = match r2c_poly_expr(st, args[0], locals) {
+          Err(d) => return Err(d)
+          Ok(p) => p
+        }
+        if r2c_poly_has_x(p) {
+          return Err(
+            r2c_nl_solve_diag(ctx, sp, "\{f} 内含未知量（非线性函数）"),
+          )
+        }
+        let v = match r2c_const_math_value(
+          ctx,
+          [if p.length() > 0 { p[0] } else { 0.0 }],
+          f,
+          sp,
+        ) {
+          Err(d) => return Err(d)
+          Ok(v) => v
+        }
+        return Ok([v])
+      }
+      if ascii_eq_ci(name, "pi") || ascii_eq_ci(name, "e") {
+        return Err(
+          ctx_diag(ctx, "params", sp, "\{name} 是常量,不能作为函数调用", ""),
+        )
+      }
+      if ascii_eq_ci(name, "solve") ||
+        ascii_eq_ci(name, "nsolve") ||
+        ascii_eq_ci(name, "each") ||
+        ascii_eq_ci(name, "scatter") ||
+        ascii_eq_ci(name, "table") {
+        return Err(
+          ctx_diag(ctx, "params", sp, "方程中不能嵌套调用 \{name}", ""),
+        )
+      }
+      match resolve_formula(ctx, name) {
+        Some(def) => {
+          if def.outputs.length() > 0 {
+            return Err(
+              ctx_diag(ctx, "solve", sp, "方程中不能使用带回写的公式", ""),
+            )
+          }
+          if args.length() != def.params.length() {
+            return Err(
+              ctx_diag(
+                ctx,
+                "params",
+                sp,
+                "\{name} 需要 \{def.params.length()} 个参数,收到 \{args.length()} 个",
+                "",
+              ),
+            )
+          }
+          if st.stack.contains(name) {
+            return Err(ctx_diag(ctx, "limit", sp, "检测到递归调用:\{name}", ""))
+          }
+          if st.stack.length() >= 64 {
+            return Err(
+              ctx_diag(ctx, "limit", sp, "公式展开深度超过上限 64", ""),
+            )
+          }
+          let argpolys : Array[Array[Double]] = []
+          for a in args {
+            match r2c_poly_expr(st, a, locals) {
+              Err(d) => return Err(d)
+              Ok(p) => argpolys.push(p)
+            }
+          }
+          let body = match r2c_formula_body_expr(ctx, def, sp) {
+            Err(d) => return Err(d)
+            Ok(b) => b
+          }
+          let nl : Map[String, Array[Double]] = Map([])
+          for k, v in locals {
+            nl[k] = v
+          }
+          for i in 0..<def.params.length() {
+            nl[def.params[i]] = argpolys[i]
+          }
+          st.stack.push(name)
+          let res = r2c_poly_expr(st, body, nl)
+          let _ = st.stack.pop()
+          res
+        }
+        None =>
+          match r2c_lookup_known(ctx, st.scope, name) {
+            Some(_) =>
+              Err(
+                ctx_diag(ctx, "params", sp, "\{name} 不是公式,不能调用", ""),
+              )
+            None =>
+              Err(ctx_diag(ctx, "undefined", sp, "未定义的名称 \{name}", ""))
+          }
+      }
+    }
+  }
+}
+
+///|
+/// 尝试把新单变量、带量纲的方程按一元 2–5 次多项式精确求根。
+/// Ok(None) 表示不是 2–5 次多项式（由调用方继续线性引擎/给出非线性诊断）；
+/// Err 为具体诊断（越域、次数过高、求根失败等）。
+fn r2c_try_solve_unit_poly(
+  ctx : Ctx,
+  scope : Map[String, Value],
+  var_name : String,
+  var_span : Span,
+  eq : (Expr, Expr),
+  dim : R2Dim,
+  eq_span : Span,
+) -> Result[Value?, Diagnostic] {
+  let vars : Map[String, Int] = Map([])
+  vars[var_name] = 0
+  let st : R2PolyState = {
+    ctx,
+    scope,
+    vars,
+    stack: [],
+  }
+  let locals : Map[String, Array[Double]] = Map([])
+  let lp = match r2c_poly_expr(st, eq.0, locals) {
+    Err(d) => return Err(d)
+    Ok(p) => p
+  }
+  let rp = match r2c_poly_expr(st, eq.1, locals) {
+    Err(d) => return Err(d)
+    Ok(p) => p
+  }
+  let diff = r2c_poly_trim(r2c_poly_add(lp, rp, -1.0))
+  let deg = diff.length() - 1
+  if deg < 2 {
+    return Ok(None)
+  }
+  if deg > 5 {
+    return Err(
+      ctx_diag(
+        ctx,
+        "solve",
+        eq_span,
+        "仅支持一至五次多项式,当前为 " + deg.to_string() + " 次",
+        "高次/非线性方程请用 nsolve 数值求根",
+      ),
+    )
+  }
+  let roots : Array[Double] = match solve_real_roots(diff) {
+    SR(rs) => rs
+    SRIdentity =>
+      return Err(
+        ctx_diag(
+          ctx, "solve", eq_span, "解不唯一", "这是一个恒等式（所有系数为 0）",
+        ),
+      )
+    SRFail(msg) => return Err(ctx_diag(ctx, "solve", eq_span, msg, ""))
+  }
+  let sorted = sort_doubles(roots)
+  let vals : Array[Value] = []
+  for r in sorted {
+    let v = match r2c_value_from_canonical(
+      ctx,
+      dim,
+      r,
+      r2c_declared_atoms(ctx, var_name),
+      var_span,
+      var_name,
+    ) {
+      Err(d) => return Err(d)
+      Ok(v) => v
+    }
+    vals.push(v)
+  }
+  if vals.length() == 0 {
+    Ok(Some(VSeq([])))
+  } else if vals.length() == 1 {
+    Ok(Some(vals[0]))
+  } else {
+    Ok(Some(VSeq(vals)))
+  }
+}
+
+// ===========================================================================
 // 六、nsolve：前向自动微分(Jet) 求残差与解析 Jacobian
 // ===========================================================================
 
@@ -5340,6 +5939,31 @@ fn r2c_dispatch_solve_linear(
             }
           }
         }
+      }
+    }
+  }
+  // 新单变量、带量纲且非线性：尝试 2–5 次多项式精确求根（系数取规范单位）；
+  // 线性情形仍走线性引擎，其他非线性报 solve 并建议 nsolve。
+  if n == 1 && eqs.length() == 1 && has_unit_node {
+    let is_linear = match r2c_extract_linear_system(
+      ctx, scope, var_names, eqs,
+    ) {
+      Ok(_) => true
+      Err(_) => false
+    }
+    if !is_linear {
+      match r2c_try_solve_unit_poly(
+        ctx,
+        scope,
+        var_names[0],
+        var_spans[0],
+        eqs[0],
+        dims[0],
+        span_of(eqs[0].0),
+      ) {
+        Err(d) => return Err(d)
+        Ok(Some(v)) => return Ok(v)
+        Ok(None) => ()
       }
     }
   }

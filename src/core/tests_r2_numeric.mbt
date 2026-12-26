@@ -666,13 +666,14 @@ test "R2C 线性: 非线性报 solve 并建议 nsolve; 重复未知量/保留名
   let d2 = r2c_expect_solve_err(ctx, [eq2], ["x", "y"])
   assert_eq(d2.code, "solve")
   assert_true(d2.message.contains("nsolve"))
-  // 单变量带量纲的非线性 → solve 诊断并建议 nsolve
+  // 单变量带量纲的非线性（abs 含未知量）→ solve 诊断并建议 nsolve
   let eq3 = r2c_eqn(
-    r2c_op("^", r2c_v("x"), r2c_i(2L)),
-    EMeasure(4.0, None, "4", "", [{ name: "m", power: 2 }], r2c_test_span(), 1),
+    ECall("abs", [r2c_v("x")], r2c_test_span()),
+    r2c_meas(2.0, None, r2c_atom("m")),
   )
   let d3 = r2c_expect_solve_err(ctx, [eq3], ["x"])
   assert_eq(d3.code, "solve")
+  assert_true(d3.message.contains("nsolve"))
   // 重复未知量
   let d4 = r2c_expect_solve_err(
     ctx, [r2c_eqn(r2c_v("x"), r2c_i(1L))], ["x", "x"],
@@ -1281,6 +1282,118 @@ test "R2C nsolve: 初值带 ± 不确定度 → 自动 VSolution 标注按中心
     Ok(v) => abort("方程含 ± 应返回 VSolution, 实际: " + value_debug(v))
     Err(d) => abort("方程含 ± nsolve 失败: " + d.message)
   }
+}
+
+///|
+test "R2C 线性: 新单变量带量纲 2–5 次多项式精确根 + 单位还原" {
+  // x^2 == 4 m^2 → -2 m, 2 m（无声明 → 规范单位 m）
+  let ctx = t_ctx_for_test()
+  let eq = r2c_eqn(
+    r2c_op("^", r2c_v("x"), r2c_i(2L)),
+    EMeasure(4.0, None, "4", "", [{ name: "m", power: 2 }], r2c_test_span(), 1),
+  )
+  match r2c_run_solve(ctx, [eq], ["x"]) {
+    Ok(VSeq(items)) => {
+      assert_eq(items.length(), 2)
+      let r0 = match items[0] {
+        VMeasure(m) => m
+        _ => abort("单位根应为 VMeasure")
+      }
+      let r1 = match items[1] {
+        VMeasure(m) => m
+        _ => abort("单位根应为 VMeasure")
+      }
+      let (c0, s0, u0) = m_display(r0)
+      let (c1, s1, u1) = m_display(r1)
+      assert_true(r2c_close(c0, -2.0, 1.0e-12))
+      assert_true(r2c_close(c1, 2.0, 1.0e-12))
+      assert_true(s0 == 0.0)
+      assert_true(s1 == 0.0)
+      assert_eq(u0, "m")
+      assert_eq(u1, "m")
+    }
+    Ok(v) => abort("x^2==4 m^2 应返回两个 VMeasure 根, 实际: " + value_debug(v))
+    Err(d) => abort("带单位 x^2==4 m^2 失败: " + d.message)
+  }
+  // 声明 @cm → 显示为 ±200 cm
+  let ctx2 = t_ctx_for_test()
+  r2c_declare(ctx2, "x", r2c_atom("cm"), "cm")
+  let eq2 = r2c_eqn(
+    r2c_op("^", r2c_v("x"), r2c_i(2L)),
+    EMeasure(4.0, None, "4", "", [{ name: "m", power: 2 }], r2c_test_span(), 1),
+  )
+  match r2c_run_solve(ctx2, [eq2], ["x"]) {
+    Ok(VSeq(items)) => {
+      assert_eq(items.length(), 2)
+      let r0 = match items[0] {
+        VMeasure(m) => m
+        _ => abort("根应为 VMeasure")
+      }
+      let (c0, _, u0) = m_display(r0)
+      assert_true(r2c_close(c0, -200.0, 1.0e-9))
+      assert_eq(u0, "cm")
+    }
+    _ => abort("声明 @cm 后应返回 VMeasure 根序列")
+  }
+  // x^3 == 8 m^3 → 2 m 单根
+  let ctx3 = t_ctx_for_test()
+  let eq3 = r2c_eqn(
+    r2c_op("^", r2c_v("x"), r2c_i(3L)),
+    EMeasure(8.0, None, "8", "", [{ name: "m", power: 3 }], r2c_test_span(), 1),
+  )
+  match r2c_run_solve(ctx3, [eq3], ["x"]) {
+    Ok(VMeasure(m)) => {
+      let (c, s, u) = m_display(m)
+      assert_true(r2c_close(c, 2.0, 1.0e-9))
+      assert_true(s == 0.0)
+      assert_eq(u, "m")
+    }
+    Ok(v) => abort("x^3==8 m^3 应返回单根 VMeasure, 实际: " + value_debug(v))
+    Err(d) => abort("带单位立方失败: " + d.message)
+  }
+  // (x + 1 m)^2 == 0 → 重根 -1 m
+  let ctx4 = t_ctx_for_test()
+  let eq4 = r2c_eqn(
+    r2c_op(
+      "+",
+      r2c_op(
+        "+",
+        r2c_op("^", r2c_v("x"), r2c_i(2L)),
+        r2c_op("*", r2c_meas(2.0, None, r2c_atom("m")), r2c_v("x")),
+      ),
+      EMeasure(1.0, None, "1", "", [{ name: "m", power: 2 }], r2c_test_span(), 1),
+    ),
+    r2c_meas(0.0, None, [{ name: "m", power: 2 }]),
+  )
+  match r2c_run_solve(ctx4, [eq4], ["x"]) {
+    Ok(VMeasure(m)) => {
+      let (c, _, u) = m_display(m)
+      assert_true(r2c_close(c, -1.0, 1.0e-8))
+      assert_eq(u, "m")
+    }
+    Ok(v) => abort("重根应返回单根 VMeasure, 实际: " + value_debug(v))
+    Err(d) => abort("带单位重根失败: " + d.message)
+  }
+  // x^2 == -4 m^2 → 无实根 → 空序列（旧多项式行为）
+  let ctx5 = t_ctx_for_test()
+  let eq5 = r2c_eqn(
+    r2c_op("^", r2c_v("x"), r2c_i(2L)),
+    r2c_meas(-4.0, None, [{ name: "m", power: 2 }]),
+  )
+  match r2c_run_solve(ctx5, [eq5], ["x"]) {
+    Ok(VSeq(items)) => assert_eq(items.length(), 0)
+    Ok(v) => abort("无实根应为空序列, 实际: " + value_debug(v))
+    Err(d) => abort("带单位无实根失败: " + d.message)
+  }
+  // 六次带单位：次数过高 → solve 诊断
+  let ctx6 = t_ctx_for_test()
+  let eq6 = r2c_eqn(
+    r2c_op("^", r2c_v("x"), r2c_i(6L)),
+    r2c_meas(1.0, None, [{ name: "m", power: 6 }]),
+  )
+  let d6 = r2c_expect_solve_err(ctx6, [eq6], ["x"])
+  assert_eq(d6.code, "solve")
+  assert_true(d6.message.contains("一至五次"))
 }
 
 ///|

@@ -38,18 +38,226 @@ moon 生成的 `src/core/pkg.generated.mbti`。
   （取消用 `canceled`）；`vars[i].state` 取 `unique/free/approximate`；自由变量给
   特解（自由变量取 0）并列入 `free_vars`，message 给参数式。
 
-## 2. 完成项（随实现更新）
+## 2. 完成项
 
-（待实现完成后回填，绝不把未跑当通过）
+### 2.1 扩展数学函数（`a_math.mbt` + `r2_numeric.mbt::r2_eval_math`）
 
-## 3. 测试与命令
+- `min, max, abs, ln, exp, sin, cos, tan, asin, acos, atan` 全部接入；`pi`、`sqrt`
+  旧行为保留；`e` 常量由 A 的 `EVar("e")` 处理，C 侧 `d_e()=2.718281828459045`，
+  并在求解器自己的方程求值中识别 `EVar("e")`。
+- 数值函数用 core `@math`（项目已有依赖，无外部库/联网）；旧 `d_exp/d_ln/trig_sin/trig_cos`
+  与旧 `eval_math_fn` 未删未改，旧测试全过。
+- 量纲：`ln/exp/sin/cos/tan/asin/acos/atan` 只接受无量纲（否则 `dimension`）；`abs`
+  保留单位；`min/max` 各项必须同量纲（不同 → `dimension`）；`sqrt` 沿用“各量纲指数偶数”
+  的旧规则（奇数 → `dimension`）。
+- 一阶传播：对测量量 `center=f(μ)`，每个源贡献 `c_i` 传播为 `f'(μ)·c_i`（同源先合并再
+  整体乘导数），`sigma=sqrt(Σ c_i²)`；不新建合成源、不丢源。覆盖 `abs`（sign）、
+  `ln`（1/x）、`exp`（exp）、`tan`（sec²）、`asin/acos`（±1/sqrt(1-x²)）、`atan`
+  （1/(1+x²)）。`sqrt/sin/cos` 仍走旧 `m_sqrt/m_sin/m_cos`。
+- 不可导/奇异点明确 `domain` 诊断，不悄悄丢误差：`abs(x=0)` 且 `sigma>0`；
+  `tan` 在 `|cos x|≤1e-12` 的极点；`asin/acos` 在 ±1 边界且 `sigma>0`；
+  `ln(x≤0)`；`sqrt(0)` 且 `sigma>0`（旧 `m_sqrt` 已有）；反三角越界。
+  精确边界且 `sigma=0`（如 `asin[1]=π/2`）允许。
+- `min/max`：一个非空一维数组/数列，或多个同量纲标量；返回被选中的**原始项**
+  （保留显示单位与测量源；纯整数保留 `VInt`）。并列（相对容差 1e-12）且误差来源不同
+  （两组带误差测量的源指纹/σ 不同，或一组有误差一组无误差）→ 明确 `domain` 诊断
+  “极值并列且误差来源不同”；两边都无不确定度的并列不报错；`min[a,a]` 同源并列可算。
+  数组 2D/空/嵌套、参数形状错误 → `params`。
+- 数组广播：`VSeq` 保持旧逐项行为；`VArray` 逐项广播并保留 `shape/row_keys/source`
+  （依赖 B 的 `ArrayData` 字段；B 合并后需复测；`min/max` 另有直接按 `EArray` 逐项
+  求值路径，不依赖 B 的数组求值钩子）。
 
-（待回填）
+### 2.2 符号量纲推断（所有新求解入口先做）
 
-## 4. 与 A/B 接线、待集成端到端矩阵
+- 量纲 = `(m,kg,s)` 指数向量；未知量量纲为未知元，表达式量纲为“常数 + Σ 有理数·D_j”
+  的仿射式；加减同量纲、等式两侧同量纲、乘除指数相加减、幂指数无量纲、非整数幂/变量
+  指数要求底数无量纲、`sqrt` 指数减半且参数各分量必须偶数、`ln/exp/三角/反三角` 参数
+  无量纲、`abs` 保量纲、`min/max` 同量纲。
+- 约束用自实现有理数 RREF（部分主元）求解；矛盾定位到具体约束（`left/right` 求值后
+  给出“左侧 m，右侧 s”并带 Span）。`d==3 s` 且 `d @m` → `dimension`。
+- 未知量量纲证据：`var x @单位` 声明（`VVar(info)`）、已赋值 `VMeasure`（env），以及
+  nsolve 中带单位的初值（仅非零量纲才作为约束）；其余由方程推断。**纯数问题**（无任何
+  带量纲证据）自由量纲默认无量纲；含带量纲证据却推断不出 → `dimension` 并提示
+  `var t @单位` 补声明。推断结果量纲指数必须为整数，否则 `dimension`。
+- 用户纯公式按动态作用域内联展开到量纲层（参数绑定形参量纲、递归/深度 64 保护、
+  带回写公式拒绝）。
+- 兼容 A 的两种方程节点：`EEq` 与单 `==` 的 `ECompare`；对嵌套 `EArray` 做展开。
 
-（待回填）
+### 2.3 线性方程组 solve（`r2_numeric.mbt` + `solver.mbt`）
 
-## 5. 已知边界
+- 入口：
+  - 旧 `solve[eq, var]`（第二参非 EArray）原样走 `interp.mbt::eval_solve`，全部旧行为
+    （1–5 次 Sturm 精确根、公式多项式、旧错误）逐字保留；旧测试 75 全过。
+  - 新 `solve[{eqs},{vars}]`（任一方为 EArray）：先量纲推断；单变量纯数时先判是否线性，
+    线性/退化情形（含 `0==1`、`0*x==0`）走线性引擎（无解/欠定返回结构化解）；非线性
+    1–5 次纯多项式用旧 `eval_solve` 精确根路径；>5 次保留旧次数诊断；非多项式报
+    `solve` 并建议 nsolve。
+  - 新单变量**带量纲**：线性走线性引擎；非线性 2–5 次多项式走新增单位感知多项式
+    （`r2c_poly_expr`：系数取规范单位、只允许一元多项式；求根用旧 `solve_real_roots`
+    精确 Sturm），根按声明/规范单位还原（如 `x^2==4 m^2` → `-2 m, 2 m`；`var x @cm`
+    → `±200 cm`；`x^3==8 m^3` → `2 m`；重根只列一次；无实根 → 空序列）；>5 次报 solve；
+    含 `abs/sin/...` 等未知量非线性报 solve 并建议 nsolve。
+- 线性化：把每个方程化为 `常数 + Σ a_j·x_j`（x_j 为规范值，单位已换算到 m/kg/s）；
+  未知量二次以上/在分母/在非线性函数内/分段 min/max 含未知量 → `solve` 诊断建议
+  nsolve；公式按动态作用域内联；`abs/min/max/sqrt/...` 仅允许常量参数。
+- 结构识别（`solver.mbt::r2c_linear_analyze`）：
+  - 行均衡（按 `max(|A_ij|,|b_i|)`）、列均衡（按列最大模）；RREF 部分主元；秩容差
+    `1e-13`（均衡后相对）。**不显式求逆、不做最小二乘**。
+  - 仅剩零行且 `|b|>tol` → `inconsistent`；自由列非空且相容 → `underdetermined`；
+    否则 `unique`。相容超定取满秩主元行解并**逐式代回全部原方程**验证。
+  - 矛盾：`VSolutions(kind="inconsistent", vars=[], residual=不一致量, message=...)`。
+  - 欠定：`kind="underdetermined"`，`free_vars` 列出非主元变量；主元变量给特解
+    （自由变量取 0），自由变量 `value` 为 0（带正确单位）、`state="free"`；message 含
+    RREF 还原出的通解参数式（如 `x = 2 - 1*y`）。
+  - 唯一：单变量 → 标量（`VReal` 或带声明/推断单位的 `VMeasure(sigma=0)`）；多变量 →
+    `VSolution(kind="unique", vars state="unique")`，`residual` 为相对后向误差。
+  - 病态：`n≤12` 精确求 `||K^{-1}||_1`（逐单位向量解，仅条件数诊断，不返回逆矩阵）；
+    更大规模用 Hager 1-范数估计（均匀+交替两初值取最大）；阈值 `cond>1e10`，或原方程
+    代回相对后向误差 `>1e-7` → `kind="ill-posed"`（vars 为空，message 含条件数/建议），
+    不返回看似精确的解。
+- 结果单位还原：显示单位优先 `var` 声明/已赋值 `VMeasure`，否则规范基本单位；
+  `VMeasure` 的 sigma=0、sources 为空（**不伪造不确定度**）；带 ± 测量输入按中心值
+  求解并在 message 标注。
+- 未知量仅在求解器局部（不写 env/scope）；`SolutionData` 字段未改，`vars[i].name`
+  与未知量列表一致，供 B/A 的 `s[x]` 索引。
 
-（待回填）
+### 2.4 nsolve（`r2_numeric.mbt`）
+
+- 入口：`nsolve[eqs, guesses]` 或 `nsolve[eqs, guesses, {...}]`；
+  eqs 可为单个方程或 `{eq1,eq2}`（兼容 EEq / 单 `==` ECompare）；
+  guesses：`{x, 0.7}`、`{{x,2.2},{y,1.1}}`（也接受 `x` / `{x}` / `{{x,0.7}}`，
+  未给初值时取外部已知值或默认 0）；初值不能引用未知量。
+- 配置（第三参起，按位置拼接；可为 1 个 EArray 或拆成多个 EArray/标量）：
+  `{tol, maxIter, cancelFlag, reportFlag}`，尾部可省；默认 `1e-8 / 100 / 0 / 0`。
+  `tol>0`、`maxIter∈0..1000000`、flag 接受 0/1 或 Bool；非法 → `params`。
+- 取消：`cancelFlag=1` 或 `maxIter=0` 在迭代前立即返回
+  `VSolution(kind="canceled", iterations=0, vars=[], residual=None)`，message 说明
+  “未迭代、不产生伪根；同步 JS 内核不能异步抢占正在运行的迭代，前端长任务用 Worker
+  terminate 或分块 maxIter”。（内核侧支持边界如实写入 README/devlog。）
+- 初值/量纲：先符号量纲检查；带单位初值作为量纲证据（非零量纲）；纯数初值不强制；
+  推断后核对初值量纲，不匹配 → `dimension`（提示写成带单位初值）；`d==3 s` 冲突、
+  方程内量纲错误均在迭代前诊断。`m<n`（欠定）→ `solve` 诊断建议补方程/用 solve。
+- 归一化：`x_j = scale_j·z_j`，`scale_j = max(|x0_j|,eps)`（x0=0 取 1，规范单位）；
+  每条方程残差尺度 `S_i = max(|LHS(x0)|,|RHS(x0)|,1e-300)`，`F_i=(LHS-RHS)/S_i`；
+  “米”与“秒”不会直接相加/比较。最终按原式重新代回求残差。
+- 自动微分：前向 Jet 同时求值与前向梯度，得到解析 Jacobian（覆盖 +,-,*,/,^,
+  abs/ln/exp/sqrt/三角/反三角/min/max、用户纯公式内联）；`abs` 0 点、`sqrt` 0 点带梯度、
+  `tan` 极点、反三角边界、负底数非整数幂、`ln≤0`、`0 负幂`、变量指数底数≤0 → `domain`；
+  `min/max` 并列且梯度不同 → `domain`。
+- 迭代：Levenberg–Marquardt；每步解增广最小二乘
+  `min ||[J; sqrt(λ)I]δ + [F;0]||₂`，用自实现 Householder QR（`r2c_lstsq_qr`），
+  **不形成法方程、不显式求逆**；步长限幅 10（缩放坐标），成功则 `λ←λ/4`（下限 1e-15），
+  失败则 `λ←10λ` 重试（单轮最多 45 次，λ>1e18 停）；代价 `0.5ΣF²` 必须下降。
+- 收敛：**只看逐式归一化残差** `max_i |F_i| ≤ tol`（并重新在原式求值）；步长过小不判
+  成功，若步长 `≤1e-12(1+max|z|)` 而残差未达 → 停滞诊断；达到 maxIter → 未收敛诊断；
+  找不到下降步 → 局部极小/无实根/Jacobian 奇异诊断；`x^2+1==0` 从 0 出发收敛失败并报
+  `solve`（不伪造实根，测试覆盖）。
+- 成功结果：`residual=最大归一化残差`、`iterations=接受的步数`、`state="approximate"`；
+  message 含 `status=converged`、迭代数、逐式残差（规范单位实际值+归一化值）、各方程
+  尺度、初值相关/局部解声明。
+  - 多变量：`VSolution(kind="nsolve")`。
+  - 单变量：默认标量（`VReal` 或按声明/初值单位还原的 `VMeasure(sigma=0)`）；
+    `reportFlag=1` 时也返回 `VSolution`。
+  - **含非零 ± 测量值**（方程或初值读入任一 `sigma>0` 的测量，`used_measure`）时，
+    单变量也自动返回 `VSolution(kind="nsolve", vars state="approximate")`，message
+    明确“按测量中心值求解；不传播不确定度、不伪造不确定度”，结果 sigma=0。
+    （lead 裁决 2026-12-26；测试覆盖方程内 ±、env 测量参数、带 ± 初值三种。）
+
+## 3. 测试与命令（截至本分支最新提交；最终以文末“合并后复测”为准）
+
+- 命令（worktree 根目录）：
+  `moon check --target-dir target/r2-c` → **0 errors**（仅有既有/未使用告警）；
+  `moon test --target-dir target/r2-c` → **103 passed / 0 failed**（旧 75 全过 +
+  `src/core/tests_r2_numeric.mbt` 新增 28 个测试块，含大量子断言）。
+- 注意：A 的解析器合入 main 之前，新增测试全部是**直接构造 AST** 调用
+  `r2_eval_math / r2_dispatch_solve("solve"/"nsolve")` 与直接调用 `r2c_*` 纯 helper；
+  这不等于 `run_cells` 端到端通过。`tests_r2_numeric.mbt` 也在 `src/core/`（与旧
+  `tests_lang.mbt/tests_num.mbt` 同包；任务书写的 `tests_r2_numeric.mbt` 采用包内路径）。
+- 覆盖摘要（自动化测试名均以 `R2C` 开头）：
+  - 数学：数值/精确点 `tan pi/4`、反三角、`ln/exp/abs`、`e`；定义域（ln≤0、asin/acos
+    越界、tan 极点、exp 溢出）；量纲（带单位给 ln/exp/三角/反三角）；`abs` 2±0.1m
+    保单位/源、0 处不可导；ln/exp/tan/atan/asin 一阶传播导数；边界奇异；min/max 数组
+    （cm/m 换算）、多参、保留选中项/源、并列同源可算、并列不同源报错、空/多维/异量纲
+    报错；VArray 广播保留 shape/row_keys。
+  - 量纲/线性：2x+y=5,x-y=1（x=2,y=1，变量顺序）；欠定 x+y=2,2x+2y=4（free_vars=["y"]、
+    特解 x=2,y=0、参数式）；矛盾 x+y=2,2x+2y=5（inconsistent、残差>0.01）；0==1；
+    超定相容（3 式 2 元）；超定矛盾；单方程两元；0==0；新单变量线性标量；x^2==4 旧根
+    [-2,2]；x^5+x^3==2 → 1；x^2==-1 → 空序列；x^6 次数诊断；sin[x]==x / x^2+y==3 /
+    带量纲 x^2==4m² 建议 nsolve；重复未知量/保留名；带单位 d=6m,t=2s（声明与自动推断）；
+    d==3 s 与 @m 声明冲突（dimension，含 m/s 文案）；证据不足提示 var；补声明后欠定自由
+    变量带 s；cm 显示换算；病态（1e-12 扰动）→ ill-posed + 条件数。
+  - 单位多项式：`x^2==4 m^2` → ±2 m（sigma=0）；声明 @cm 显示 ±200 cm；`x^3==8 m^3`
+    → 2 m；`(x+1m)^2==0` → 重根 -1 m（单根标量）；`x^2==-4 m^2` → 空序列；六次 → 次数诊断。
+  - nsolve：cos[x]==x≈0.7390851332（标量；reportFlag=1 VSolution 含逐式残差/迭代/局部
+    声明）；耦合 (2,1)；带量纲 t≈2 s（VMeasure sigma=0）；声明 @s 的 t^2==4s²；初值
+    ±1 分别得 ±2（初值相关）；x^2+1==0 报未收敛不伪根；maxIter=1 未收敛；tol=1e-13
+    可收敛；cancelFlag/maxIter=0 → canceled；非法 tol/maxIter；d==3 s + 初值 1 m
+    → dimension；方程推断 s 但初值无量纲 → 初值量纲诊断；无量纲方程配 m 初值；欠定
+    m<n 诊断；abs 0 处 domain；ln[x]==-1 可求根；用户公式 f[x]=cos x−x；超定相容
+    (2,1)；超定矛盾报未收敛；sin/exp/x³/tan/sqrt 多初值；3 变量耦合；已知测量 a=2±0.1
+    的 x²==a 默认自动 VSolution 按中心值；带 ± 初值（无量纲/带单位）与方程内 ± 三种；
+    配置/初值形状错误。
+
+## 4. 与 A/B 接线、待集成端到端矩阵（A 合入 main 后逐项补跑）
+
+| # | 端到端用例（`run_cells`） | 期望 | 状态 |
+|---|---|---|---|
+| E1 | `abs[-3]`、`||-3||+||-2||`、`min[{1,2,3}]`、`max[2 m,30 cm]`、`abs[2 +/- 0.1 m]` | 新语法/绝对值解析 → C 钩子 | 待 A 合入 |
+| E2 | `e`、`e^2`、`exp[1]`、`1e-3`、`ln[e]` | e≈2.718281828、词法不破坏 | 待 A 合入 |
+| E3 | `min[2 +/- 0.1 m, 2 +/- 0.2 m]` | domain 并列不同源提示 | 待 A 合入 |
+| E4 | `solve[t^2==4,t]`、`solve[t^5+t^3==2,t]`、`f[x_,y_]:=y=Solve[t^5+t^3==x,t];f[2,a];a` | 旧多项式行为逐字 | 待 A 合入（测试已覆盖旧直接调用） |
+| E5 | `solve[{2*x+y==5,x-y==1},{x,y}]` | x=2,y=1；`s=solve[...]` 后 `s[x]=2`、`s[y]=1` | 待 A/B 合入 |
+| E6 | `solve[{x+y==2,2*x+2*y==4},{x,y}]`、`…==5…` | underdetermined + free y / inconsistent | 待 A 合入 |
+| E7 | `var t @s; var d @m; solve[{d==(3 m/s)*t,d+2 m==8 m},{d,t}]` | d=6 m、t=2 s；不覆盖外部 t/d | 待 A 合入 |
+| E7b | `solve[{x^2==4 m^2},{x}]`、`var x @cm; solve[{x^2==4 m^2},{x}]` | 带量纲 2–5 次精确根/单位还原（AST 直测已过） | 待 A 合入 |
+| E8 | `d==3 s` 与 `var d @m` | dimension，迭代前 | 待 A 合入 |
+| E9 | `nsolve[cos[x]==x,{x,0.7}]` | ≈0.7390851332 标量 | 待 A 合入 |
+| E10 | `nsolve[{x^2+y^2==5,x-y==1},{{x,2.2},{y,1.1}}]` | VSolution nsolve (2,1)，`s[x]` 可取 | 待 A/B 合入 |
+| E11 | `nsolve[(2 m/s^2)*t^2==8 m,{t,1 s}]` | ≈2 s，VMeasure sigma=0 | 待 A 合入 |
+| E12 | `nsolve[x^2+1==0,{x,0}]` | solve 诊断（无实根不伪报） | 待 A 合入 |
+| E13 | `nsolve[cos[x]==x,{x,0.7},{1e-10,50,0,1}]`、`{...,{1e-8,100,1}}` | reportFlag VSolution / canceled | 待 A 合入 |
+| E14 | `a=2 +/- 0.1; nsolve[x^2==a,{x,1}]` | 自动 VSolution，message 按中心值、不伪造 σ | 待 A 合入 |
+| E15 | `f[x_] := cos[x] - x`；`nsolve[f[x]==0,{x,0.7}]` | 用户公式求根 | 待 A 合入 |
+| E16 | `s=solve[{d==6 m,t==2 s},{d,t}]` 后 `s[d]`/`s[t]`、`min[{...}]` 的数组结果、`abs[{...}]`（B 数组） | 与 B 的 VArray/VSolution 索引、数组求值/广播互通 | 待 B/A 合入 |
+| E17 | 回归：`moon test` 旧 75、`moon check`；`node scripts\\build-kernel.mjs` 等 lead 集成后 | 不回归 | 由 lead 在合并后跑；C 可跑 moon 回归 |
+
+**集成待办（C 侧，merge main 后立即做）**：
+1. 看 A 的 `Ctx`/`SDecl` 实际结构；如 A 提供 `lookup_decl(ctx,name)`，将
+   `r2c_declared_atoms`（显示单位）与未知量量纲证据读取切到“声明优先、已赋值 VMeasure
+   兜底”，并复测“var @cm 后赋值 m，再作未知量”的显示单位。
+2. 用 A 的 parser 跑通 E1–E15，补 `run_cells` 测试（新测试块）并修语法对接问题。
+3. 用 B 的 `s[x]` 索引测 E5/E10/E16（含 free 变量、带单位值）；检查 `ArrayData` 字段是否
+   有新增，修 `r2c_math_apply` 的 VArray 广播。
+4. 旧 75 + 新测试全部复跑；更新本 devlog 的“合并后复测”与状态表（只写实际跑过的）。
+
+## 5. 已知边界（如实标注）
+
+- **尚未跑 `run_cells` 端到端**：截至当前提交 A 的 parser/lexer/interp 与 B 的数组尚未
+  合入 main；以上 103 测试是 AST 直调/纯算法测试。E1–E16 在合并后必须补跑，未跑前不得
+  视为通过。A 若改变 `Ctx`/`ECompare`/`SDecl` 结构，需要 merge 后适配。
+- 新单变量带量纲的 2–5 次多项式已支持（见 §2.3）；>5 次或含超越函数的带量纲一元方程
+  报 solve 并建议 nsolve；高次不自动降级到 nsolve。
+- **nsolve 单变量默认标量**：`VReal`/`VMeasure` 不携带 iterations/residual/message；
+  需要逐式残差/迭代数时传 `reportFlag=1`（或无 ± 测量且多变量时默认 VSolution）。
+  含非零 ± 测量时已按 lead 裁决自动返回 VSolution 以携带“按中心值”标注。
+- **nsolve 局部性**：仅带阻尼 Newton/LM 的局部数值求根；不保证任意初值收敛或找全根；
+  多根/零导数初值（如 `x^2==4` 从 `x0=0` 出发）会报未收敛/停滞，不自动多起点；不处理
+  复数根；不把最小二乘近似当精确解（超定矛盾报未收敛）。
+- **线性 solve 秩/病态判据是数值的**：均衡后相对秩容差 `1e-13`、条件数阈值 `1e10`、
+  代回阈值 `1e-7`；极端尺度/接近容差边界的系统可能被归为 underdetermined/inconsistent
+  或 ill-posed 之一，而不是 exact rational 结构判定；错误消息含条件数/不一致量以便判断。
+- **min/max 并列**：无 warning 通道，采用保守的 `domain` 诊断（不是返回带警告的值）；
+  仅当“并列且误差来源不同”报错；两边 σ=0 的并列取第一项；同源并列取第一项。
+- **`sqrt` 量纲奇偶**：仍按旧规则要求各分量偶数（如 `sqrt[t]==2 s` 推断 t=s² 可行；
+  `sqrt[4 m]` 报 dimension）。
+- 数学函数仅支持标量/一维数组广播与旧 `VSeq` 广播；`min/max` 数组仅一维；不提供
+  `atan2`、双曲函数、百分位数等额外函数。
+- `VArray` 广播在 B 的 `ArrayData` 上直接构造（保留 `shape/row_keys/source/cleared/proto`）；
+  若 B 合并后改字段需同步。`tests_r2_numeric.mbt` 在 `src/core/`；任务书写的是根相对
+  路径 `tests_r2_numeric.mbt`，按仓库既有测试布局落在包内。
+- 取消不能异步抢占正在运行的同步 JS 内核调用；只支持 `cancelFlag`/`maxIter=0` 立即取消
+  与迭代上限；前端长任务需 Worker terminate（与 lead 裁决一致）。
+
+## 6. 合并后复测记录
+
+（A/B 合入 main、C merge 后在此追加实际命令输出、通过的端到端用例与仍失败/未跑项。）
