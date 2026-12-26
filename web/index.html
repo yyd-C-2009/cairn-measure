@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Cairn Measure · 计算页</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- 顶栏:标题(可重命名)/保存状态/运行状态/撤销重做/任务与显示菜单(page.mjs 填充) -->
+  <header id="topbar" aria-label="工具栏"></header>
+
+  <!-- 横幅区:草稿恢复/冲突/取消/导入错误等非模态提示 -->
+  <main>
+    <div id="bannerArea" aria-live="polite"></div>
+    <!-- 计算页:每行一个 cell(源码可编辑 + 只读结果 + 可折叠详情) -->
+    <div id="cells" aria-label="计算页"></div>
+  </main>
+
+  <div id="toastArea" aria-live="polite"></div>
+
+  <!-- 补全弹层(不抢焦点;Enter 默认提交原文) -->
+  <div id="completionPopup" class="hidden" role="listbox" aria-label="输入提示"></div>
+
+  <!-- 开发期 mock 徽标:仅在真实内核 window.CairnMeasure 缺失时显示 -->
+  <div id="mockBadge" class="hidden" title="真实内核 web/js/kernel.js 未接入,当前为开发用 mock">MOCK</div>
+
+  <input type="file" id="importFile" accept=".cmeasure,.json,application/json" hidden>
+
+  <noscript>本页需要启用 JavaScript 才能进行本地计算。</noscript>
+
+  <script type="module" src="js/page.mjs"></script>
+</body>
+</html>
