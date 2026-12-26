@@ -63,6 +63,11 @@ export const BUILTIN_DOCS = {
   each: { name: "each", kindLabel: "内置函数", typeLabel: "迭代", signature: "each[表达式, 迭代] / each[表达式, 索引, 次数]", params: ["表达式", "迭代"], func: true, desc: "对迭代器/范围/数组逐项求值,支持旧三参数 each[表达式, 索引, 次数];迭代变量只在局部绑定,不泄漏。" },
   table: { name: "table", kindLabel: "表格环境", typeLabel: "表格", signature: "table[↵  域↵  表达式[, 约束]↵  …↵]", params: null, func: true, desc: "表格环境:首行定义域(如 n in 1..12),后续每行一列(表达式[, 约束]);缺测/未选中保留原行键;支持列显隐/标题/格式/LaTeX。" },
   scatter: { name: "scatter", kindLabel: "散点图", typeLabel: "散点图", signature: "scatter[{{x,y},…}] / scatter[x表达式, y表达式, 选集]", params: null, func: true, desc: "散点图:手动逐点 scatter[{{1,2},…}];公式模式 scatter[x[n], y[n], n in 1..12];支持表格数据源、缩放、导出 SVG/PNG。" },
+  // R2.1 新增内置名(与 src/core/parser.mbt is_builtin_func_name 同步)
+  label: { name: "label", kindLabel: "标签", typeLabel: "标签登记", signature: "label[\"名称\", 表达式]", params: null, func: true, desc: "表达式标签:原样返回表达式的值(只求值一次),并在本次 run 登记 {name, cell, kind};kind 由返回值决定(table/chart/formula/result)。标签名支持中文、字母、数字、-、_;重名且不同目标报 params 诊断。也可从行详情给已有对象添加编辑器标签。" },
+  ref: { name: "ref", kindLabel: "引用", typeLabel: "标签句柄", signature: "ref[\"名称\"]", params: null, func: true, desc: "计算引用:表达式位置求值为指向已求值目标的类型句柄(不复制数据、不重算、不是数值);curve 的目标须为图形。文字引用可写在注释/图注/表注/正文中,由前端按标签 ID 渲染为可点击的「表 1/图 1」等编号。" },
+  plot: { name: "plot", kindLabel: "连续曲线图", typeLabel: "图形", signature: "plot[表达式 / {e1,e2,…}, 变量 in 集合]", params: null, func: true, desc: "连续曲线图:横轴直接是迭代参数本身,在参数域内按实数自适应采样(不只取离散参数点);支持范围/选集/筛选/单位;返回 VChart(chart_kind=plot),可导出 TikZ/LaTeX。" },
+  curve: { name: "curve", kindLabel: "派生曲线图", typeLabel: "图形", signature: "curve[ref[\"图标签\"], 表达式 / {e1,e2,…}]", params: null, func: true, desc: "在已求值的图形上叠加连续曲线:目标必须 can_curve(横轴直接绑定当前参数);继承目标图的参数、定义域、单位、散点;返回派生的新图(不修改目标图);目标不合法报 params 诊断。" },
 };
 export const BUILTIN_NAMES = Object.keys(BUILTIN_DOCS);
 

@@ -845,3 +845,438 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
 .cm-item[data-kind="property"] .cm-name { color: var(--ok); }
 .cm-item[data-kind="index"] .cm-name,
 .cm-item[data-kind="solution-component"] .cm-name { color: var(--warn); }
+
+/* ============================================================================
+ * R2.1 · 标签 / 引用 chip / 图注表注 / 注释正文 / 标签管理 / 导出台账
+ * ========================================================================== */
+
+/* 注意:不要写全局 .hidden { display:none },C 的曲线行用 .r2-curve-row.hidden 表示「图层隐藏」仍需可见。 */
+.r2-latex-wrap.hidden,
+.r2-label-chip.hidden,
+.r2-label-name-text.hidden,
+.r2-label-actions.hidden,
+.r2-label-layer.hidden,
+.r2-caption-suggestions.hidden { display: none; }
+
+/* ---------- 引用 chip(正文、注释、图注/表注里的 ref["名"]) ---------- */
+.r2-ref-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  font: inherit;
+  font-size: 0.94em;
+  line-height: 1.35;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 72%, white);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  border-radius: 4px;
+  padding: 0 5px;
+  margin: 0 1px;
+  min-height: 20px;
+  cursor: pointer;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.r2-ref-chip:hover { background: var(--accent-soft); border-color: var(--accent); }
+.r2-ref-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.r2-ref-chip.invalid,
+.r2-ref-chip.r2-ref-invalid {
+  color: var(--err);
+  background: var(--err-soft);
+  border: 1px dashed color-mix(in srgb, var(--err) 55%, transparent);
+  text-decoration: underline dotted;
+}
+.r2-ref-chip.invalid:hover,
+.r2-ref-chip.r2-ref-invalid:hover { border-color: var(--err); }
+
+/* 点击引用后的目标高亮 + 返回来源按钮 */
+.cell.r2-ref-highlight {
+  outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  outline-offset: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+  transition: background 0.25s, outline-color 0.25s;
+}
+.r2-ref-target { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 42%, transparent); border-radius: 5px; }
+.r2-ref-target-layer,
+.r2-curve-row.r2-ref-target-layer,
+.r2-layer-label-row.r2-ref-target-layer {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  background: var(--accent-soft);
+  border-radius: 4px;
+}
+#btnRefBack,
+.r2-ref-back {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--accent);
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 20px;
+  padding: 7px 14px;
+  box-shadow: 0 4px 14px rgba(60, 55, 40, 0.16);
+  cursor: pointer;
+}
+#btnRefBack:hover { background: var(--accent-soft); }
+#btnRefBack.hidden { display: none; }
+
+/* ---------- 图注 / 表注 ---------- */
+.r2-caption {
+  margin: 7px 0 2px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 82%, var(--paper));
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
+  font-family: var(--sans);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.r2-caption-label { display: block; font-size: 11.5px; color: var(--ink-2); margin-bottom: 2px; letter-spacing: 0.03em; }
+.r2-caption-input {
+  display: block;
+  width: 100%;
+  min-height: 34px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 7px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: #fff;
+}
+.r2-caption-input:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.r2-caption-preview {
+  margin-top: 4px;
+  min-height: 0;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.r2-caption-preview[data-empty="1"] { display: none; }
+.r2-caption-preview .r2-ref-chip { margin: 0 1px; }
+.r2-caption-suggestions {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+}
+.r2-caption-suggestion {
+  font-size: 12px;
+  padding: 2px 7px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+.r2-caption-suggestion.active,
+.r2-caption-suggestion:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+
+/* ---------- 注释引用 / 正文(纯注释单元格) ---------- */
+.r2-comment-refs {
+  margin-top: 5px;
+  padding: 5px 9px;
+  border-left: 3px solid var(--line);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: color-mix(in srgb, var(--paper) 55%, white);
+  font-size: 13px;
+  text-align: left;
+  white-space: normal;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.r2-comment-refs-label { display: inline-block; font-size: 11px; color: var(--ink-3); margin-right: 6px; }
+.r2-comment-refs-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.r2-comment-refs.r2-prose {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 35%, white);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.65;
+  padding: 8px 12px;
+  margin-top: 2px;
+}
+.cell-result.r2-prose {
+  text-align: left;
+  white-space: normal;
+  font-family: var(--sans);
+  font-size: 14px;
+  min-width: min(320px, 100%);
+  max-width: min(640px, 100%);
+  justify-self: end;
+}
+.cell.r2-prose-cell .result-actions { top: -24px; }
+@media (max-width: 719px) { .cell-result.r2-prose { justify-self: start; max-width: 100%; } }
+
+/* ---------- 详情:标签与引用 ---------- */
+.r2-refs-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.r2-label-list { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 6px; }
+.r2-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--panel) 86%, white);
+  font-size: 12.5px;
+}
+.r2-label-row.invalid { border-color: color-mix(in srgb, var(--err) 40%, var(--line)); background: color-mix(in srgb, var(--err-soft) 45%, white); }
+.r2-label-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 4px;
+  padding: 1px 7px;
+  min-height: 24px;
+}
+.r2-label-row.invalid .r2-label-chip { color: var(--err); background: var(--err-soft); border-color: color-mix(in srgb, var(--err) 42%, transparent); }
+.r2-label-name-text { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+.r2-label-origin { font-size: 10.5px; color: var(--ink-3); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; }
+.r2-label-target-note { font-size: 11.5px; color: var(--ink-2); }
+.r2-label-invalid-reason { font-size: 11.5px; color: var(--err); }
+.r2-label-actions { display: inline-flex; gap: 4px; margin-left: auto; }
+.r2-label-actions .mini-btn { padding: 2px 7px; font-size: 11.5px; }
+.r2-label-backlinks {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  padding-top: 2px;
+}
+.r2-backlink-label { color: var(--ink-3); margin-right: 2px; }
+.r2-backlink-item {
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-2);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.r2-backlink-item:hover { color: var(--accent); border-color: var(--accent); }
+.r2-label-rebind { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-top: 2px; }
+.r2-label-rebind-label { font-size: 11.5px; color: var(--ink-2); }
+.r2-orphan-target { max-width: 100%; font-size: 12px; border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; background: #fff; }
+.r2-label-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  margin: 6px 0 2px;
+}
+.r2-label-name,
+.r2-label-kind,
+.r2-label-layer {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 7px;
+  font-size: 12.5px;
+  background: #fff;
+}
+.r2-label-name { width: 170px; max-width: 100%; }
+.r2-label-add-btn { padding: 4px 10px; font-size: 12px; }
+.r2-label-add-msg { min-height: 0; font-size: 11.5px; color: var(--ink-2); }
+.r2-label-add-msg.bad { color: var(--err); }
+.r2-label-rename-box { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; flex-basis: 100%; }
+.r2-label-rename-input { border: 1px solid var(--accent); border-radius: 4px; padding: 3px 6px; font-size: 12.5px; width: 160px; }
+.r2-label-rename-error { color: var(--err); font-size: 11.5px; }
+.r2-layer-label-list { margin-top: 4px; display: flex; flex-direction: column; gap: 3px; }
+.r2-layer-label-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; padding: 2px 4px; border-radius: 4px; }
+.r2-layer-label-row.removed { opacity: 0.72; }
+.r2-layer-name { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.r2-layer-label-add { padding: 1px 7px; font-size: 11.5px; }
+
+/* 顶栏「标签」按钮:有失效/孤立标签时高亮计数 */
+#btnLabels.has-orphans { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--line)); }
+
+/* ---------- 标签管理弹层 ---------- */
+.r2-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 48px 16px 24px;
+  background: rgba(40, 36, 26, 0.34);
+  overflow: auto;
+}
+.r2-modal-backdrop.hidden { display: none; }
+.r2-modal {
+  width: min(880px, 100%);
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 18px 50px rgba(40, 36, 26, 0.28);
+  overflow: hidden;
+}
+.r2-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 65%, white);
+}
+.r2-modal-title { font-weight: 600; font-size: 14px; letter-spacing: 0.02em; }
+.r2-modal-body { padding: 10px 14px 16px; overflow: auto; }
+.r2-modal-note { font-size: 12px; color: var(--ink-2); margin-bottom: 8px; line-height: 1.5; }
+.r2-label-manager-list { display: flex; flex-direction: column; gap: 6px; }
+
+/* 失效引用重绑 popover(在菜单层内) */
+.r2-rebind-pop { min-width: 300px; max-width: min(460px, 90vw); }
+.r2-rebind-reason { font-size: 11.5px; color: var(--err); padding: 0 6px 5px; }
+.r2-rebind-select { width: 100%; margin: 4px 0; border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font-size: 12.5px; background: #fff; }
+
+@media (max-width: 719px) {
+  .r2-label-name { width: 100%; }
+  .r2-label-actions { margin-left: 0; }
+  .r2-modal-backdrop { padding: 16px 8px; }
+  .r2-modal { max-height: calc(100vh - 32px); }
+  #btnRefBack { right: 10px; bottom: 10px; }
+}
+
+/* ---------- R2.1 连续曲线面板 / 图例 / 警告 / 导出按钮(C 的 r2-scatter DOM) ---------- */
+.r2-curve-panel {
+  margin: 8px 0 4px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--paper) 55%, white);
+  font-size: 12px;
+  text-align: left;
+  white-space: normal;
+}
+.r2-curve-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 5px; }
+.r2-curve-title { font-size: 12.5px; margin: 0; font-weight: 600; color: var(--ink-2); letter-spacing: 0.03em; }
+.r2-curve-domain { font-size: 11.5px; color: var(--ink-2); font-family: var(--mono); }
+.r2-curve-domain[data-domain-valid="0"] { color: var(--warn); }
+.r2-curve-sampled-window { font-size: 11px; color: var(--ink-2); margin: 0 0 4px; font-family: var(--mono); }
+.r2-curve-add { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 5px; margin-bottom: 5px; }
+.r2-curve-add-expr {
+  flex: 1 1 240px;
+  min-width: 140px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  resize: vertical;
+  background: #fff;
+}
+.r2-curve-add-btn { padding: 4px 10px; font-size: 12px; }
+.r2-curve-add-btn:disabled, .r2-curve-add-expr:disabled { opacity: 0.6; cursor: not-allowed; }
+.r2-curve-disabled-reason {
+  font-size: 11.5px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-radius: 4px;
+  padding: 4px 7px;
+  margin-bottom: 4px;
+  line-height: 1.45;
+}
+.r2-curve-list { display: flex; flex-direction: column; gap: 4px; }
+.r2-curve-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  white-space: normal;
+}
+.r2-curve-row.removed, .r2-curve-row.hidden { opacity: 0.68; }
+.r2-curve-row.paused, .r2-curve-row.invalid {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn-soft) 42%, white);
+}
+.r2-curve-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.r2-curve-row input[type="text"], .r2-curve-row select {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 2px 5px;
+  font-size: 12px;
+  background: #fff;
+}
+.r2-curve-name { width: 150px; max-width: 100%; }
+.r2-curve-color { width: 30px; height: 26px; padding: 1px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
+.r2-curve-style { font-size: 11.5px; }
+.r2-curve-hide { display: inline-flex; align-items: center; gap: 2px; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
+.r2-curve-hide-text { font-size: 11.5px; color: var(--ink-2); }
+.r2-curve-remove, .r2-curve-restore { padding: 2px 7px; font-size: 11.5px; }
+.r2-curve-reason { font-size: 11.5px; color: var(--warn); line-height: 1.4; overflow-wrap: anywhere; }
+.r2-curve-breaks { font-size: 11px; color: var(--ink-2); line-height: 1.4; overflow-wrap: anywhere; }
+.r2-curve-removed-tag { font-size: 10.5px; color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); border-radius: 8px; padding: 0 5px; }
+.r2-curve-empty { font-size: 11.5px; color: var(--ink-3); padding: 2px 0; }
+.r2-curve-warn {
+  margin: 5px 0;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  color: var(--warn);
+  background: var(--warn-soft);
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+  border-radius: 5px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+}
+.r2-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  text-align: left;
+}
+.r2-legend-item { display: inline-flex; align-items: center; gap: 4px; cursor: default; border-radius: 3px; padding: 0 2px; }
+.r2-legend-item:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: 1px; }
+.r2-legend-swatch { display: inline-block; width: 16px; height: 10px; border-radius: 2px; flex: none; }
+.r2-legend-swatch.curve { height: 0; border-top: 3px solid var(--accent); background: transparent !important; border-radius: 0; }
+.r2-legend-swatch.scatter { border-radius: 50%; width: 9px; height: 9px; }
+.r2-scatter-style { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0; }
+.r2-scatter-style-field { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; }
+.r2-scatter-style input[type="text"], .r2-scatter-style select { border: 1px solid var(--line); border-radius: 4px; padding: 2px 5px; font-size: 12px; background: #fff; }
+.r2-scatter-legend { width: 110px; }
+.r2-scatter-color { width: 30px; height: 26px; padding: 1px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
+.r2-export-btn { border: 1px solid var(--line); background: #fff; padding: 4px 8px; border-radius: var(--radius); }
+.r2-export-btn:hover { border-color: var(--accent); color: var(--accent); }
+.r2-export-latex { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); }
+.r2-curve-row.r2-ref-target-layer { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 719px) {
+  .r2-curve-name { width: 100%; flex: 1 1 120px; }
+  .r2-curve-row-main { gap: 4px; }
+}

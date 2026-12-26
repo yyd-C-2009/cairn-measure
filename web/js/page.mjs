@@ -39,6 +39,8 @@ import {
   normalizeScatterUISettings,
   normalizeScatterUI,
 } from "./r2-scatter.mjs";
+// R2.1 标签 / 引用 / 图注:纯逻辑与 DOM 渲染统一由 r2-refs 提供(page 不重复实现引用规则)。
+import * as R from "./r2-refs.mjs";
 
 /* ================= 小工具 ================= */
 
@@ -289,6 +291,12 @@ const state = {
   lastPointer: null,       // {x, y}:最近鼠标位置(F1 悬停优先)
   f1: null,                // {doc, cellId, offset, from, origin}:当前 F1 符号说明
   detailOrigins: new Map(),// cellId → {start,end}:Ctrl+D/详情打开前的计算行光标
+  // ---- R2.1 标签 / 引用 / 图注 / 连续曲线会话态 ----
+  projectLabels: [],       // [{id,name,target:{cellId,kind,layerId?},origin:"expr"|"editor"}]
+  projectCaptions: {},     // {cellId: "表注/图注文本,可含 ref[\"名\"]"}
+  refBindings: {},         // {"caption:<cellId>"/"src:<cellId>": [{name,labelId}]}
+  refOrigin: null,         // 点击引用前 {blockKey, cellId, scrollY, index}
+  curveZoom: {},           // chartCellId → [lo, hi](轴单位;仅 zoom 细化请求用)
 };
 
 /* ---------- 显示设置解析:行内 > 项目 > 个人 > 默认 ---------- */
@@ -460,13 +468,72 @@ function scheduleRun(explicit) {
 }
 
 function currentRunPayload() {
-  return {
+  const payload = {
     op: "run",
     language: "0.1",
+    // R2.1:预览/导出的采样预算(仅追加字段;旧内核忽略)。容忍度收紧、上限 4096 避免平滑曲线触顶。
+    sampling: { tolerance: 0.000001, maxSamples: 4096 },
     cells: state.cells
       .filter((c) => c.source.trim() !== "")
       .map((c) => ({ id: c.id, source: c.source })),
   };
+  // R2.1:标签清单(仅 target.cellId 仍存在的;层标签带 layerId)
+  try {
+    const live = new Set(state.cells.map((c) => c.id));
+    const labels = [];
+    for (const l of (state.projectLabels || [])) {
+      if (!l || !l.target || !live.has(l.target.cellId)) continue;
+      // 只发送「编辑器绑定」标签(origin 非 expr)。表达式标签由内核从源文重新发现并报告,
+      // 若把 expr 条目也当清单发送,源中已删的 label[...] 会被当作编辑器清单继续注册而永不消失。
+      if ((l.origin || "") === "expr") continue;
+      const item = { name: String(l.name || ""), cell: String(l.target.cellId), kind: String(l.target.kind || "result") };
+      if (l.target.layerId) item.layerId = String(l.target.layerId);
+      labels.push(item);
+    }
+    if (labels.length) payload.labels = labels;
+  } catch (e) { /* 标签清单异常不影响运行 */ }
+  // R2.1:图形 UI 图层 → overlays。仅曲线可用的模式(formula / plot / curve)发送;
+  // manual/table 模式由 C 标为 paused,不发(避免内核在不可连续图上报错/追加图层)。
+  try {
+    const overlays = {};
+    const sui = (state.projectSettings && state.projectSettings.scatterUI) || {};
+    for (const cell of state.cells) {
+      if (cell.source.trim() === "") continue;
+      const ui = sui[cell.id];
+      if (!ui || !Array.isArray(ui.layers) || !ui.layers.length) continue;
+      const mode = ui.mode || "formula";
+      if (mode === "manual" || mode === "table") continue;
+      if (!isChartCell(cell)) continue;
+      const layers = [];
+      for (const l of ui.layers) {
+        if (!l || !l.id) continue;
+        layers.push({
+          id: String(l.id),
+          name: String(l.name == null ? (l.expr || l.id) : l.name),
+          expr: String(l.expr == null ? "" : l.expr),
+          color: String(l.color || ""),
+          style: String(l.style || ""),
+          hidden: !!l.hidden,
+        });
+      }
+      if (layers.length) overlays[cell.id] = layers;
+    }
+    if (Object.keys(overlays).length) payload.overlays = overlays;
+  } catch (e) { /* overlays 构建失败不影响运行 */ }
+  // R2.1:缩放细化窗口(轴单位);清理已删除单元格/非法范围
+  try {
+    const live = new Set(state.cells.map((c) => c.id));
+    const cz = {};
+    for (const id of Object.keys(state.curveZoom || {})) {
+      if (!live.has(id)) { delete state.curveZoom[id]; continue; }
+      const r = state.curveZoom[id];
+      if (Array.isArray(r) && r.length === 2 && isFinite(Number(r[0])) && isFinite(Number(r[1])) && Number(r[0]) < Number(r[1])) {
+        cz[id] = [Number(r[0]), Number(r[1])];
+      }
+    }
+    if (Object.keys(cz).length) payload.curveZoom = cz;
+  } catch (e) { /* curveZoom 构建失败不影响运行 */ }
+  return payload;
 }
 
 async function performRun(explicit) {
@@ -584,7 +651,13 @@ function handleRunResponse(res, explicit, payload) {
     }
     showBanner("stray", wrap);
   } else hideBanner("stray");
+  // R2.1:成功运行后按内核报告的标签表对账表达式标签(编辑器/manifest 标签保持不动)。
+  let refsChanged = false;
+  if (ok && Array.isArray(data.labels)) {
+    try { refsChanged = reconcileExprLabels(data.labels, payload); } catch (e) { refsChanged = false; }
+  }
   updateAllResults();
+  if (refsChanged) scheduleDraft();
   if (ok && explicit) {
     const opts = state.commitOpts || {};
     state.commitOpts = null;
@@ -620,7 +693,7 @@ async function storeCallAsync(name) {
 }
 
 function buildDoc() {
-  return {
+  const doc = {
     cells: state.cells
       .filter((c) => c.source.trim() !== "")
       .map((c) => {
@@ -629,8 +702,18 @@ function buildDoc() {
         return o;
       }),
     settings: cleanSettings(state.projectSettings),
-    view: captureView(),
   };
+  // R2.1:标签/图注/引用绑定只在非空时写入(旧文件/旧任务不出现空字段);深拷贝避免快照别名。
+  try {
+    const labels = cloneJson(state.projectLabels || []) || [];
+    if (labels.length) doc.labels = labels;
+    const captions = cloneJson(state.projectCaptions || {}) || {};
+    if (Object.keys(captions).length) doc.captions = captions;
+    const rb = cloneJson(state.refBindings || {}) || {};
+    if (Object.keys(rb).length) doc.refBindings = rb;
+  } catch (e) { /* 引用字段序列化异常不阻塞旧字段 */ }
+  doc.view = captureView();
+  return doc;
 }
 
 function cleanSettings(s) {
@@ -777,7 +860,12 @@ async function saveDraftNow() {
   if (!state.cells.some((c) => c.source.trim() !== "")) return;
   if (!state.taskId) await createTaskIfNeeded();
   if (!state.taskId) { setSaveStatus("error", state.lastStoreError || "保存失败"); return; }
-  const d = { cells: buildDoc().cells, view: captureView(), savedAt: Date.now() };
+  const docNow = buildDoc();
+  const d = { cells: docNow.cells, view: captureView(), savedAt: Date.now() };
+  // R2.1:草稿也保存标签/图注/绑定(store 不认识时会忽略额外字段;旧草稿无这些字段照常恢复)
+  if (docNow.labels) d.labels = docNow.labels;
+  if (docNow.captions) d.captions = docNow.captions;
+  if (docNow.refBindings) d.refBindings = docNow.refBindings;
   await storeCallAsync("saveDraft", state.taskId, d);
   setSaveStatus("saved", "草稿");
 }
@@ -818,6 +906,9 @@ function resetInteractionState() {
   if (state.f1) closeF1Popup({ restoreFocus: false });
   state.lastCaret = null;
   state.detailOrigins.clear();
+  // R2.1:引用回跳/高亮是会话态;切换任务或撤销重做时清掉
+  state.refOrigin = null;
+  try { showRefBack(false); clearRefHighlights(); } catch (e) { /* 启动早期 DOM 可能未就绪 */ }
 }
 
 /* 更换/重建 cell 对象时丢弃旧 DOM 与旧闭包:applyDocData / 撤销重做会创建新的 cell 对象,
@@ -856,6 +947,7 @@ function applyDocData(doc, opts) {
   opts = opts || {};
   resetInteractionState();
   clearCellEls();
+  doc = doc || {};
   const cellsIn = Array.isArray(doc.cells) ? doc.cells : [];
   state.cells = []; // 先清空:makeCell 的 id 去重基于当前 cells,保留文档原 id
   state.cells = cellsIn
@@ -863,6 +955,11 @@ function applyDocData(doc, opts) {
     .map((c) => makeCell(c.source, c.id, c.display));
   if (!state.cells.length) state.cells = [makeCell("")];
   state.projectSettings = Object.assign({}, doc.settings || {});
+  // R2.1:标签/图注/引用绑定经 r2-refs 防御性规范化;curveZoom 仅会话态,重开/切任务清空。
+  applyRefsFromDoc(doc);
+  // 绑定对齐:失效的显式 labelId 保留(不被同名新标签接管);null 占位按名升级为显式 id。
+  try { reconcileAllRefBindings(); } catch (e) { /* 忽略 */ }
+  state.curveZoom = {};
   renderCells();
   updateAllResults();
   if (opts.run) scheduleRun(!!opts.explicit);
@@ -882,7 +979,13 @@ async function checkDraftAfterOpen(id) {
   const restore = el("button", "btn", "恢复草稿");
   restore.addEventListener("click", () => {
     hideBanner("draft");
-    applyDocData({ cells: draft.cells, view: draft.view || null }, { run: true, explicit: false });
+    applyDocData({
+      cells: draft.cells,
+      view: draft.view || null,
+      labels: draft.labels,
+      captions: draft.captions,
+      refBindings: draft.refBindings,
+    }, { run: true, explicit: false });
     scheduleDraft();
   });
   const drop = el("button", "btn", "放弃");
@@ -909,6 +1012,12 @@ function newTask() {
   state.redoStack = [];
   state.lastRunOk = null;
   state.lastCommitted = null;
+  state.projectLabels = [];
+  state.projectCaptions = {};
+  state.refBindings = {};
+  state.curveZoom = {};
+  state.refOrigin = null;
+  try { closeLabelsManager(); } catch (e) { /* 忽略 */ }
   state.cells = [makeCell("")];
   hideBanner("draft"); hideBanner("conflict"); hideBanner("cancelled"); hideBanner("stray"); hideBanner("runfatal");
   refreshTitle();
@@ -951,6 +1060,9 @@ function docSnapshot() {
   return {
     cells: state.cells.map((c) => ({ id: c.id, source: c.source, display: c.display ? Object.assign({}, c.display) : undefined })),
     settings: JSON.parse(JSON.stringify(state.projectSettings || {})),
+    labels: cloneJson(state.projectLabels || []) || [],
+    captions: cloneJson(state.projectCaptions || {}) || {},
+    refBindings: cloneJson(state.refBindings || {}) || {},
   };
 }
 
@@ -963,9 +1075,13 @@ function pushUndo(doc) {
 function applySnapshot(snap, redoDirection) {
   resetInteractionState();
   clearCellEls();
+  snap = snap || {};
   state.cells = []; // 先清空:保证快照内 cell id 原样复用(撤销后 id 不漂移)
   state.cells = (snap.cells || []).map((c) => makeCell(c.source, c.id, c.display));
   state.projectSettings = Object.assign({}, snap.settings || {});
+  applyRefsFromDoc(snap);
+  try { reconcileAllRefBindings(); } catch (e) { /* 忽略 */ }
+  state.curveZoom = {};
   if (!state.cells.length) state.cells = [makeCell("")];
   renderCells();
   updateAllResults();
@@ -1168,6 +1284,9 @@ function removeCell(id) {
   const idx = state.cells.findIndex((c) => c.id === id);
   if (idx < 0) return null;
   const [c] = state.cells.splice(idx, 1);
+  // R2.1:单元格删除后仅清会话态缩放窗口;标签/图注/refBindings 一律保留(标签变 orphan、引用变失效,可重绑)
+  if (state.curveZoom) delete state.curveZoom[id];
+  if (state.refOrigin && state.refOrigin.cellId === id) { state.refOrigin = null; try { showRefBack(false); } catch (e) { /* 忽略 */ } }
   const objs = state.cellEls.get(id);
   if (objs) { objs.root.remove(); state.cellEls.delete(id); }
   if (state.f1 && state.f1.cellId === id) closeF1Popup({ restoreFocus: false });
@@ -1225,10 +1344,12 @@ function pasteTransaction(cell, ta, text) {
   const before = ta.value.slice(0, start), after = ta.value.slice(end);
   ta.value = before + parts[0] + (parts.length === 1 ? after : "");
   cell.source = ta.value;
+  syncSourceRefs(cell);
   let anchor = cell;
   if (parts.length > 1) {
     for (let k = 1; k < parts.length; k++) {
       anchor = insertCellAfter(anchor, parts[k] + (k === parts.length - 1 ? after : ""));
+      syncSourceRefs(anchor);
     }
   }
   renderCells();
@@ -1285,6 +1406,12 @@ function buildShell() {
   const taskBtn = el("button", "menu-btn", "任务 ▾");
   taskBtn.id = "btnTasks";
   taskBtn.addEventListener("click", () => openTaskMenu(taskBtn));
+  // R2.1:标签管理入口(全部标签/引用/失效重绑;孤立标签即使目标行已删也可在此处理)
+  const labelsBtn = el("button", "menu-btn", "标签");
+  labelsBtn.id = "btnLabels";
+  labelsBtn.type = "button";
+  labelsBtn.title = "标签管理:全部标签、引用与失效对象重绑";
+  labelsBtn.addEventListener("click", openLabelsManager);
   const dispBtn = el("button", "menu-btn", "显示 ▾");
   dispBtn.id = "btnDisplay";
   dispBtn.addEventListener("click", () => openDisplayMenu(dispBtn));
@@ -1299,9 +1426,13 @@ function buildShell() {
   actions.appendChild(redoBtn);
   actions.appendChild(insertBtn);
   actions.appendChild(taskBtn);
+  actions.appendChild(labelsBtn);
   actions.appendChild(dispBtn);
   actions.appendChild(collapseBtn);
   bar.appendChild(actions);
+
+  // R2.1:点击引用后出现的「返回来源」浮动按钮(仅 refOrigin 存在时显示)
+  try { ensureRefBackButton(); } catch (e) { /* DOM 未就绪时懒创建 */ }
 
   const file = $("importFile");
   if (file) file.addEventListener("change", onImportFile);
@@ -1519,6 +1650,8 @@ function wireCellEvents(cell, ta) {
 
 function onSourceInput(cell, ta) {
   cell.source = ta.value;
+  // R2.1:按源码中全部 ref["…"] 出现顺序同步 refBindings["src:<id>"](保留同位置/同名绑定)。
+  syncSourceRefs(cell);
   state.lastCaret = {
     cellId: cell.id,
     start: ta.selectionStart,
@@ -1641,6 +1774,9 @@ function updateAllResults() {
     if (c.detailsOpen) buildDetails(c);
     try { updateCellAmbiguity(c, symIndex || buildSymbolIndex(state.cells)); } catch (e) { /* 提示失败不影响计算 */ }
   }
+  // R2.1:标签按钮(失效计数)与已打开的标签管理弹层随编号/失效状态刷新
+  try { refreshLabelsButton(); } catch (e) { /* 忽略 */ }
+  try { refreshLabelsManager(); } catch (e) { /* 忽略 */ }
 }
 
 function updateCellResult(cell) {
@@ -1649,6 +1785,25 @@ function updateCellResult(cell) {
   const box = objs.result;
   box.textContent = "";
   box.classList.remove("is-stale", "has-solution");
+  // R2.1:图注/表注输入框若正被编辑,重建结果区后恢复焦点与光标(运行响应/标签变化可能到达)。
+  const activeBefore = document.activeElement;
+  let captionFocus = null;
+  if (activeBefore && activeBefore.classList && activeBefore.classList.contains("r2-caption-input") && box.contains(activeBefore)) {
+    captionFocus = { cellId: activeBefore.getAttribute("data-cell-id"), start: activeBefore.selectionStart, end: activeBefore.selectionEnd };
+  }
+  // R2.1:纯注释/正文单元格(无代码)显示为正文;含 ref 的注释行显示可点击引用块。
+  let prose = null;
+  try { prose = commentProseInfo(cell); } catch (e) { prose = null; }
+  const isProse = !!(prose && prose.pure);
+  objs.root.classList.toggle("r2-prose-cell", isProse);
+  box.classList.remove("r2-prose");
+  delete box.dataset.prose;
+  let proseRendered = false;
+  if (isProse) {
+    box.classList.add("r2-prose");
+    box.dataset.prose = "1";
+    try { renderCommentRefsBlock(box, cell, prose); proseRendered = true; } catch (e) { /* 引用块失败不阻塞正文 */ }
+  }
   const r = cell.result;
   const eff = effectiveDisplay(cell);
   box.classList.toggle("expanded", eff.view === "expanded");
@@ -1673,6 +1828,8 @@ function updateCellResult(cell) {
       box.appendChild(el("span", "muted", "—"));
     }
     box.appendChild(actions);
+    if (prose && !proseRendered) { try { renderCommentRefsBlock(box, cell, prose); } catch (e) { /* 忽略 */ } }
+    restoreCaptionFocusIn(box, captionFocus);
     return;
   }
 
@@ -1754,13 +1911,21 @@ function updateCellResult(cell) {
   if (r.kind === "table") renderTableResult(box, cell, r, eff);
   else if (r.kind === "scatter") renderScatterResult(box, cell, r, eff);
   else if (r.kind === "solution") box.classList.add("has-solution");
+  if (prose && !proseRendered) { try { renderCommentRefsBlock(box, cell, prose); } catch (e) { /* 忽略 */ } }
   actions.appendChild(mkBtn("复制", "复制结果(带单位的可读值)", () => copyText(resultCopyText(r))));
   actions.appendChild(mkBtn("公式", "复制本行 LaTeX", () => copyCellLatex(cell)));
+  if ((r.kind === "table" || r.kind === "scatter") && !hasCaptionEntry(cell.id)) {
+    const capBtn = mkBtn(r.kind === "table" ? "加表注" : "加图注", r.kind === "table" ? "为表格添加表注(可写 ref[\"标签名\"])" : "为图形添加图注(可写 ref[\"标签名\"])", () => startCaptionEditing(cell));
+    capBtn.classList.add("r2-caption-add");
+    capBtn.setAttribute("data-caption-kind", r.kind === "table" ? "table" : "chart");
+    actions.appendChild(capBtn);
+  }
   const detBtn = mkBtn(cell.detailsOpen ? "收起" : "详情", "展开当前行注释 / 符号 / 值 / 量纲 / 形状与结果详情", () => toggleDetails(cell));
   detBtn.dataset.detailsToggle = "1";
   detBtn.setAttribute("aria-expanded", cell.detailsOpen ? "true" : "false");
   actions.appendChild(detBtn);
   box.appendChild(actions);
+  restoreCaptionFocusIn(box, captionFocus);
 }
 
 /* ---------- R2 新结果 kind 渲染:解结构摘要 ---------- */
@@ -1877,6 +2042,11 @@ function renderTableResult(box, cell, r, eff) {
   } catch (e) {
     host.appendChild(el("div", "r2-render-error", "表格渲染失败:" + String((e && e.message) || e)));
   }
+  // R2.1:表注(可含 ref["名"];即时预览由 r2-refs 渲染为可点击 chip)。
+  // 无注的旧任务不渲染输入区(保持旧页面几何);用结果动作条「加表注」创建。
+  if (hasCaptionEntry(cell.id)) {
+    try { buildCaptionWidget(box, cell, "table"); } catch (e) { /* 表注失败不阻塞表格 */ }
+  }
 }
 
 function renderScatterResult(box, cell, r, eff) {
@@ -1891,9 +2061,22 @@ function renderScatterResult(box, cell, r, eff) {
       eff,
       tableResults: currentTableResults(),
       onChange: () => { scheduleDraft(); commitCurrent({}); },
+      // R2.1:图层增删/恢复/改名等 → 先持久化 ui;新增/移除 UI 图层后需要内核重新采样 overlays。
+      // 注:C 在 onLayerChange 之前已调用 onChange(持久化+提交),这里不重复 commit。
+      onLayerChange: (uiNow, change) => {
+        const k = change && change.kind;
+        if (k === "add" || k === "remove" || k === "restore" || k === "expr") scheduleRun(false);
+      },
+      // R2.1:用户缩放/改轴范围 → 记录细化窗口并重跑(重置/回到完整自动范围时删除)。
+      onZoomRefine: (uiNow, range) => handleZoomRefine(cell, uiNow, range),
+      // R2.1:导出回调收到的已是 C 的 buildFigureExportModel 输出;page 只补当前 caption/标签/编号/refs。
+      onCopyTikz: (model) => { return exportFigureTikz(cell, model, "snippet"); },
+      onDownloadTex: (model) => { return exportFigureTikz(cell, model, "standalone"); },
+      onExportLatex: (mode) => { return exportWholeLatex(mode === "download" ? "download" : "copy"); },
       onSourceChange: (source) => {
         // 界面字段与文本等价:应用公式即重写单元格源码,随后整页重放。
         cell.source = source;
+        syncSourceRefs(cell);
         const objs = state.cellEls.get(cell.id);
         if (objs && objs.source) { objs.source.value = source; autoResize(objs.source); }
         scheduleDraft();
@@ -1905,17 +2088,23 @@ function renderScatterResult(box, cell, r, eff) {
   } catch (e) {
     host.appendChild(el("div", "r2-render-error", "散点图渲染失败:" + String((e && e.message) || e)));
   }
+  // R2.1:图注(即使图渲染失败也允许填写/预览;可含 ref["名"])。无注的旧任务不渲染输入区。
+  if (hasCaptionEntry(cell.id)) {
+    try { buildCaptionWidget(box, cell, "chart"); } catch (e) { /* 图注失败不阻塞图形 */ }
+  }
 }
 
 /* "插入"菜单:R2 表格环境 / 两种散点入口(含表格数据源) */
 const R2_TABLE_TEMPLATE = ["table[", "  n in 1..12", "  n", "  n^2", "]",].join("\n");
 const R2_SCATTER_MANUAL_TEMPLATE = "scatter[{{1, 2}, {2, 4}, {3, 9}}]";
 const R2_SCATTER_FORMULA_TEMPLATE = "scatter[cos[t], sin[t], t in {0, 1, 2, 3}]";
+const R2_PLOT_TEMPLATE = "plot[{sin[t], cos[t]}, t in {0, 0.3, 1.4, 3.14}]";
 
 function insertNewCell(source, configure) {
   let target = state.cells.find((c) => c.source.trim() === "");
   if (!target) { target = makeCell(""); state.cells.push(target); }
   target.source = source;
+  syncSourceRefs(target);
   renderCells();
   const objs = state.cellEls.get(target.id);
   if (objs) { objs.source.value = source; autoResize(objs.source); }
@@ -1950,6 +2139,7 @@ function openInsertMenu(anchor) {
   item("插入表格 table[...]", "自动创建定义域 + 两列示例(可继续编辑)", () => insertNewCell(R2_TABLE_TEMPLATE));
   item("插入散点图(手动逐点)", "scatter[{{1,2},{2,4},{3,9}}]:可点击画布、拖动、粘贴坐标", () => insertNewCell(R2_SCATTER_MANUAL_TEMPLATE));
   item("插入散点图(公式模式)", "cos/sin 4 点示例;可改为 scatter[x[n], y[n], n in 1..12]", () => insertNewCell(R2_SCATTER_FORMULA_TEMPLATE));
+  item("插入 plot 连续曲线", "plot[{sin[t], cos[t]}, t in {0, 0.3, 1.4, 3.14}]:自适应采样,区间内求值", () => insertNewCell(R2_PLOT_TEMPLATE));
   item("插入散点图(表格数据源)", "从现有 table 结果选两列 + 勾选行;缺测/未选中跳过(空手动图 scatter[{}] + 表格源设置)", insertScatterTableSource);
   openMenu(anchor, node);
   document.addEventListener("keydown", menuEscapeGuard, { once: true });
@@ -2149,6 +2339,10 @@ function buildDetails(cell) {
   const legacy = el("div", "legacy-details");
   buildLegacyDetails(legacy, cell);
   box.appendChild(legacy);
+  // R2.1:每行详情始终追加「标签与引用」(即使无结果/纯注释行也可给行等对象加标签)
+  try { buildRefsSection(box, cell); } catch (e) {
+    box.appendChild(el("div", "det-note r2-refs-error", "标签与引用区域生成失败:" + String((e && e.message) || e)));
+  }
 }
 
 /* 符号卡片:注释/签名/值或未赋值/类型/量纲/形状/定义位置/解释/改写与跳转。
@@ -2470,6 +2664,7 @@ function openMeasureEditor(cell) {
     );
     if (!rep) { toast("未在源码中找到对应的测量字面量,请直接编辑源码"); return; }
     cell.source = rep.source;
+    syncSourceRefs(cell);
     const ta = objs.source;
     ta.value = rep.source;
     autoResize(ta);
@@ -2663,6 +2858,13 @@ function openTaskMenu(anchor) {
   item("导入 .cmeasure…", pickImportFile);
   item("导出 .cmeasure", exportTask);
   item("复制整页 LaTeX", copyPageLatex);
+  // R2.1:整篇 LaTeX 报告(全部图/表 + 正文注释块 + 正确 refs;经内核 report_latex 生成)
+  const copyReport = item("复制整篇 LaTeX", () => exportWholeLatex("copy"));
+  copyReport.id = "r21-export-report-copy";
+  copyReport.classList.add("r21-export-report");
+  const dlReport = item("下载整篇 LaTeX(.tex)", () => exportWholeLatex("download"));
+  dlReport.id = "r21-export-report-download";
+  dlReport.classList.add("r21-export-report");
   sep();
   const about = el("div", "menu-note");
   about.id = "menuAbout";
@@ -2789,6 +2991,50 @@ function hideBanner(id) {
 
 function getCompletionContext(cell, ta, caret) {
   if (!cell || !ta) return null;
+  // R2.1:源码/注释里 ref["前缀 的标签名补全(直接读 textarea 全文,含注释;完整 ref 优先于普通补全)。
+  // 接受时只替换前缀:若引号后已有 "], 则只插入名称;否则补全为 名"]。
+  try {
+    const value = String(ta.value == null ? "" : ta.value);
+    const pos = Math.max(0, Math.min(value.length, typeof caret === "number" ? caret : ta.selectionStart));
+    const before = value.slice(0, pos);
+    const m = /ref\s*\[\s*(["'])([^"'\]\n]*)$/.exec(before);
+    const labels = (state.projectLabels || []).filter((l) => l && l.name);
+    if (m && labels.length) {
+      const quote = m[1] === "'" ? "'" : '"';
+      const prefix = m[2];
+      const prefixStart = pos - prefix.length;
+      const after = value.slice(pos);
+      const hasClose = new RegExp("^\\s*" + (quote === "'" ? "'" : '\\"') + "\\s*\\]").test(after);
+      // 失效标签也列出(带说明),有效标签优先
+      let num = new Map();
+      try { num = computeRefNumbering(); } catch (e) { num = new Map(); }
+      const low = prefix.toLowerCase();
+      const rows = labels
+        .filter((l) => String(l.name).toLowerCase().startsWith(low))
+        .map((l) => {
+          const info = num.get(String(l.id));
+          const text = (info && info.valid) ? (info.text || "") : "失效";
+          return { l, info, text };
+        })
+        .sort((a, b) => ((a.info && a.info.valid ? 0 : 1) - (b.info && b.info.valid ? 0 : 1)))
+        .slice(0, 40);
+      if (rows.length) {
+        return {
+          kind: "items",
+          mode: "name",
+          prefix: prefix,
+          prefixStart: prefixStart,
+          items: rows.map((r) => ({
+            name: r.l.name,
+            insert: r.l.name + (hasClose ? "" : quote + "]"),
+            sig: "ref[\"" + r.l.name + "\"]",
+            desc: "标签引用 · " + (r.text || "失效") + " · " + (LABEL_KIND_TEXT[r.l.target && r.l.target.kind] || "对象"),
+            kind: "ref",
+          })),
+        };
+      }
+    }
+  } catch (e) { /* 引用补全失败时退回普通补全 */ }
   // 注意:不在这里回写 cell.source —— onSourceInput 已同步;且 Node DOM 桩测试会用假 textarea
   // 调用 onSourceInput(真实 objs.source 的 value 桩为空),回写会把源码清空。
   let idx;
@@ -3162,6 +3408,11 @@ function globalKeydown(e) {
   if (e.isComposing || e.keyCode === 229 || (e.target && e.target.dataset && e.target.dataset.composing === "1")) return;
   // 补全弹层刚刚消费了 Esc(只关补全,不再关详情/F1)
   if (e.__cmCompletionClosed) return;
+  // R2.1:标签管理弹层打开时,Esc 优先关闭它
+  const labelsDlg = $("labelsDialog");
+  if (labelsDlg && !labelsDlg.classList.contains("hidden")) {
+    if (e.key === "Escape") { e.preventDefault(); closeLabelsManager(); return; }
+  }
   // F1:光标在标识符内 / 鼠标悬停标识符 → 符号说明;preventDefault 防浏览器帮助
   if (e.key === "F1") {
     const target = f1Target();
@@ -3193,6 +3444,1858 @@ function globalKeydown(e) {
     return;
   }
   if (e.key === "Escape") { handleEscapeKey(e); return; }
+}
+
+/* ================= R2.1 标签 / 引用 / 图注 / 曲线细化 / 整篇导出 ================= */
+
+const LABEL_KIND_TEXT = { row: "行", formula: "公式", result: "结果", table: "表格", chart: "图形", layer: "图层" };
+
+function cloneJson(v) {
+  try { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); } catch (e) { return null; }
+}
+
+function docFromResult(out, doc) {
+  if (!out || typeof out !== "object") return doc;
+  if (out.doc && typeof out.doc === "object") return out.doc;
+  if (Array.isArray(out.labels) || out.refBindings || out.captions) return out;
+  if (out.result && typeof out.result === "object" && (Array.isArray(out.result.labels) || out.result.refBindings)) return out.result;
+  return doc;
+}
+
+/* ---------- 文档视图:page 会话态 ↔ r2-refs 纯函数使用的 doc 形状 ---------- */
+
+function applyRefsFromDoc(doc) {
+  let labels = [], captions = {}, refBindings = {};
+  try {
+    const n = (typeof R.normalizeDocRefs === "function") ? R.normalizeDocRefs(doc || {}) : null;
+    if (n && typeof n === "object") {
+      labels = cloneJson(n.labels) || [];
+      captions = cloneJson(n.captions) || {};
+      refBindings = cloneJson(n.refBindings) || {};
+    }
+  } catch (e) { labels = []; captions = {}; refBindings = {}; }
+  state.projectLabels = Array.isArray(labels) ? labels : [];
+  state.projectCaptions = (captions && typeof captions === "object" && !Array.isArray(captions)) ? captions : {};
+  state.refBindings = (refBindings && typeof refBindings === "object" && !Array.isArray(refBindings)) ? refBindings : {};
+}
+
+function makeRefDoc() {
+  return {
+    schema: 1, language: "0.1",
+    id: state.taskId || undefined,
+    title: state.title || "",
+    cells: state.cells.map((c) => ({ id: c.id, source: c.source, result: c.result || null })),
+    settings: state.projectSettings || {},
+    labels: cloneJson(state.projectLabels || []) || [],
+    captions: cloneJson(state.projectCaptions || {}) || {},
+    refBindings: cloneJson(state.refBindings || {}) || {},
+  };
+}
+
+/* 把 r2-refs 操作返回(或就地修改)的 doc 写回 state;返回哪些 cell 源码被改写。 */
+function adoptRefDoc(doc) {
+  if (!doc || typeof doc !== "object") return { sourceChanged: [] };
+  let labels = doc.labels, captions = doc.captions, refBindings = doc.refBindings;
+  if (typeof R.normalizeDocRefs === "function") {
+    try {
+      const n = R.normalizeDocRefs(doc);
+      if (n && typeof n === "object") {
+        if (n.labels !== undefined) labels = n.labels;
+        if (n.captions !== undefined) captions = n.captions;
+        if (n.refBindings !== undefined) refBindings = n.refBindings;
+      }
+    } catch (e) { /* 保留原始值 */ }
+  }
+  if (Array.isArray(labels)) state.projectLabels = cloneJson(labels) || [];
+  if (captions && typeof captions === "object" && !Array.isArray(captions)) state.projectCaptions = Object.assign({}, cloneJson(captions) || {});
+  if (refBindings && typeof refBindings === "object" && !Array.isArray(refBindings)) state.refBindings = Object.assign({}, cloneJson(refBindings) || {});
+  const changed = [];
+  if (Array.isArray(doc.cells)) {
+    for (const dc of doc.cells) {
+      if (!dc || dc.id === undefined || dc.id === null) continue;
+      const c = state.cells.find((x) => x.id === String(dc.id));
+      if (c && typeof dc.source === "string" && dc.source !== c.source) { c.source = dc.source; changed.push(c.id); }
+    }
+  }
+  return { sourceChanged: changed };
+}
+
+function cssEsc(v) {
+  try { if (typeof CSS !== "undefined" && CSS.escape) return CSS.escape(String(v)); } catch (e) { /* 降级 */ }
+  return String(v).replace(/(["\\])/g, "\\$1");
+}
+
+/* 文本被改写(标签重命名/重新绑定)后,按公共前后缀把光标位置映射到新文本 */
+function remapSelection(oldText, newText, start, end) {
+  const a = String(oldText == null ? "" : oldText), b = String(newText == null ? "" : newText);
+  let p = 0;
+  const m = Math.min(a.length, b.length);
+  while (p < m && a[p] === b[p]) p++;
+  let sfx = 0;
+  while (sfx < m - p && a[a.length - 1 - sfx] === b[b.length - 1 - sfx]) sfx++;
+  const aMidEnd = a.length - sfx, bMidEnd = b.length - sfx;
+  const map = (pos) => {
+    const x = Math.max(0, Math.min(a.length, Number(pos) || 0));
+    if (x <= p) return x;
+    if (x >= aMidEnd) return Math.max(0, Math.min(b.length, x + (bMidEnd - aMidEnd)));
+    return bMidEnd;
+  };
+  return [map(start), map(end)];
+}
+
+function refreshSourceDom(cellId, oldSource) {
+  const c = state.cells.find((x) => x.id === cellId);
+  if (!c) return;
+  const objs = state.cellEls.get(cellId);
+  if (!objs || !objs.source) return;
+  const ta = objs.source;
+  if (ta.value === c.source) return;
+  const focused = document.activeElement === ta;
+  let s = ta.selectionStart, e = ta.selectionEnd;
+  if (focused && typeof oldSource === "string") {
+    try { const r = remapSelection(oldSource, c.source, s, e); s = r[0]; e = r[1]; } catch (err) { /* 忽略 */ }
+  }
+  ta.value = c.source;
+  if (focused) {
+    try { ta.setSelectionRange(Math.max(0, Math.min(s, c.source.length)), Math.max(0, Math.min(e, c.source.length))); } catch (err) { /* 忽略 */ }
+  }
+  try { autoResize(ta); } catch (err) { /* 忽略 */ }
+  if (state.lastCaret && state.lastCaret.cellId === cellId) {
+    state.lastCaret = { cellId: cellId, start: ta.selectionStart, end: ta.selectionEnd, line: lineAtOffset(maskSource(ta.value), ta.selectionStart) };
+  }
+}
+
+/* 源码编辑时按 ref token 出现顺序同步 refBindings["src:<cellId>"] */
+function syncSourceRefs(cell) {
+  if (!cell || typeof R.bindSource !== "function") return;
+  try {
+    const doc = makeRefDoc();
+    const out = R.bindSource(doc, cell.id, cell.source);
+    const nv = docFromResult(out, doc);
+    if (nv && nv.refBindings && typeof nv.refBindings === "object") state.refBindings = Object.assign({}, cloneJson(nv.refBindings) || {});
+  } catch (e) { /* 引用绑定失败不影响输入/计算 */ }
+}
+
+/* 所有被 refBindings 引用的 labelId(含已失效的旧 id):新标签 id 绝不复用这些,避免旧引用被静默接管。 */
+function collectBindingLabelIds(bindings) {
+  const out = new Set();
+  const rb = bindings && typeof bindings === "object" ? bindings : {};
+  for (const k of Object.keys(rb)) {
+    const arr = rb[k];
+    if (!Array.isArray(arr)) continue;
+    for (const b of arr) { if (b && b.labelId != null && b.labelId !== "") out.add(String(b.labelId)); }
+  }
+  return out;
+}
+
+/* 把全部图注/源码块里的 refBindings 按当前标签表对齐:
+ *  - 旧的非空 labelId(含失效)原样保留 → 删除后新建同名绝不接管;
+ *  - 旧的 null 占位(前向文字引用)在标签出现后升级为显式 id;
+ *  - 普通文本不动。 */
+function reconcileAllRefBindings() {
+  if (typeof R.reconcileBindings !== "function") return false;
+  try {
+    const labels = state.projectLabels || [];
+    const old = state.refBindings || {};
+    const next = {};
+    const doBlock = (key, text) => {
+      const oldB = Array.isArray(old[key]) ? old[key] : [];
+      let nb = oldB;
+      try { nb = R.reconcileBindings(String(text == null ? "" : text), oldB, labels) || []; } catch (e) { nb = oldB; }
+      if (nb.length || oldB.length) next[key] = nb;
+    };
+    for (const cellId of Object.keys(state.projectCaptions || {})) {
+      doBlock("caption:" + cellId, state.projectCaptions[cellId]);
+    }
+    for (const c of state.cells) doBlock("src:" + c.id, c.source);
+    for (const k of Object.keys(old)) {
+      if (Object.prototype.hasOwnProperty.call(next, k)) continue;
+      if (k.indexOf("src:") === 0 || k.indexOf("caption:") === 0) continue;
+      next[k] = cloneJson(old[k]);
+    }
+    const before = JSON.stringify(old);
+    const after = JSON.stringify(next);
+    if (before !== after) { state.refBindings = next; return true; }
+  } catch (e) { /* 绑定对齐失败不阻塞 */ }
+  return false;
+}
+
+/* ---------- 引用解析/导航/回跳 ---------- */
+
+function refTokensOf(text) {
+  try { return (typeof R.parseRefTokens === "function" ? R.parseRefTokens(text) : []) || []; } catch (e) { return []; }
+}
+
+function blockCellIdOf(blockKey) {
+  const k = String(blockKey || "");
+  if (k.indexOf("caption:") === 0) return k.slice(8);
+  if (k.indexOf("src:") === 0) return k.slice(4);
+  return "";
+}
+
+function captionTextOf(cellId) {
+  const v = state.projectCaptions ? state.projectCaptions[cellId] : "";
+  return typeof v === "string" ? v : "";
+}
+
+/* 图注/表注输入区:已有注(含空串)→ 显示;无注的旧任务不增加任何布局高度(旧 R2 页面几何保持不变),
+ * 通过结果动作条上的「加图注/加表注」按需创建。 */
+function hasCaptionEntry(cellId) {
+  return !!(state.projectCaptions && Object.prototype.hasOwnProperty.call(state.projectCaptions, cellId));
+}
+
+function startCaptionEditing(cell) {
+  if (!cell) return;
+  if (!hasCaptionEntry(cell.id)) {
+    state.projectCaptions[cell.id] = "";
+    setCaptionBinding(cell);
+  }
+  try { updateAllResults(); } catch (e) { /* 忽略 */ }
+  const objs = state.cellEls.get(cell.id);
+  let inp = null;
+  try { inp = objs ? objs.result.querySelector('.r2-caption-input[data-cell-id="' + cssEsc(cell.id) + '"]') : null; } catch (e2) { inp = null; }
+  if (inp) {
+    try { inp.scrollIntoView({ block: "nearest" }); } catch (e3) { /* 忽略 */ }
+    try { inp.focus(); } catch (e4) { /* 忽略 */ }
+  }
+  scheduleDraft();
+}
+
+function blockTextOf(blockKey) {
+  const k = String(blockKey || "");
+  if (k.indexOf("caption:") === 0) return captionTextOf(k.slice(8));
+  if (k.indexOf("src:") === 0) {
+    const c = state.cells.find((x) => x.id === k.slice(4));
+    return c ? c.source : "";
+  }
+  return "";
+}
+
+function resolveTokensFor(blockKey, textOverride) {
+  const text = textOverride !== undefined ? textOverride : blockTextOf(blockKey);
+  if (typeof R.resolveRefText !== "function") return [];
+  try {
+    const arr = R.resolveRefText(makeRefDoc(), blockKey, text);
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+
+function fallbackResolved(name, reason) {
+  const nm = name || "?";
+  return { name: nm, labelId: "", ok: false, display: "失效引用:" + nm, kind: "", cellId: "", layerId: "", reason: reason || "无法解析引用" };
+}
+
+function normResolved(it, fallbackName) {
+  if (!it || typeof it !== "object") return fallbackResolved(fallbackName);
+  const name = it.name || fallbackName || "?";
+  const display = it.display != null ? it.display : (it.text != null ? it.text : ("引用:" + name));
+  return Object.assign({}, it, {
+    name: name,
+    display: String(display),
+    ok: !!it.ok,
+    reason: it.reason != null ? String(it.reason) : "",
+  });
+}
+
+function resolveFor(blockKey, index, textOverride) {
+  const arr = resolveTokensFor(blockKey, textOverride);
+  const i = Number(index);
+  if (Number.isFinite(i) && i >= 0 && arr[i] !== undefined) return normResolved(arr[i], "");
+  let name = "";
+  try { const toks = refTokensOf(textOverride !== undefined ? textOverride : blockTextOf(blockKey)); if (toks[i]) name = toks[i].name; } catch (e) { /* 忽略 */ }
+  return fallbackResolved(name, "引用未绑定到任何标签");
+}
+
+function refHoverTitle(it) {
+  const name = it && (it.labelName || it.name) ? (it.labelName || it.name) : "?";
+  if (!it || !it.ok) return "失效引用:" + name + (it && it.reason ? " — " + it.reason : "") + " · 点击重新绑定";
+  const kind = (it.kind || "").toLowerCase();
+  let s = (it.display || name) + " · 标签「" + name + "」";
+  if (kind === "layer") {
+    const ly = chartLayersFor(it.cellId).find((x) => x.id === it.layerId);
+    if (ly) s += " · 图层 " + (ly.name || ly.id);
+  }
+  const target = state.cells.find((c) => c.id === it.cellId);
+  if (target) {
+    const src = String(target.source || "").replace(/\s+/g, " ").trim();
+    if (src) s += " · 源文: " + truncate(src, 56);
+    const cap = captionTextOf(target.id);
+    if (cap) s += " · 注: " + truncate(cap.replace(/\s+/g, " "), 46);
+  }
+  return s + " · 点击跳转";
+}
+
+function ensureRefBackButton() {
+  let b = $("btnRefBack");
+  if (!b) {
+    b = el("button", "r2-ref-back hidden", "↩ 返回来源");
+    b.id = "btnRefBack";
+    b.type = "button";
+    b.title = "返回点击引用前的滚动位置与输入焦点";
+    b.setAttribute("aria-label", "返回来源");
+    b.addEventListener("mousedown", (ev) => { ev.preventDefault(); });
+    b.addEventListener("click", () => { backToRefOrigin(); });
+    document.body.appendChild(b);
+  }
+  return b;
+}
+
+function showRefBack(show) {
+  const b = ensureRefBackButton();
+  b.classList.toggle("hidden", !show);
+}
+
+function clearRefHighlights() {
+  try {
+    document.querySelectorAll(".r2-ref-highlight").forEach((n) => { n.classList.remove("r2-ref-highlight"); n.removeAttribute("data-ref-highlight"); });
+    document.querySelectorAll("[data-ref-highlight]").forEach((n) => { if (!n.classList.contains("r2-ref-highlight")) n.removeAttribute("data-ref-highlight"); });
+    document.querySelectorAll(".r2-ref-target").forEach((n) => n.classList.remove("r2-ref-target"));
+    document.querySelectorAll(".r2-ref-target-layer").forEach((n) => n.classList.remove("r2-ref-target-layer"));
+  } catch (e) { /* 忽略 */ }
+}
+
+let refHighlightTimer = null;
+function setRefHighlightTimer(fn, ms) {
+  clearTimeout(refHighlightTimer);
+  refHighlightTimer = setTimeout(() => {
+    refHighlightTimer = null;
+    try { fn(); } catch (e) { /* 忽略 */ }
+  }, ms || 2400);
+}
+
+function navigateRef(blockKey, index, ev) {
+  const originCellId = blockCellIdOf(blockKey);
+  const token = normResolved(resolveFor(blockKey, index), "");
+  const anchor = ev && (ev.currentTarget || ev.target) ? (ev.currentTarget || ev.target) : null;
+  if (!token.ok) {
+    toast("引用失效:" + token.name + (token.reason ? "(" + token.reason + ")" : ""));
+    openRebindPopover(anchor, blockKey, index);
+    return;
+  }
+  const target = state.cells.find((c) => c.id === token.cellId);
+  if (!target) {
+    toast("目标已不存在:" + (token.display || token.name));
+    openRebindPopover(anchor, blockKey, index);
+    return;
+  }
+  const objs = state.cellEls.get(target.id);
+  if (!objs) { toast("目标尚未显示,请稍后重试"); return; }
+  state.refOrigin = { blockKey: blockKey, cellId: originCellId, scrollY: Math.max(0, window.scrollY || 0), index: Number(index) || 0 };
+  showRefBack(true);
+  clearRefHighlights();
+  try { objs.root.scrollIntoView({ block: "center" }); } catch (e) { try { objs.root.scrollIntoView(); } catch (e2) { /* 忽略 */ } }
+  objs.root.classList.add("r2-ref-highlight");
+  objs.root.setAttribute("data-ref-highlight", "1");
+  const kind = String(token.kind || "").toLowerCase();
+  if (kind === "table" || kind === "chart" || kind === "layer") {
+    const host = objs.result.querySelector(".r2-host") || objs.result;
+    try { host.classList.add("r2-ref-target"); host.setAttribute("data-ref-highlight", "1"); } catch (e3) { /* 忽略 */ }
+  }
+  if (kind === "layer") {
+    const applyLayer = () => {
+      let hit = false;
+      objs.result.querySelectorAll("[data-layer-id]").forEach((le) => {
+        if (le.getAttribute("data-layer-id") === token.layerId) { le.classList.add("r2-ref-target-layer"); hit = true; }
+      });
+      try { const row = Array.from(objs.details.querySelectorAll("[data-layer-id]")).find((x) => x.getAttribute("data-layer-id") === token.layerId); if (row) row.classList.add("r2-ref-target-layer"); } catch (e4) { /* 忽略 */ }
+      return hit;
+    };
+    if (!applyLayer()) {
+      // 结果区可能尚未重建(例如刚切换):稍后再试一次
+      setTimeout(() => { try { applyLayer(); } catch (e5) { /* 忽略 */ } }, 80);
+    }
+  }
+  setRefHighlightTimer(() => { clearRefHighlights(); }, 2800);
+}
+
+function backToRefOrigin() {
+  const o = state.refOrigin;
+  clearRefHighlights();
+  state.refOrigin = null;
+  showRefBack(false);
+  if (!o) return;
+  try { window.scrollTo(0, Math.max(0, Number(o.scrollY) || 0)); } catch (e) { /* 忽略 */ }
+  const cell = state.cells.find((c) => c.id === o.cellId);
+  if (!cell) return;
+  const objs = state.cellEls.get(cell.id);
+  if (!objs) return;
+  const key = String(o.blockKey || "");
+  if (key.indexOf("caption:") === 0) {
+    let inp = null;
+    try { inp = objs.result.querySelector('.r2-caption-input[data-cell-id="' + cssEsc(cell.id) + '"]'); } catch (e2) { inp = null; }
+    if (inp) {
+      try { inp.focus({ preventScroll: true }); } catch (e3) { try { inp.focus(); } catch (e4) { /* 忽略 */ } }
+      try { const t = refTokensOf(inp.value)[Number(o.index) || 0]; if (t) inp.setSelectionRange(t.start, t.end); } catch (e5) { /* 忽略 */ }
+      return;
+    }
+  }
+  if (key.indexOf("src:") === 0) {
+    try { objs.source.focus({ preventScroll: true }); } catch (e6) { try { objs.source.focus(); } catch (e7) { /* 忽略 */ } }
+    try {
+      const t = refTokensOf(cell.source)[Number(o.index) || 0];
+      if (t) objs.source.setSelectionRange(t.start, t.end);
+      else { const pos = objs.source.value.length; objs.source.setSelectionRange(pos, pos); }
+    } catch (e8) { /* 忽略 */ }
+    state.lastCaret = { cellId: cell.id, start: objs.source.selectionStart, end: objs.source.selectionEnd, line: lineAtOffset(maskSource(objs.source.value), objs.source.selectionStart) };
+    state.lastFocusedCell = cell.id;
+    return;
+  }
+  try { objs.source.focus({ preventScroll: true }); } catch (e9) { /* 忽略 */ }
+}
+
+/* 重新绑定失效引用:点失效 chip / 引用失效提示时弹出标签选择 */
+function openRebindPopover(anchor, blockKey, index) {
+  if (!anchor || typeof anchor.getBoundingClientRect !== "function") anchor = document.body;
+  const token = normResolved(resolveFor(blockKey, index), "");
+  const node = el("div", "pop r2-rebind-pop");
+  node.setAttribute("data-rebind-block", blockKey);
+  node.setAttribute("data-rebind-index", String(index));
+  node.appendChild(el("div", "pop-title", "重新绑定引用" + (token.name ? "「" + token.name + "」" : "")));
+  node.appendChild(el("div", "r2-rebind-reason", "失效原因:" + (token.reason || "目标不存在")));
+  const labels = (state.projectLabels || []).slice();
+  if (!labels.length) {
+    node.appendChild(el("div", "det-note", "尚无标签;请先在行详情「标签与引用」中添加标签。"));
+  }
+  const oldKind = token.kind || ((labels.find((l) => l.id === token.labelId || l.name === token.name) || {}).target || {}).kind || "";
+  let num = new Map();
+  try { num = computeRefNumbering(); } catch (e) { num = new Map(); }
+  labels.sort((a, b) => {
+    const ra = a.target && a.target.kind === oldKind ? 0 : 1;
+    const rb = b.target && b.target.kind === oldKind ? 0 : 1;
+    if (ra !== rb) return ra - rb;
+    return 0;
+  });
+  const sel = document.createElement("select");
+  sel.className = "r2-rebind-select";
+  sel.setAttribute("aria-label", "可重新绑定的标签");
+  if (!labels.length) { const op = document.createElement("option"); op.value = ""; op.textContent = "(尚无标签)"; sel.appendChild(op); }
+  for (const l of labels) {
+    const info = num.get(String(l.id));
+    const op = document.createElement("option");
+    op.value = l.id;
+    op.textContent = l.name + " — " + (info && info.valid ? info.text : "失效") + " · " + (LABEL_KIND_TEXT[(l.target || {}).kind] || "对象");
+    if (l.id === token.labelId) op.selected = true;
+    sel.appendChild(op);
+  }
+  node.appendChild(sel);
+  const actions = el("div", "pop-actions");
+  const okBtn = el("button", "btn primary r2-rebind-ok", "重新绑定");
+  okBtn.type = "button";
+  okBtn.disabled = !labels.length;
+  okBtn.addEventListener("click", () => {
+    const labelId = sel.value;
+    if (!labelId) { toast("没有可绑定的标签"); return; }
+    closeMenus();
+    applyRefRebind(blockKey, index, labelId);
+  });
+  const cancel = el("button", "btn", "取消");
+  cancel.type = "button";
+  cancel.addEventListener("click", () => closeMenus());
+  actions.appendChild(okBtn);
+  actions.appendChild(cancel);
+  node.appendChild(actions);
+  openMenu(anchor, node);
+}
+
+function applyRefRebind(blockKey, index, labelId) {
+  const oldSources = new Map(state.cells.map((c) => [c.id, c.source]));
+  let doc;
+  try { doc = makeRefDoc(); } catch (e) { toast("内部状态错误"); return { ok: false }; }
+  let out;
+  try { out = R.rebindRef(doc, blockKey, index, labelId); }
+  catch (e) { toast("重新绑定失败:" + String((e && e.message) || e)); return { ok: false }; }
+  if (out && out.ok === false) {
+    toast("重新绑定失败" + (out.error || out.reason ? ":" + (out.error || out.reason) : ""));
+    return { ok: false, error: String(out.error || out.reason || "") };
+  }
+  const nv = docFromResult(out, doc);
+  let adopted = { sourceChanged: [] };
+  try { adopted = adoptRefDoc(nv); } catch (e) { adopted = { sourceChanged: [] }; }
+  const changedIds = adopted.sourceChanged.slice();
+  for (const id of changedIds) refreshSourceDom(id, oldSources.get(id));
+  refreshAfterRefsChanged({ sourceChanged: changedIds }, { run: changedIds.length > 0 });
+  // src 块重绑后把焦点/光标放回源文对应 token(保留编辑位置)
+  if (String(blockKey).indexOf("src:") === 0) {
+    const cell = state.cells.find((c) => c.id === blockCellIdOf(blockKey));
+    const objs = cell ? state.cellEls.get(cell.id) : null;
+    if (objs) {
+      try {
+        objs.source.focus({ preventScroll: true });
+        const t = refTokensOf(cell.source)[Number(index) || 0];
+        if (t) objs.source.setSelectionRange(t.start, t.end);
+        state.lastCaret = { cellId: cell.id, start: objs.source.selectionStart, end: objs.source.selectionEnd, line: lineAtOffset(maskSource(objs.source.value), objs.source.selectionStart) };
+      } catch (e2) { /* 忽略 */ }
+    }
+  }
+  toast("已重新绑定引用");
+  return { ok: true };
+}
+
+/* refs 操作后统一刷新:结果区(含 chip/编号/图注)、详情、标签管理、草稿;需要时重跑或提交。 */
+function refreshAfterRefsChanged(adopted, opts) {
+  opts = opts || {};
+  const changed = (adopted && Array.isArray(adopted.sourceChanged)) ? adopted.sourceChanged : [];
+  try { updateAllResults(); } catch (e) { /* 忽略 */ }
+  try { closeMenus(); } catch (e) { /* 忽略 */ }
+  scheduleDraft();
+  if (changed.length || opts.run) scheduleRun(true);
+  else if (opts.commit !== false) commitCurrent({});
+}
+
+/* ---------- 对象类型识别 / 编号 / 图层 ---------- */
+
+function maskedCodeOf(source) {
+  try { return maskSource(source || "").masked; } catch (e) { return String(source || "").replace(/#[^\n]*/g, ""); }
+}
+
+function sourceLooksLikeChart(source) {
+  const code = maskedCodeOf(source).trim();
+  return /^(label\s*\[[^\]]*,\s*)?(scatter|plot|curve)\s*\[/.test(code);
+}
+
+function sourceLooksLikeTable(source) {
+  const code = maskedCodeOf(source).trim();
+  return /^(label\s*\[[^\]]*,\s*)?table\s*\[/.test(code);
+}
+
+function sourceHasTopLevelDefinition(source) {
+  const code = maskedCodeOf(source);
+  let depth = 0;
+  for (let i = 0; i < code.length; i++) {
+    const ch = code[i];
+    if (ch === "[" || ch === "(" || ch === "{") depth++;
+    else if (ch === "]" || ch === ")" || ch === "}") depth--;
+    else if (depth === 0 && ch === ":" && code[i + 1] === "=") return true;
+  }
+  return false;
+}
+
+function isChartCell(cell) {
+  if (!cell) return false;
+  if (cell.result && cell.result.kind === "scatter") return true;
+  return sourceLooksLikeChart(cell.source);
+}
+
+function isTableCell(cell) {
+  if (!cell) return false;
+  if (cell.result && cell.result.kind === "table") return true;
+  return sourceLooksLikeTable(cell.source);
+}
+
+function isFormulaCell(cell) {
+  if (!cell) return false;
+  if (cell.result && cell.result.kind === "formula") return true;
+  return sourceHasTopLevelDefinition(cell.source);
+}
+
+/* 某个图形单元格当前的图层(核心层/覆盖/UI 层),供图层标签与重绑选择 */
+function chartLayersFor(cellId) {
+  const out = [];
+  const seen = new Set();
+  const cell = state.cells.find((c) => c.id === cellId);
+  const r = cell && cell.result;
+  const sui = (state.projectSettings && state.projectSettings.scatterUI) || {};
+  const ui = sui[cellId] || {};
+  const overrides = (ui && ui.layerOverrides && typeof ui.layerOverrides === "object") ? ui.layerOverrides : {};
+  const add = (id, name, extra) => {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push(Object.assign({ id: id, name: String(name == null ? id : name) }, extra || {}));
+  };
+  const resultCurves = (r && Array.isArray(r.curves)) ? r.curves : [];
+  for (const cv of resultCurves) {
+    if (!cv || !cv.id) continue;
+    const ov = overrides[cv.id] || {};
+    add(String(cv.id), ov.name || cv.name || cv.legend || cv.expr || cv.id, {
+      core: true,
+      state: cv.state || "ok",
+      removed: !!ov.removed,
+      hidden: !!(ov.hidden !== undefined ? ov.hidden : cv.hidden),
+    });
+  }
+  for (const k of Object.keys(overrides)) {
+    if (seen.has(k)) continue;
+    const ov = overrides[k] || {};
+    add(String(k), ov.name || k, { core: true, state: "override", removed: !!ov.removed, hidden: !!ov.hidden });
+  }
+  if (ui && Array.isArray(ui.layers)) {
+    for (const l of ui.layers) {
+      if (!l || !l.id) continue;
+      add(String(l.id), l.name || l.expr || l.id, { ui: true, state: l.hidden ? "hidden" : "ok", hidden: !!l.hidden });
+    }
+  }
+  return out;
+}
+
+function layerNameOfTarget(t) {
+  if (!t || t.kind !== "layer") return "";
+  const layers = chartLayersFor(t.cellId);
+  const ly = layers.find((x) => x.id === t.layerId);
+  return ly ? (ly.name || ly.id || "") : String(t.layerId || "");
+}
+
+function computeRefNumbering() {
+  const out = new Map();
+  if (typeof R.computeNumbering !== "function") return out;
+  let m = null;
+  try { m = R.computeNumbering(state.cells, makeRefDoc()); } catch (e) { return out; }
+  if (m instanceof Map || (m && typeof m.forEach === "function" && typeof m.get === "function" && !Array.isArray(m))) {
+    m.forEach((v, k) => { out.set(String(k), v); });
+  } else if (m && typeof m === "object") {
+    for (const k of Object.keys(m)) { if (m[k] && typeof m[k] === "object") out.set(k, m[k]); }
+  }
+  return out;
+}
+
+function numberingInfoOf(labelId) {
+  try { return computeRefNumbering().get(String(labelId)) || null; } catch (e) { return null; }
+}
+
+function ordinalOfChartCell(cell) {
+  let n = 0;
+  for (const c of state.cells) {
+    if (isChartCell(c)) { n++; if (c.id === (cell && cell.id)) return n; }
+  }
+  return 1;
+}
+
+function ordinalOfTableCell(cell) {
+  let n = 0;
+  for (const c of state.cells) {
+    if (isTableCell(c)) { n++; if (c.id === (cell && cell.id)) return n; }
+  }
+  return 1;
+}
+
+function firstLabelFor(cellId, kind) {
+  return (state.projectLabels || []).find((l) => l && l.target && l.target.cellId === cellId && l.target.kind === kind) || null;
+}
+
+function labelKindOptionsFor(cell) {
+  const out = [{ kind: "row", label: "行" }, { kind: "result", label: "结果" }];
+  if (isFormulaCell(cell)) out.push({ kind: "formula", label: "公式" });
+  if (isTableCell(cell)) out.push({ kind: "table", label: "表格" });
+  if (isChartCell(cell)) out.push({ kind: "chart", label: "图形" });
+  if (chartLayersFor(cell.id).length) out.push({ kind: "layer", label: "图层" });
+  return out;
+}
+
+function refreshLabelsButton() {
+  const b = $("btnLabels");
+  if (!b) return;
+  let orphan = 0;
+  try {
+    const num = computeRefNumbering();
+    for (const l of (state.projectLabels || [])) {
+      const info = num.get(String(l.id));
+      if (!info || !info.valid) orphan++;
+    }
+  } catch (e) { orphan = 0; }
+  b.textContent = orphan ? "标签(" + orphan + " 失效)" : "标签";
+  b.classList.toggle("has-orphans", orphan > 0);
+  b.setAttribute("data-orphan-count", String(orphan));
+  b.setAttribute("data-label-total", String((state.projectLabels || []).length));
+  b.title = orphan ? ("有 " + orphan + " 个失效标签,点击管理/重绑") : "查看全部标签、引用与失效对象";
+}
+
+/* ---------- 图注 / 表注 ---------- */
+
+function attachChipDecorations(host, blockKey, resolvedList, indexMap) {
+  let chips = [];
+  try { chips = Array.from(host.querySelectorAll(".r2-ref-chip")); } catch (e) { chips = []; }
+  chips.forEach((chip, i) => {
+    const idx = indexMap ? indexMap[i] : i;
+    let ri = (idx === undefined || idx === null) ? i : Number(idx);
+    if (!isFinite(ri) || ri < 0) ri = i;
+    const it = normResolved(resolvedList ? resolvedList[ri] : null, (chip.textContent || "").replace(/^失效引用[:：]/, ""));
+    chip.setAttribute("data-ref-block", blockKey);
+    chip.setAttribute("data-ref-index", String(ri === undefined || ri === null ? i : ri));
+    chip.setAttribute("data-ref-ok", it.ok ? "1" : "0");
+    chip.setAttribute("data-ref-name", it.name || "");
+    chip.classList.toggle("r2-ref-invalid", !it.ok);
+    try { chip.title = refHoverTitle(it); } catch (e) { /* 忽略 */ }
+    // 避免 mousedown 抢焦点导致其他行 :focus-within 插入条收起、布局在 mousedown→mouseup 间跳动(点击落空)。
+    if (!chip.__r21NoFocus) {
+      chip.__r21NoFocus = true;
+      chip.addEventListener("mousedown", (ev) => { ev.preventDefault(); });
+    }
+  });
+}
+
+function renderCaptionPreview(previewEl, cell) {
+  if (!previewEl) return;
+  const text = captionTextOf(cell.id);
+  const blockKey = "caption:" + cell.id;
+  previewEl.textContent = "";
+  delete previewEl.dataset.empty;
+  if (!text) { previewEl.dataset.empty = "1"; return; }
+  const resolved = resolveTokensFor(blockKey, text);
+  try {
+    R.renderRefText(previewEl, text, {
+      resolve: (token, index) => normResolved(resolved[index], token && token.name),
+      onClick: (token, index, ev) => { navigateRef(blockKey, index, ev); },
+    });
+  } catch (e) {
+    previewEl.textContent = text;
+  }
+  attachChipDecorations(previewEl, blockKey, resolved, null);
+}
+
+/* 输入框光标前是否是未完成的 ref["前缀(用于图注/表注补全) */
+function captionRefCompletion(value, caret) {
+  const v = String(value == null ? "" : value);
+  const pos = Math.max(0, Math.min(v.length, typeof caret === "number" && isFinite(caret) ? caret : v.length));
+  const before = v.slice(0, pos);
+  const m = /ref\s*\[\s*(["'])([^"'\]\n]*)$/.exec(before);
+  if (!m) return null;
+  const quote = m[1] === "'" ? "'" : '"';
+  const prefix = m[2];
+  const after = v.slice(pos);
+  const hasClose = new RegExp("^\\s*" + (quote === "'" ? "'" : '\\"') + "\\s*\\]").test(after);
+  return { quote: quote, prefix: prefix, prefixStart: pos - prefix.length, hasClose: hasClose };
+}
+
+function setCaptionBinding(cell) {
+  if (!cell || typeof R.bindCaption !== "function") return;
+  try {
+    const doc = makeRefDoc();
+    const out = R.bindCaption(doc, cell.id, captionTextOf(cell.id));
+    const nv = docFromResult(out, doc);
+    if (nv && nv.captions && typeof nv.captions === "object") state.projectCaptions = Object.assign({}, cloneJson(nv.captions) || {});
+    if (nv && nv.refBindings && typeof nv.refBindings === "object") state.refBindings = Object.assign({}, cloneJson(nv.refBindings) || {});
+  } catch (e) { /* 绑定失败仍保留文本 */ }
+}
+
+function refreshScatterMeta(cell) {
+  try {
+    const h = cell && cell._r2Scatter;
+    if (h && typeof h.setMeta === "function") h.setMeta(figureMetaFor(cell));
+  } catch (e) { /* C 未提供 setMeta 时无影响 */ }
+}
+
+function buildCaptionWidget(box, cell, kind) {
+  const isTable = kind === "table";
+  const wrap = el("div", "r2-caption r2-caption-" + kind);
+  wrap.setAttribute("data-cell-id", cell.id);
+  wrap.setAttribute("data-caption-kind", kind);
+  const lab = el("label", "r2-caption-label", isTable ? "表注" : "图注");
+  const inputId = "cap_" + cell.id;
+  try { lab.setAttribute("for", inputId); } catch (e) { /* 忽略 */ }
+  const ta = document.createElement("textarea");
+  ta.className = "r2-caption-input";
+  ta.id = inputId;
+  ta.rows = 2;
+  ta.setAttribute("data-cell-id", cell.id);
+  ta.setAttribute("aria-label", isTable ? "表注" : "图注");
+  ta.placeholder = "输入" + (isTable ? "表注" : "图注") + "，可写 ref[\"名称\"]";
+  ta.spellcheck = false;
+  ta.value = captionTextOf(cell.id);
+  const preview = el("div", "r2-caption-preview");
+  preview.setAttribute("data-cell-id", cell.id);
+  preview.setAttribute("aria-live", "polite");
+  const sugg = el("div", "r2-caption-suggestions hidden");
+  sugg.setAttribute("role", "listbox");
+  sugg.setAttribute("aria-label", "标签补全");
+  wrap.appendChild(lab);
+  wrap.appendChild(ta);
+  wrap.appendChild(preview);
+  wrap.appendChild(sugg);
+  box.appendChild(wrap);
+
+  const st = { open: false, items: [], active: 0, prefixStart: 0, prefix: "", quote: '"', hasClose: false };
+
+  function hideSugg() {
+    st.open = false;
+    sugg.classList.add("hidden");
+    sugg.textContent = "";
+  }
+
+  function renderSugg() {
+    sugg.textContent = "";
+    if (!st.open || !st.items.length) { suggestHide(); return; }
+    sugg.classList.remove("hidden");
+    for (let i = 0; i < st.items.length; i++) {
+      const l = st.items[i];
+      const info = numberingInfoOf(l.id);
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "r2-caption-suggestion" + (i === st.active ? " active" : "");
+      b.setAttribute("role", "option");
+      b.setAttribute("data-label-name", l.name);
+      b.textContent = l.name + " — " + (info && info.valid ? info.text : "失效");
+      b.addEventListener("mousedown", (ev) => { ev.preventDefault(); acceptSuggestion(i); });
+      sugg.appendChild(b);
+    }
+  }
+
+  function suggestHide() { hideSugg(); }
+
+  function updateSuggestions() {
+    if (ta.dataset.composing === "1") { hideSugg(); return; }
+    const ctx = captionRefCompletion(ta.value, ta.selectionStart);
+    if (!ctx) { hideSugg(); return; }
+    const low = ctx.prefix.toLowerCase();
+    const labels = (state.projectLabels || []).filter((l) => l && l.name && String(l.name).toLowerCase().startsWith(low));
+    if (!labels.length) { hideSugg(); return; }
+    let num = new Map();
+    try { num = computeRefNumbering(); } catch (e) { num = new Map(); }
+    labels.sort((a, b) => ((num.get(String(a.id)) || {}).valid ? 0 : 1) - ((num.get(String(b.id)) || {}).valid ? 0 : 1));
+    st.open = true;
+    st.items = labels.slice(0, 12);
+    st.active = 0;
+    st.prefixStart = ctx.prefixStart;
+    st.prefix = ctx.prefix;
+    st.quote = ctx.quote;
+    st.hasClose = ctx.hasClose;
+    renderSugg();
+  }
+
+  function acceptSuggestion(i) {
+    const item = st.items[i];
+    if (!item) return;
+    const insert = item.name + (st.hasClose ? "" : st.quote + "]");
+    const caret = ta.selectionStart;
+    ta.setRangeText(insert, Math.min(st.prefixStart, caret), caret, "end");
+    hideSugg();
+    state.projectCaptions[cell.id] = ta.value;
+    setCaptionBinding(cell);
+    renderCaptionPreview(preview, cell);
+    refreshScatterMeta(cell);
+    scheduleDraft();
+    commitCurrent({});
+  }
+
+  ta.addEventListener("input", () => {
+    state.projectCaptions[cell.id] = ta.value;
+    setCaptionBinding(cell);
+    renderCaptionPreview(preview, cell);
+    refreshScatterMeta(cell);
+    updateSuggestions();
+    scheduleDraft();
+  });
+  ta.addEventListener("change", () => { commitCurrent({}); });
+  ta.addEventListener("blur", () => { hideSugg(); });
+  ta.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229 || ta.dataset.composing === "1") return;
+    if (!st.open) return;
+    if (e.key === "Tab") { e.preventDefault(); acceptSuggestion(st.active); return; }
+    if (e.key === "ArrowDown") { e.preventDefault(); st.active = (st.active + 1) % st.items.length; renderSugg(); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); st.active = (st.active - 1 + st.items.length) % st.items.length; renderSugg(); return; }
+    if (e.key === "Escape") { e.preventDefault(); hideSugg(); e.__cmCompletionClosed = true; return; }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); acceptSuggestion(st.active); return; }
+  });
+  ta.addEventListener("compositionstart", () => { ta.dataset.composing = "1"; hideSugg(); });
+  ta.addEventListener("compositionend", () => { ta.dataset.composing = "0"; updateSuggestions(); });
+  renderCaptionPreview(preview, cell);
+  return { root: wrap, input: ta, preview: preview };
+}
+
+function restoreCaptionFocusIn(box, info) {
+  if (!info) return;
+  let inp = null;
+  try { inp = box.querySelector('.r2-caption-input[data-cell-id="' + cssEsc(info.cellId) + '"]'); } catch (e) { inp = null; }
+  if (!inp) return;
+  try { inp.focus({ preventScroll: true }); } catch (e) { try { inp.focus(); } catch (e2) { /* 忽略 */ } }
+  try {
+    const s = Math.max(0, Math.min(inp.value.length, Number(info.start) || 0));
+    const en = Math.max(s, Math.min(inp.value.length, Number(info.end) || s));
+    inp.setSelectionRange(s, en);
+  } catch (e3) { /* 忽略 */ }
+}
+
+/* ---------- 注释 / 正文引用块 ---------- */
+
+function buildCommentExcerpt(mask, linesArr) {
+  const parts = [];
+  let base = 0;
+  for (const l of linesArr) {
+    const raw = String(l.raw || "");
+    const hash = raw.indexOf("#");
+    if (hash < 0) continue;
+    let txt = raw.slice(hash + 1);
+    const lm = /^[ \t]?/.exec(txt);
+    const lead = lm ? lm[0].length : 0;
+    txt = txt.replace(/^[ \t]?/, "").replace(/[ \t]+$/, "");
+    const srcBase = (Number(l.start) || 0) + hash + 1 + lead;
+    parts.push({ text: txt, base: base, srcBase: srcBase });
+    base += txt.length + 1;
+  }
+  return { text: parts.map((p) => p.text).join("\n"), parts: parts };
+}
+
+function commentProseInfo(cell) {
+  if (!cell) return null;
+  let mask;
+  try { mask = maskSource(cell.source || ""); } catch (e) { return null; }
+  const nonBlank = mask.lines.filter((l) => !l.blank);
+  if (!nonBlank.length) return null;
+  const pure = nonBlank.every((l) => l.codeBlank);
+  if (pure) {
+    const ex = buildCommentExcerpt(mask, mask.lines.filter((l) => l.commentText !== null && !l.blank));
+    return { pure: true, excerpt: ex };
+  }
+  const segs = [];
+  for (const l of mask.lines) {
+    if (l.commentText === null || l.blank) continue;
+    if (refTokensOf(l.commentText).length) segs.push(l);
+  }
+  if (!segs.length) return null;
+  return { pure: false, excerpt: buildCommentExcerpt(mask, segs) };
+}
+
+/* ---------- 表达式标签对账(成功 run 后;编辑器标签保留不动) ---------- */
+
+function makeExprLabelId(used) {
+  let n = 1;
+  while (used.has("lbl_" + n)) n++;
+  return "lbl_" + n;
+}
+
+function reconcileExprLabels(reported, payload) {
+  if (!Array.isArray(reported)) return false;
+  const before = JSON.stringify(state.projectLabels || []);
+  const prev = (state.projectLabels || []).filter((l) => l && l.target && l.id).map((l) => cloneJson(l));
+  // 新 expr 标签 id 也要避开「仍被 refBindings 引用的失效旧 id」,否则源里删了再同名重建会接管旧引用。
+  const usedIds = new Set(prev.map((l) => String(l.id)).concat(Array.from(collectBindingLabelIds(state.refBindings))));
+  const liveCellIds = new Set(state.cells.map((c) => c.id));
+  // 本次 run 请求里作为 manifest 发送的编辑器标签:内核也会把它们原样放回 data.labels。
+  // 这些名字不属于「表达式标签对账」:既不因未出现而删除,也不因出现而改成 expr 或被新建覆盖。
+  const manifestNames = new Set();
+  if (payload && Array.isArray(payload.labels)) {
+    for (const m of payload.labels) { if (m && m.name) manifestNames.add(String(m.name)); }
+  }
+  // 规范化内核报告(兼容 cell/cellId/cell_id 与 layerId/layer_id);目标行不存在的报告忽略(不新建)
+  const norm = [];
+  for (const r of reported) {
+    if (!r || typeof r !== "object") continue;
+    const name = String(r.name == null ? "" : r.name).trim();
+    let cellId = r.cell != null ? r.cell : (r.cellId != null ? r.cellId : (r.cell_id != null ? r.cell_id : ""));
+    cellId = String(cellId == null ? "" : cellId);
+    const kind = String(r.kind || "result");
+    const layerId = r.layerId != null ? String(r.layerId) : (r.layer_id != null ? String(r.layer_id) : "");
+    if (!name || !cellId || !liveCellIds.has(cellId)) continue;
+    norm.push({ name: name, cellId: cellId, kind: kind, layerId: layerId });
+  }
+  const reportedByName = new Map();
+  // 只把「不在 manifest 中」的报告当作源文表达式标签(manifest 标签由编辑器维护,保持 origin/target 不动)
+  for (const r of norm) {
+    if (manifestNames.has(r.name)) continue;
+    if (!reportedByName.has(r.name)) reportedByName.set(r.name, r);
+  }
+  const prevByName = new Map();
+  for (const l of prev) prevByName.set(l.name, l);
+  const assigned = new Map();
+  // 1) 按原顺序复用已有标签(同目标单元格 → 复用 id;expr 标签同步 target/kind,origin→expr)
+  for (const l of prev) {
+    const r = reportedByName.get(l.name);
+    if (!r) continue;
+    if (manifestNames.has(l.name) || (l.origin || "") !== "expr") continue; // 编辑器/manifest 标签不翻转
+    const tCell = l.target && l.target.cellId;
+    if (tCell === r.cellId) {
+      const target = { cellId: r.cellId, kind: r.kind || ((l.target && l.target.kind) || "result") };
+      if (r.layerId) target.layerId = r.layerId;
+      else if (r.kind === "layer" && l.target && l.target.layerId) target.layerId = l.target.layerId;
+      assigned.set(l.id, Object.assign({}, l, { target: target, origin: "expr" }));
+    } else if ((l.origin || "") === "expr") {
+      const target = { cellId: r.cellId, kind: r.kind || "result" };
+      if (r.layerId) target.layerId = r.layerId;
+      assigned.set(l.id, Object.assign({}, l, { target: target, origin: "expr" }));
+    }
+    // 编辑器标签与报告同名但目标不同:保留编辑器标签(不创建重名)
+  }
+  const final = [];
+  const keptNames = new Set();
+  for (const l of prev) {
+    if (assigned.has(l.id)) { final.push(assigned.get(l.id)); keptNames.add(l.name); continue; }
+    if ((l.origin || "") === "expr" && !manifestNames.has(l.name) && !reportedByName.has(l.name)) {
+      // 源中已删的 expr 标签 → 删除条目(引用随 labelId 失效)
+      continue;
+    }
+    final.push(l);
+    keptNames.add(l.name);
+  }
+  // 2) 源中新出现的表达式标签:创建 origin:"expr"(id 取首个未用 lbl_<n>)
+  for (const r of norm) {
+    if (reportedByName.get(r.name) !== r) continue;
+    if (manifestNames.has(r.name)) continue;
+    if (prevByName.has(r.name) || keptNames.has(r.name)) continue;
+    const id = makeExprLabelId(usedIds);
+    usedIds.add(id);
+    const target = { cellId: r.cellId, kind: r.kind || "result" };
+    if (r.layerId) target.layerId = r.layerId;
+    final.push({ id: id, name: r.name, target: target, origin: "expr" });
+    keptNames.add(r.name);
+  }
+  state.projectLabels = final;
+  const changed = before !== JSON.stringify(state.projectLabels);
+  if (changed) reconcileAllRefBindings();
+  return changed;
+}
+
+/* ---------- 标签增删改 / 重绑 ---------- */
+
+function checkLabelName(name) {
+  const raw = name == null ? "" : String(name);
+  if (typeof R.validLabelName === "function") {
+    try {
+      const r = R.validLabelName(raw);
+      if (typeof r === "boolean") return { ok: r, reason: r ? "" : "标签名不符合规则", name: raw.trim() };
+      if (r && typeof r === "object") {
+        return { ok: !!r.ok, reason: r.reason || (r.ok ? "" : "标签名不符合规则"), name: (r.name !== undefined ? String(r.name) : raw.trim()) };
+      }
+    } catch (e) { return { ok: false, reason: String((e && e.message) || e), name: raw.trim() }; }
+  }
+  const nm = raw.trim();
+  return { ok: /^[\u3400-\u9fffA-Za-z0-9_-]+$/.test(nm), reason: "标签名只能包含中文、字母、数字、-、_", name: nm };
+}
+
+function locateLabelTarget(label) {
+  if (!label || !label.target) return;
+  const t = label.target;
+  const cell = state.cells.find((c) => c.id === t.cellId);
+  if (!cell) { toast("已有标签的目标行已删除"); return; }
+  const objs = state.cellEls.get(cell.id);
+  if (!objs) return;
+  clearRefHighlights();
+  try { objs.root.scrollIntoView({ block: "center" }); } catch (e) { /* 忽略 */ }
+  objs.root.classList.add("r2-ref-highlight");
+  objs.root.setAttribute("data-ref-highlight", "1");
+  if (t.kind === "layer") {
+    try {
+      objs.result.querySelectorAll("[data-layer-id]").forEach((le) => { if (le.getAttribute("data-layer-id") === t.layerId) le.classList.add("r2-ref-target-layer"); });
+    } catch (e2) { /* 忽略 */ }
+  }
+  setRefHighlightTimer(() => { clearRefHighlights(); }, 2400);
+}
+
+function performAddLabel(nameRaw, target) {
+  const v = checkLabelName(nameRaw);
+  const name = v.name !== undefined ? v.name : String(nameRaw == null ? "" : nameRaw).trim();
+  if (!v.ok) { toast("标签名无效:" + (v.reason || "不符合命名规则")); return { ok: false, error: v.reason || "标签名无效" }; }
+  if (!target || !target.cellId) return { ok: false, error: "缺少目标对象" };
+  let doc;
+  try { doc = makeRefDoc(); } catch (e) { return { ok: false, error: "内部状态错误" }; }
+  const reservedBefore = new Set(Array.from(collectBindingLabelIds(state.refBindings)).concat((state.projectLabels || []).map((l) => String(l.id))));
+  let out;
+  try { out = R.addEditorLabel(doc, name, target); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  if (out && out.existing) {
+    toast("标签名已存在，已定位已有对象");
+    try { locateLabelTarget(out.existing); } catch (e2) { /* 忽略 */ }
+    return { ok: false, existing: out.existing, error: "标签名已存在" };
+  }
+  if (!out || out.ok === false) {
+    const msg = (out && (out.error || out.reason || out.message)) || "添加失败";
+    toast("添加标签失败:" + msg);
+    return { ok: false, error: msg };
+  }
+  const nv = docFromResult(out, doc);
+  try { adoptRefDoc(nv); } catch (e3) { /* 忽略 */ }
+  const label = (out && out.label) || (state.projectLabels.find((l) => l.name === name) || null);
+  // 安全网(r2-refs addEditorLabel 目前取首个未用 lbl_<n>):若它复用了仍被失效绑定引用的旧 id,
+  // 把新标签改到全新 id,旧引用保持失效;随后对齐绑定(前向引用 null 占位升级为显式 id)。
+  if (label && reservedBefore.has(String(label.id))) {
+    const usedNow = new Set(Array.from(reservedBefore).concat(Array.from(collectBindingLabelIds(state.refBindings))).concat((state.projectLabels || []).map((l) => String(l.id))));
+    let n = 1;
+    while (usedNow.has("lbl_" + n)) n++;
+    const fresh = "lbl_" + n;
+    state.projectLabels = state.projectLabels.map((l) => (l.id === label.id ? Object.assign({}, l, { id: fresh }) : l));
+    label.id = fresh;
+  }
+  try { reconcileAllRefBindings(); } catch (e5) { /* 忽略 */ }
+  try { updateAllResults(); } catch (e4) { /* 忽略 */ }
+  scheduleDraft();
+  commitCurrent({});
+  toast("已添加标签「" + name + "」" + (label ? "(" + ((numberingInfoOf(label.id) || {}).text || "待求值") + ")" : ""));
+  return { ok: true, label: label };
+}
+
+function applyLabelRename(labelId, newNameRaw) {
+  const raw = String(newNameRaw == null ? "" : newNameRaw).trim();
+  if (!raw) return { ok: false, error: "标签名不能为空" };
+  const oldSources = new Map(state.cells.map((c) => [c.id, c.source]));
+  let doc;
+  try { doc = makeRefDoc(); } catch (e) { return { ok: false, error: "内部状态错误" }; }
+  let out;
+  try { out = R.renameLabel(doc, labelId, raw); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+  if (!out || out.ok === false) {
+    const msg = (out && (out.error || out.reason || out.message)) || "重命名失败";
+    toast("重命名失败:" + msg);
+    return { ok: false, error: msg };
+  }
+  const nv = docFromResult(out, doc);
+  let adopted = { sourceChanged: [] };
+  try { adopted = adoptRefDoc(nv); } catch (e2) { adopted = { sourceChanged: [] }; }
+  let changedIds = Array.isArray(out.changedSources) ? out.changedSources.slice() : adopted.sourceChanged.slice();
+  if (!changedIds.length && out.definitionChanged && out.definitionCellId) changedIds.push(out.definitionCellId);
+  for (const id of changedIds) refreshSourceDom(id, oldSources.get(id));
+  // 重命名只改「绑定到该标签的 ref token」与表达式标签定义;普通文本不动(由 r2-refs 保证)。
+  try { updateAllResults(); } catch (e3) { /* 忽略 */ }
+  scheduleDraft();
+  const blockChanged = !!(out.changedBlocks && out.changedBlocks.length);
+  if (changedIds.length) scheduleRun(true);
+  else if (out.changed !== false && (blockChanged || (out.oldName && out.oldName !== raw))) commitCurrent({});
+  return { ok: true, changed: out.changed !== false, changedBlocks: (out && out.changedBlocks) || [], sourceChanged: changedIds, oldName: (out && out.oldName) || "", newName: raw };
+}
+
+/* 在源码中定位 `label["名称", 表达式]` 包裹的起止(注释不计;字符串内括号忽略)。
+ * 返回 {start,end,inner};找不到 → null。用于删除表达式标签时把源文还原为裸表达式,
+ * 否则下一次 run 内核会从源文重新登记该标签(删了又回来)。 */
+function findLabelDefSpan(source, name) {
+  const src = String(source == null ? "" : source);
+  const masked = maskedCodeOf(src);
+  const target = String(name == null ? "" : name);
+  const re = /label\s*\[\s*(["'])([^"'\n]*)\1\s*,/g;
+  let m;
+  while ((m = re.exec(masked))) {
+    if (m[2] !== target) continue;
+    const open = masked.indexOf("[", m.index);
+    if (open < 0) continue;
+    let depth = 0, i = open;
+    for (; i < masked.length; i++) {
+      const ch = masked[i];
+      if (ch === '"' || ch === "'") {
+        const q = ch;
+        i++;
+        while (i < masked.length && masked[i] !== q) { if (masked[i] === "\\") i++; i++; }
+        continue;
+      }
+      if (ch === "[") depth++;
+      else if (ch === "]") { depth--; if (depth === 0) break; }
+    }
+    if (i >= masked.length || depth !== 0) continue;
+    const innerStart = m.index + m[0].length;
+    const inner = src.slice(innerStart, i).trim();
+    if (!inner) continue;
+    return { start: m.index, end: i + 1, inner: inner };
+  }
+  return null;
+}
+
+function performLabelDelete(labelId) {
+  const lab = (state.projectLabels || []).find((l) => l.id === labelId) || null;
+  let exprRun = false;
+  if (lab && (lab.origin || "") === "expr") {
+    // 表达式标签由源码 label[...] 登记:删除时一并把源文还原为裸表达式,否则下次 run 又会登记回来。
+    const cell = state.cells.find((c) => c.id === ((lab.target || {}).cellId));
+    const span = cell ? findLabelDefSpan(cell.source, lab.name) : null;
+    if (!span) {
+      toast("无法在源文定位该表达式标签的 label[...] 定义;请直接从源码删除 label 包裹");
+      return false;
+    }
+    const oldSource = cell.source;
+    cell.source = cell.source.slice(0, span.start) + span.inner + cell.source.slice(span.end);
+    refreshSourceDom(cell.id, oldSource);
+    syncSourceRefs(cell);
+    exprRun = true;
+  }
+  let doc;
+  try { doc = makeRefDoc(); } catch (e) { return false; }
+  let out;
+  try { out = R.deleteLabel(doc, labelId); } catch (e) { toast("删除标签失败:" + String((e && e.message) || e)); return false; }
+  if (out && out.ok === false) { toast("删除标签失败:" + (out.error || "")); return false; }
+  const nv = docFromResult(out, doc);
+  try { adoptRefDoc(nv); } catch (e2) { /* 忽略 */ }
+  try { updateAllResults(); } catch (e3) { /* 忽略 */ }
+  scheduleDraft();
+  if (exprRun) scheduleRun(true);
+  else commitCurrent({});
+  toast(exprRun
+    ? "已删除表达式标签并移除源文 label[...] 包裹；引用现为失效，可重新绑定"
+    : "已删除标签；相关引用现为失效，可重新绑定");
+  return true;
+}
+
+/* 目标失效标签的「重新绑定目标对象」控件(标签 id/name 不变,引用按 id 自动恢复有效) */
+function buildOrphanRebindControls(label) {
+  const box = el("div", "r2-label-rebind");
+  box.appendChild(el("span", "r2-label-rebind-label", "重新绑定到:"));
+  const sel = document.createElement("select");
+  sel.className = "r2-orphan-target";
+  sel.setAttribute("aria-label", "重新绑定目标对象");
+  const appendOpt = (value, text) => {
+    const op = document.createElement("option");
+    op.value = value;
+    op.textContent = text;
+    sel.appendChild(op);
+    return op;
+  };
+  for (const c of state.cells) {
+    if (c.source.trim() === "") continue;
+    const idx = state.cells.indexOf(c) + 1;
+    for (const o of labelKindOptionsFor(c)) {
+      if (o.kind === "layer") continue;
+      appendOpt(c.id + "\u0001" + o.kind, "第 " + idx + " 行 · " + o.label + " · " + truncate(c.source.replace(/\s+/g, " ").trim(), 24));
+    }
+  }
+  for (const c of state.cells) {
+    const idx = state.cells.indexOf(c) + 1;
+    for (const ly of chartLayersFor(c.id)) {
+      appendOpt(c.id + "\u0001layer\u0001" + ly.id, "第 " + idx + " 行 · 图层 " + (ly.name || ly.id) + (ly.removed ? " (已移除)" : ""));
+    }
+  }
+  if (label.target) {
+    const want = label.target.kind === "layer"
+      ? label.target.cellId + "\u0001layer\u0001" + (label.target.layerId || "")
+      : label.target.cellId + "\u0001" + label.target.kind;
+    let found = false;
+    for (const op of Array.from(sel.options)) { if (op.value === want) { found = true; break; } }
+    if (found) sel.value = want;
+  }
+  box.appendChild(sel);
+  const btn = el("button", "mini-btn primary r2-label-rebind-btn", "重新绑定");
+  btn.type = "button";
+  btn.addEventListener("click", () => {
+    const v = sel.value;
+    if (!v) { toast("没有可绑定的目标对象"); return; }
+    const parts = v.split("\u0001");
+    const cellId = parts[0] || "";
+    const kind = parts[1] || "result";
+    const target = { cellId: cellId, kind: kind };
+    if (kind === "layer") target.layerId = parts[2] || "";
+    const idx = state.projectLabels.findIndex((x) => x.id === label.id);
+    if (idx < 0) { toast("标签已不存在"); return; }
+    const next = state.projectLabels.slice();
+    next[idx] = Object.assign({}, next[idx], { target: target });
+    state.projectLabels = next;
+    try { updateAllResults(); } catch (e) { /* 忽略 */ }
+    scheduleDraft();
+    commitCurrent({});
+    toast("已重新绑定标签「" + label.name + "」");
+  });
+  box.appendChild(btn);
+  return box;
+}
+
+function backlinkText(b) {
+  const kind = b.kind === "caption" ? "图注/表注" : (b.kind === "comment" ? "注释" : "源文");
+  let t = String(b.text != null ? b.text : "").replace(/\s+/g, " ").trim();
+  if (!t) t = "ref[\"" + (b.name || "?") + "\"]";
+  return kind + " · " + truncate(t, 48);
+}
+
+function jumpToRefBlock(blockKey, cellId, index) {
+  const id = cellId || blockCellIdOf(blockKey);
+  const cell = state.cells.find((c) => c.id === id);
+  if (!cell) { toast("引用所在的行已删除"); return; }
+  const objs = state.cellEls.get(cell.id);
+  if (!objs) return;
+  clearRefHighlights();
+  try { objs.root.scrollIntoView({ block: "center" }); } catch (e) { /* 忽略 */ }
+  objs.root.classList.add("r2-ref-highlight");
+  objs.root.setAttribute("data-ref-highlight", "1");
+  setRefHighlightTimer(() => { clearRefHighlights(); }, 2600);
+  const k = String(blockKey || "");
+  const idx = Number(index) || 0;
+  if (k.indexOf("caption:") === 0) {
+    let inp = null;
+    try { inp = objs.result.querySelector('.r2-caption-input[data-cell-id="' + cssEsc(cell.id) + '"]'); } catch (e2) { inp = null; }
+    if (inp) {
+      try { inp.focus({ preventScroll: true }); } catch (e3) { try { inp.focus(); } catch (e4) { /* 忽略 */ } }
+      try { const t = refTokensOf(inp.value)[idx]; if (t) inp.setSelectionRange(t.start, t.end); } catch (e5) { /* 忽略 */ }
+      return;
+    }
+    try { objs.source.focus({ preventScroll: true }); } catch (e6) { /* 忽略 */ }
+    return;
+  }
+  try { objs.source.focus({ preventScroll: true }); } catch (e7) { try { objs.source.focus(); } catch (e8) { /* 忽略 */ } }
+  try {
+    const t = refTokensOf(cell.source)[idx];
+    if (t) objs.source.setSelectionRange(t.start, t.end);
+    else objs.source.setSelectionRange(0, 0);
+  } catch (e9) { /* 忽略 */ }
+  state.lastCaret = { cellId: cell.id, start: objs.source.selectionStart, end: objs.source.selectionEnd, line: lineAtOffset(maskSource(objs.source.value), objs.source.selectionStart) };
+  state.lastFocusedCell = cell.id;
+}
+
+function startInlineRename(row, label) {
+  if (!row || row.querySelector(".r2-label-rename-box")) return;
+  const hideSel = [".r2-label-chip", ".r2-label-name-text", ".r2-label-actions"];
+  for (const s of hideSel) { const n = row.querySelector(s); if (n) n.classList.add("hidden"); }
+  const box = el("span", "r2-label-rename-box");
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.className = "r2-label-rename-input";
+  inp.value = label.name || "";
+  inp.setAttribute("aria-label", "重命名标签");
+  inp.spellcheck = false;
+  const save = el("button", "mini-btn primary r2-label-rename-save", "保存");
+  save.type = "button";
+  const cancel = el("button", "mini-btn r2-label-rename-cancel", "取消");
+  cancel.type = "button";
+  const err = el("span", "r2-label-rename-error");
+  err.setAttribute("aria-live", "polite");
+  box.appendChild(inp);
+  box.appendChild(save);
+  box.appendChild(cancel);
+  box.appendChild(err);
+  row.appendChild(box);
+  try { inp.focus(); inp.select(); } catch (e) { /* 忽略 */ }
+  const close = () => {
+    box.remove();
+    for (const s of hideSel) { const n = row.querySelector(s); if (n) n.classList.remove("hidden"); }
+  };
+  const doSave = () => {
+    const v = inp.value.trim();
+    if (!v) { err.textContent = "标签名不能为空"; toast("标签名不能为空"); try { inp.focus(); } catch (e) { /* 忽略 */ } return; }
+    if (v === label.name) { close(); return; }
+    const chk = checkLabelName(v);
+    if (!chk.ok) { err.textContent = chk.reason || "标签名不符合规则"; toast("标签名无效:" + (chk.reason || "不符合规则")); try { inp.focus(); } catch (e) { /* 忽略 */ } return; }
+    const r = applyLabelRename(label.id, chk.name !== undefined ? chk.name : v);
+    if (r && r.ok) toast("已重命名标签，引用与源文已更新");
+    else { err.textContent = (r && r.error) || "重命名失败"; try { inp.focus(); } catch (e) { /* 忽略 */ } }
+  };
+  save.addEventListener("click", doSave);
+  cancel.addEventListener("click", close);
+  inp.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter") { e.preventDefault(); doSave(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); e.__cmCompletionClosed = true; close(); }
+  });
+}
+
+function buildLabelRow(l, num, opts) {
+  opts = opts || {};
+  const info = num.get(String(l.id)) || null;
+  const valid = !!(info && info.valid);
+  const row = el("div", "r2-label-row" + (valid ? "" : " invalid"));
+  row.setAttribute("data-label-id", l.id);
+  row.setAttribute("data-label-name", l.name || "");
+  row.setAttribute("data-label-kind", (l.target && l.target.kind) || "");
+  row.setAttribute("data-label-valid", valid ? "1" : "0");
+  row.setAttribute("data-label-origin", l.origin || "editor");
+  const chip = el("button", "r2-label-chip", valid ? (info.text || l.name) : ("失效 · " + l.name));
+  chip.type = "button";
+  chip.title = valid ? "定位并高亮标签目标" : "标签目标失效;可重新绑定或删除";
+  chip.setAttribute("data-label-id", l.id);
+  chip.addEventListener("click", () => locateLabelTarget(l));
+  row.appendChild(chip);
+  row.appendChild(el("span", "r2-label-name-text", l.name || ""));
+  row.appendChild(el("span", "r2-label-origin", (l.origin || "") === "expr" ? "表达式" : "编辑器"));
+  if (l.target && l.target.kind === "layer") {
+    row.appendChild(el("span", "r2-label-target-note", "图层 " + (layerNameOfTarget(l.target) || l.target.layerId || "?")));
+  }
+  if (!valid) row.appendChild(el("span", "r2-label-invalid-reason", (info && info.reason) || "目标失效"));
+  const acts = el("span", "r2-label-actions");
+  const ren = el("button", "mini-btn r2-label-rename", "重命名");
+  ren.type = "button";
+  ren.addEventListener("click", () => startInlineRename(row, l));
+  const del = el("button", "mini-btn danger r2-label-delete", "删除");
+  del.type = "button";
+  del.addEventListener("click", () => { performLabelDelete(l.id); });
+  acts.appendChild(ren);
+  acts.appendChild(del);
+  row.appendChild(acts);
+
+  let bl = [];
+  try { bl = R.backlinks(makeRefDoc(), l.id) || []; } catch (e) { bl = []; }
+  const blBox = el("div", "r2-label-backlinks");
+  blBox.setAttribute("data-backlink-count", String(bl.length));
+  blBox.appendChild(el("span", "r2-backlink-label", "被引用 " + bl.length + " 处"));
+  for (const b of bl) {
+    const btn = el("button", "mini-btn r2-backlink-item", backlinkText(b));
+    btn.type = "button";
+    btn.setAttribute("data-backlink-block", b.blockKey || "");
+    btn.setAttribute("data-backlink-cell", b.cellId || "");
+    btn.setAttribute("data-backlink-index", String(b.index == null ? 0 : b.index));
+    btn.title = "跳到引用所在位置";
+    btn.addEventListener("click", () => jumpToRefBlock(b.blockKey, b.cellId, b.index));
+    blBox.appendChild(btn);
+  }
+  row.appendChild(blBox);
+  if (!valid) row.appendChild(buildOrphanRebindControls(l));
+  return row;
+}
+
+/* 每行详情的「标签与引用」区域:当前对象的标签、添加表单、图层标签、失效重绑、被引用列表 */
+function buildRefsSection(host, cell) {
+  const sec = el("div", "r2-refs-section");
+  sec.setAttribute("data-cell-id", cell.id);
+  // 详情内的按钮/标签 chip 不抢焦点(输入框/下拉/文本域除外):避免其他行插入条收起造成点击落空。
+  sec.addEventListener("mousedown", (ev) => {
+    const t = ev.target;
+    if (t && t.closest && t.closest("input, textarea, select")) return;
+    ev.preventDefault();
+  });
+  sec.appendChild(el("div", "det-title", "标签与引用"));
+  const num = computeRefNumbering();
+  const all = state.projectLabels || [];
+  const mine = all.filter((l) => l && l.target && l.target.cellId === cell.id);
+  const listBox = el("div", "r2-label-list");
+  if (!mine.length) listBox.appendChild(el("div", "det-note r2-label-none", "本行尚无标签。在下方输入名称并选择对象类型后添加;正文/图注/表注/注释中可写 ref[\"标签名\"]。"));
+  for (const l of mine) {
+    try { listBox.appendChild(buildLabelRow(l, num, { inDetails: true })); } catch (e) { listBox.appendChild(el("div", "det-note", "标签行生成失败:" + String((e && e.message) || e))); }
+  }
+  sec.appendChild(listBox);
+
+  // ---- 添加标签表单 ----
+  const form = el("div", "r2-label-add");
+  const nameIn = document.createElement("input");
+  nameIn.type = "text";
+  nameIn.className = "r2-label-name";
+  nameIn.placeholder = "标签名(中文/字母/数字/-/_)";
+  nameIn.setAttribute("aria-label", "新标签名");
+  nameIn.spellcheck = false;
+  const kindSel = document.createElement("select");
+  kindSel.className = "r2-label-kind";
+  kindSel.setAttribute("aria-label", "标签对象类型");
+  const kindOpts = labelKindOptionsFor(cell);
+  for (const o of kindOpts) {
+    const op = document.createElement("option");
+    op.value = o.kind;
+    op.textContent = o.label;
+    kindSel.appendChild(op);
+  }
+  // 默认:有结果→结果,否则→行(按契约);表格/图形/公式/图层可改选对应类型
+  kindSel.value = cell.result ? "result" : "row";
+  const layers = chartLayersFor(cell.id);
+  const layerSel = document.createElement("select");
+  layerSel.className = "r2-label-layer";
+  layerSel.setAttribute("aria-label", "标签图层");
+  for (const ly of layers) {
+    const op = document.createElement("option");
+    op.value = ly.id;
+    op.textContent = (ly.name || ly.id) + " · " + ly.id + (ly.removed ? " (已移除)" : "");
+    layerSel.appendChild(op);
+  }
+  const syncLayerVis = () => {
+    const isLayer = kindSel.value === "layer";
+    layerSel.classList.toggle("hidden", !isLayer);
+    layerSel.disabled = !isLayer;
+  };
+  kindSel.addEventListener("change", syncLayerVis);
+  syncLayerVis();
+  const addBtn = el("button", "btn primary r2-label-add-btn", "添加标签");
+  addBtn.type = "button";
+  const msg = el("div", "r2-label-add-msg");
+  msg.setAttribute("aria-live", "polite");
+  const fail = (text) => { msg.textContent = text || ""; msg.classList.toggle("bad", !!text); };
+  const doAdd = () => {
+    const v = checkLabelName(nameIn.value);
+    if (!v.ok) { fail(v.reason || "标签名无效"); toast("标签名无效:" + (v.reason || "不符合命名规则")); try { nameIn.focus(); } catch (e) { /* 忽略 */ } return; }
+    const name = v.name !== undefined ? v.name : nameIn.value.trim();
+    const kind = kindSel.value || "result";
+    let r;
+    if (kind === "layer") {
+      if (!layerSel.value) { fail("没有可绑定的图层"); return; }
+      r = performAddLabel(name, { cellId: cell.id, kind: "layer", layerId: layerSel.value });
+    } else {
+      r = performAddLabel(name, { cellId: cell.id, kind: kind });
+    }
+    if (!r.ok) { fail(r.existing ? "标签名已存在，已定位已有对象" : (r.error || "添加失败")); return; }
+    fail("");
+  };
+  addBtn.addEventListener("click", doAdd);
+  nameIn.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter") { e.preventDefault(); doAdd(); }
+  });
+  form.appendChild(nameIn);
+  form.appendChild(kindSel);
+  form.appendChild(layerSel);
+  form.appendChild(addBtn);
+  sec.appendChild(form);
+  sec.appendChild(msg);
+
+  // ---- 图层快捷标签:每个图层一行「添加标签」(名称留空则用图层名) ----
+  if (layers.length) {
+    const lw = el("div", "r2-layer-label-list");
+    lw.appendChild(el("div", "det-sub", "图层标签(点击为图层添加标签;名称取上方输入框,留空用图层名)"));
+    for (const ly of layers) {
+      const row = el("div", "r2-layer-label-row");
+      row.setAttribute("data-layer-id", ly.id);
+      row.classList.toggle("removed", !!ly.removed);
+      row.appendChild(el("span", "r2-layer-name", (ly.name || ly.id) + " · " + ly.id + (ly.removed ? " (已移除)" : (ly.state === "paused" ? " (暂停)" : ""))));
+      const b = el("button", "mini-btn r2-layer-label-add", "添加标签");
+      b.type = "button";
+      b.title = "为这个图层添加标签;引用显示为「图 N · 图层名」";
+      b.addEventListener("click", () => {
+        const nm = nameIn.value.trim() || (ly.name || ly.id);
+        const r = performAddLabel(nm, { cellId: cell.id, kind: "layer", layerId: ly.id });
+        if (!r.ok) fail(r.existing ? "标签名已存在，已定位已有对象" : (r.error || "添加失败"));
+        else fail("");
+      });
+      row.appendChild(b);
+      lw.appendChild(row);
+    }
+    sec.appendChild(lw);
+  }
+  host.appendChild(sec);
+}
+
+/* ---------- 标签管理弹层(顶栏「标签」;孤立/失效标签也可在此重绑或删除) ---------- */
+
+function ensureLabelsDialog() {
+  let dlg = $("labelsDialog");
+  if (dlg) return dlg;
+  dlg = el("div", "r2-modal-backdrop hidden");
+  dlg.id = "labelsDialog";
+  dlg.setAttribute("role", "dialog");
+  dlg.setAttribute("aria-modal", "true");
+  dlg.setAttribute("aria-label", "标签管理");
+  const panel = el("div", "r2-modal");
+  panel.addEventListener("mousedown", (ev) => {
+    const t = ev.target;
+    if (t && t.closest && t.closest("input, textarea, select, button")) return;
+    ev.preventDefault();
+  });
+  const head = el("div", "r2-modal-head");
+  head.appendChild(el("div", "r2-modal-title", "标签管理"));
+  const close = el("button", "mini-btn primary r2-modal-close", "关闭");
+  close.id = "btnLabelsClose";
+  close.type = "button";
+  close.addEventListener("click", closeLabelsManager);
+  head.appendChild(close);
+  panel.appendChild(head);
+  const body = el("div", "r2-modal-body");
+  body.id = "labelsManagerBody";
+  panel.appendChild(body);
+  dlg.appendChild(panel);
+  dlg.addEventListener("mousedown", (e) => { if (e.target === dlg) closeLabelsManager(); });
+  document.body.appendChild(dlg);
+  return dlg;
+}
+
+function openLabelsManager() {
+  const dlg = ensureLabelsDialog();
+  dlg.classList.remove("hidden");
+  try { renderLabelsManager(); } catch (e) { /* 忽略 */ }
+}
+
+function closeLabelsManager() {
+  const d = $("labelsDialog");
+  if (d) d.classList.add("hidden");
+}
+
+function refreshLabelsManager() {
+  const d = $("labelsDialog");
+  if (d && !d.classList.contains("hidden")) renderLabelsManager();
+}
+
+function renderLabelsManager() {
+  const dlg = $("labelsDialog");
+  if (!dlg || dlg.classList.contains("hidden")) return;
+  const body = $("labelsManagerBody");
+  if (!body) return;
+  body.textContent = "";
+  const num = computeRefNumbering();
+  const labels = (state.projectLabels || []).slice();
+  const valid = labels.filter((l) => (num.get(String(l.id)) || {}).valid);
+  const invalid = labels.filter((l) => !(num.get(String(l.id)) || {}).valid);
+  body.appendChild(el("div", "r2-modal-note", "共 " + labels.length + " 个标签（有效 " + valid.length + "，失效 " + invalid.length + "）。引用按标签 ID 绑定:删除标签或目标后引用失效;新建同名标签不会接管旧引用。"));
+  if (!labels.length) {
+    body.appendChild(el("div", "det-note r2-labels-empty", "尚无标签。展开任意行详情的「标签与引用」即可添加。"));
+    return;
+  }
+  const group = (title, arr, cls) => {
+    if (!arr.length) return;
+    body.appendChild(el("div", "det-sub r2-modal-group-title", title));
+    const list = el("div", "r2-label-manager-list " + (cls || ""));
+    for (const l of arr) {
+      try { list.appendChild(buildLabelRow(l, num, { inManager: true })); } catch (e) { list.appendChild(el("div", "det-note", "标签行生成失败:" + String((e && e.message) || e))); }
+    }
+    body.appendChild(list);
+  };
+  group("有效标签", valid, "valid");
+  group("失效标签（请重新绑定或删除）", invalid, "orphan");
+}
+
+/* ---------- 注释/正文引用块渲染 ---------- */
+
+function mapExcerptTokens(excerpt, cellSource) {
+  const exToks = refTokensOf(excerpt.text);
+  const allToks = refTokensOf(cellSource);
+  const byStart = new Map();
+  allToks.forEach((t, i) => { if (!byStart.has(t.start)) byStart.set(t.start, i); });
+  return exToks.map((t) => {
+    let abs = null;
+    for (const p of excerpt.parts) {
+      if (t.start >= p.base && t.start < p.base + p.text.length + 1) { abs = p.srcBase + (t.start - p.base); break; }
+    }
+    let idx;
+    if (abs !== null) idx = byStart.get(abs);
+    if (idx === undefined || idx === null) {
+      for (let i = 0; i < allToks.length; i++) { if (allToks[i].name === t.name) { idx = i; break; } }
+    }
+    return typeof idx === "number" ? idx : -1;
+  });
+}
+
+function renderCommentRefsBlock(box, cell, info) {
+  const blockKey = "src:" + cell.id;
+  const wrap = el("div", "r2-comment-refs" + (info.pure ? " r2-prose" : ""));
+  wrap.setAttribute("data-cell-id", cell.id);
+  wrap.setAttribute("data-ref-block", blockKey);
+  if (info.pure) { wrap.setAttribute("data-prose", "1"); wrap.classList.add("r2-prose"); }
+  else wrap.appendChild(el("span", "r2-comment-refs-label", "注释引用"));
+  const textHost = el("div", "r2-comment-refs-text");
+  wrap.appendChild(textHost);
+  const mapping = mapExcerptTokens(info.excerpt, cell.source);
+  const allResolved = resolveTokensFor(blockKey, cell.source);
+  const fullIdx = (i) => { const m = mapping[i]; return (typeof m === "number" && m >= 0) ? m : i; };
+  try {
+    R.renderRefText(textHost, info.excerpt.text, {
+      resolve: (token, index) => normResolved(allResolved[fullIdx(index)], token && token.name),
+      onClick: (token, index, ev) => { navigateRef(blockKey, fullIdx(index), ev); },
+    });
+  } catch (e) {
+    textHost.textContent = info.excerpt.text;
+  }
+  attachChipDecorations(textHost, blockKey, allResolved, mapping);
+  box.appendChild(wrap);
+}
+
+/* ---------- 图表导出模型 / TikZ / 整篇报告 ---------- */
+
+function figureMetaFor(cell) {
+  const refs = buildRefsMap();
+  let num = new Map();
+  try { num = computeRefNumbering(); } catch (e) { num = new Map(); }
+  const labels = (state.projectLabels || []).filter((l) => l && l.target && l.target.cellId === cell.id);
+  let chartLabel = null;
+  for (const l of labels) {
+    if (l.target.kind === "chart" && ((num.get(String(l.id)) || {}).valid)) { chartLabel = l; break; }
+  }
+  const ord = ordinalOfChartCell(cell);
+  return {
+    caption: captionTextOf(cell.id),
+    labelId: chartLabel ? chartLabel.id : "",
+    labelName: chartLabel ? chartLabel.name : "",
+    number: chartLabel ? ((num.get(String(chartLabel.id)) || {}).number || ord) : ord,
+    refs: refs,
+  };
+}
+
+/* name → {kind,labelId,text,layerName?};只含当前有效标签(失效 → 不写入,内核输出 ?? + unresolved)。 */
+function buildRefsMap() {
+  const out = {};
+  let num = new Map();
+  try { num = computeRefNumbering(); } catch (e) { return out; }
+  for (const l of (state.projectLabels || [])) {
+    if (!l || !l.name || !l.target) continue;
+    const info = num.get(String(l.id));
+    if (!info || !info.valid) continue;
+    const t = l.target;
+    const entry = { kind: t.kind || info.kind || "result", labelId: l.id, text: info.text || l.name };
+    if (t.kind === "layer") {
+      const ln = info.layerName || layerNameOfTarget(t);
+      if (ln) entry.layerName = ln;
+    }
+    out[l.name] = entry;
+  }
+  return out;
+}
+
+function enrichFigureModel(cell, rawModel) {
+  let m = {};
+  if (rawModel && typeof rawModel === "object") {
+    try { m = JSON.parse(JSON.stringify(rawModel)); } catch (e) { m = Object.assign({}, rawModel); }
+  }
+  const meta = figureMetaFor(cell);
+  m.cellId = cell.id;
+  if (!m.title) {
+    const sui = (state.projectSettings && state.projectSettings.scatterUI) || {};
+    m.title = (sui[cell.id] && sui[cell.id].title) || "";
+  }
+  m.caption = meta.caption;
+  m.labelId = meta.labelId || cell.id;
+  m.labelName = meta.labelName;
+  m.number = meta.number;
+  m.refs = meta.refs;
+  return m;
+}
+
+function currentFigureModel(cell, passed) {
+  let m = (passed && typeof passed === "object") ? passed : null;
+  const h = cell && cell._r2Scatter;
+  if (h && typeof h.getExportModel === "function") {
+    try { const em = h.getExportModel(); if (em && typeof em === "object") m = em; } catch (e) { /* 用传入的模型 */ }
+  }
+  return enrichFigureModel(cell, m);
+}
+
+function downloadText(filename, text, mime) {
+  try {
+    const blob = new Blob([String(text == null ? "" : text)], { type: mime || "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* 忽略 */ } a.remove(); }, 800);
+    return true;
+  } catch (e) { toast("下载失败:" + String((e && e.message) || e)); return false; }
+}
+
+function plainFilename(base, ext) {
+  let s = String(base == null ? "" : base).replace(/\.cmeasure$/i, "").replace(/[\\/:*?"<>|#\u0000-\u001f]+/g, "_").replace(/\s+/g, " ").trim();
+  if (s.length > 60) s = s.slice(0, 60).trim();
+  return (s || "cairn-measure") + ext;
+}
+
+function reportFilename() { return plainFilename(state.title || "cairn-measure", ".tex"); }
+
+function figureFilename(cell) {
+  const sui = (state.projectSettings && state.projectSettings.scatterUI) || {};
+  const t = (sui[cell.id] && sui[cell.id].title) || (cell && cell.id) || "figure";
+  return plainFilename(t, ".tex");
+}
+
+/* 单图 TikZ:复制片段(snippet) / 下载独立 .tex(standalone);经内核 figure_tikz 生成。 */
+async function exportFigureTikz(cell, model, mode) {
+  const m = currentFigureModel(cell, model);
+  if (!m || (!m.scatter && !(Array.isArray(m.curves) && m.curves.length))) { toast("图形尚未就绪,无法导出 TikZ"); return { ok: false, error: "图形尚未就绪" }; }
+  const req = { op: "figure_tikz", language: "0.1", model: m, mode: mode === "standalone" ? "standalone" : "snippet" };
+  let res;
+  try { res = await kernelRequest("figure_tikz", req); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  let data = null;
+  try { data = JSON.parse(res.response); } catch (e) { data = null; }
+  if (!data || data.ok !== true) {
+    const errs = data && Array.isArray(data.errors) ? data.errors : [];
+    const msg = errs.length ? errs.map((e) => (e && e.message) || "").filter(Boolean).join(";") : ((data && (data.error || data.message)) || (res && res.error) || "内核未返回 TikZ");
+    toast("TikZ 导出失败:" + msg);
+    return { ok: false, error: msg };
+  }
+  const warnings = Array.isArray(data.warnings) ? data.warnings : [];
+  const unresolved = Array.isArray(data.unresolved) ? data.unresolved : [];
+  if (mode === "standalone") {
+    const tex = data.standalone || data.tex || data.snippet || data.tikz || "";
+    if (!tex) { toast("TikZ 导出失败:内核未返回独立文件"); return { ok: false, error: "内核未返回独立文件" }; }
+    const fname = figureFilename(cell);
+    downloadText(fname, tex, "application/x-tex;charset=utf-8");
+    state.lastFigureExport = { cellId: cell.id, mode: "standalone", tex: tex, filename: fname, warnings: warnings, unresolved: unresolved };
+    toast("已下载 " + fname + (warnings.length || unresolved.length ? "(" + (warnings.length + unresolved.length) + " 条提示)" : ""));
+    return { ok: true, tex: tex, filename: fname, warnings: warnings, unresolved: unresolved };
+  }
+  const snippet = data.snippet || data.tikz || "";
+  if (!snippet) { toast("TikZ 导出失败:内核未返回片段"); return { ok: false, error: "内核未返回片段" }; }
+  state.lastFigureExport = { cellId: cell.id, mode: "snippet", snippet: snippet, warnings: warnings, unresolved: unresolved };
+  await copyText(snippet);
+  if (warnings.length || unresolved.length) toast("TikZ 已复制(" + (warnings.length + unresolved.length) + " 条提示)");
+  return { ok: true, snippet: snippet, warnings: warnings, unresolved: unresolved };
+}
+
+/* 整篇报告模型:按文档顺序输出全部表格/图形 + 纯注释正文块 + 全局 refs。
+ * 表格 tabular 与最终 .tex 由内核(table_latex / report_latex)生成;page 只给模型。 */
+async function buildReportModel() {
+  const refs = buildRefsMap();
+  const blocks = [];
+  const warnings = [];
+  let num = new Map();
+  try { num = computeRefNumbering(); } catch (e) { num = new Map(); }
+  for (const cell of state.cells) {
+    if (cell.source.trim() === "") continue;
+    let prose = null;
+    try { prose = commentProseInfo(cell); } catch (e) { prose = null; }
+    if (prose && prose.pure) {
+      const txt = prose.excerpt.text;
+      if (txt.trim() !== "") blocks.push({ type: "paragraph", text: txt });
+      continue;
+    }
+    const r = cell.result;
+    if (r && r.kind === "table") {
+      let tabular = "";
+      try {
+        const uiRaw = (state.projectSettings && state.projectSettings.tableUI) || {};
+        const ui = normalizeTableUI(uiRaw[cell.id]);
+        const payload = buildTableLatexRequest(currentRunPayload().cells, cell.id, ui, r, effectiveDisplay(cell));
+        const res = await kernelRequest("table_latex", payload);
+        let data = null;
+        try { data = JSON.parse(res.response); } catch (e) { data = null; }
+        if (data && data.ok === true && typeof data.latex === "string") tabular = data.latex;
+        else {
+          const errs = data && Array.isArray(data.errors) ? data.errors : [];
+          warnings.push("表格 " + cell.id + " 的 LaTeX 生成失败" + (errs.length ? ":" + errs.map((x) => (x && x.message) || "").join(";") : ""));
+        }
+      } catch (e) { warnings.push("表格 " + cell.id + " 的 LaTeX 生成失败:" + String((e && e.message) || e)); }
+      if (!tabular) continue;
+      const lab = firstLabelFor(cell.id, "table");
+      const info = lab ? num.get(String(lab.id)) : null;
+      blocks.push({
+        type: "table",
+        caption: captionTextOf(cell.id),
+        labelId: (lab && lab.id) || cell.id,
+        labelName: lab ? lab.name : "",
+        number: (info && info.number) ? info.number : ordinalOfTableCell(cell),
+        tabular: tabular,
+        refs: refs,
+      });
+      continue;
+    }
+    if (r && r.kind === "scatter") {
+      let model = null;
+      try { model = currentFigureModel(cell, null); } catch (e) { model = null; }
+      if (model && (model.scatter || (Array.isArray(model.curves) && model.curves.length))) {
+        blocks.push({ type: "figure", model: model });
+      } else {
+        warnings.push("图形 " + cell.id + " 尚无导出模型,已跳过");
+      }
+      continue;
+    }
+  }
+  return { report: { title: state.title || "Cairn Measure", toc: true, blocks: blocks, refs: refs }, warnings: warnings };
+}
+
+/* 整篇 LaTeX:mode="copy" 复制到剪贴板 / "download" 下载 .tex;经内核 report_latex。 */
+async function exportWholeLatex(mode) {
+  mode = mode === "download" ? "download" : "copy";
+  if (!state.cells.some((c) => c.source.trim() !== "")) { toast("页面为空"); return { ok: false, error: "页面为空" }; }
+  let built;
+  try { built = await buildReportModel(); } catch (e) { toast("整篇 LaTeX 构建失败:" + String((e && e.message) || e)); return { ok: false, error: String((e && e.message) || e) }; }
+  const report = built.report || built;
+  const preWarnings = Array.isArray(built.warnings) ? built.warnings : [];
+  if (!report.blocks || !report.blocks.length) { toast("没有可导出的表格、图形或正文块" + (preWarnings.length ? "(" + preWarnings[0] + ")" : "")); return { ok: false, error: "没有可导出的块" }; }
+  let res;
+  try { res = await kernelRequest("report_latex", { op: "report_latex", language: "0.1", report: report }); }
+  catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  let data = null;
+  try { data = JSON.parse(res.response); } catch (e) { data = null; }
+  if (!data || data.ok !== true || typeof data.tex !== "string") {
+    const errs = data && Array.isArray(data.errors) ? data.errors : [];
+    const msg = errs.length ? errs.map((e) => (e && e.message) || "").filter(Boolean).join(";") : ((data && (data.error || data.message)) || (res && res.error) || "内核未返回 LaTeX");
+    toast("整篇 LaTeX 导出失败:" + msg);
+    return { ok: false, error: msg };
+  }
+  const warnings = (Array.isArray(data.warnings) ? data.warnings : []).concat(preWarnings);
+  const unresolved = Array.isArray(data.unresolved) ? data.unresolved : [];
+  state.lastReport = { tex: data.tex, warnings: warnings, unresolved: unresolved, at: Date.now() };
+  if (mode === "download") {
+    const fname = reportFilename();
+    downloadText(fname, data.tex, "application/x-tex;charset=utf-8");
+    toast("已下载整篇 LaTeX:" + fname + ((warnings.length || unresolved.length) ? "(" + (warnings.length + unresolved.length) + " 条提示)" : ""));
+    return { ok: true, tex: data.tex, filename: fname, warnings: warnings, unresolved: unresolved };
+  }
+  await copyText(data.tex);
+  if (warnings.length || unresolved.length) toast("整篇 LaTeX 已复制(" + (warnings.length + unresolved.length) + " 条提示)");
+  return { ok: true, tex: data.tex, warnings: warnings, unresolved: unresolved };
+}
+
+/* 用户缩放/改轴范围 → 记录曲线细化窗口(轴单位)并重跑;回到完整自动范围(zoom=1 且视窗=auto)时删除。 */
+function handleZoomRefine(cell, uiNow, range) {
+  if (!cell) return;
+  const lo = Number(range && range.lo), hi = Number(range && range.hi);
+  const r = cell.result || {};
+  const pick = (a, b) => (typeof a === "number" && isFinite(a)) ? a : ((typeof b === "number" && isFinite(b)) ? b : null);
+  const autoLo = pick(r.autoXMin, r.auto_x_min);
+  const autoHi = pick(r.autoXMax, r.auto_x_max);
+  const zoom = (uiNow && typeof uiNow.zoom === "number" && isFinite(uiNow.zoom)) ? uiNow.zoom : 1;
+  const prev = state.curveZoom[cell.id];
+  let changed = false;
+  if (!isFinite(lo) || !isFinite(hi) || lo >= hi) {
+    if (prev !== undefined) { delete state.curveZoom[cell.id]; changed = true; }
+  } else {
+    const span = autoLo !== null && autoHi !== null ? Math.abs(autoHi - autoLo) : 0;
+    const full = zoom === 1 && autoLo !== null && autoHi !== null && Math.abs(lo - autoLo) <= 1e-9 * Math.max(1, span) && Math.abs(hi - autoHi) <= 1e-9 * Math.max(1, span);
+    if (full) {
+      if (prev !== undefined) { delete state.curveZoom[cell.id]; changed = true; }
+    } else if (!prev || Math.abs(prev[0] - lo) > 1e-12 || Math.abs(prev[1] - hi) > 1e-12) {
+      state.curveZoom[cell.id] = [lo, hi];
+      changed = true;
+    }
+  }
+  if (!changed) return;
+  scheduleRun(false);
 }
 
 /* ================= 启动 ================= */
@@ -3268,4 +5371,27 @@ export const __test = {
   hoverTargetAtPointer,
   closeF1Popup,
   resetInteractionState,
+  // ---- R2.1 标签/引用/图注/导出(供浏览器验收与调试驱动) ----
+  applyDocData,
+  currentRunPayload,
+  reconcileExprLabels,
+  makeRefDoc,
+  computeRefNumbering,
+  resolveTokensFor,
+  buildRefsMap,
+  buildReportModel,
+  exportWholeLatex,
+  exportFigureTikz,
+  handleZoomRefine,
+  performAddLabel,
+  applyLabelRename,
+  performLabelDelete,
+  applyRefRebind,
+  navigateRef,
+  backToRefOrigin,
+  openLabelsManager,
+  closeLabelsManager,
+  refreshLabelsManager,
+  commentProseInfo,
+  chartLayersFor,
 };
