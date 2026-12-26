@@ -66,6 +66,7 @@ fn describe_value_kind(v : Value) -> String {
     VChart(_) => "散点图"
     VSolution(_) => "解集"
     VVar(_) => "未赋值声明"
+    VRef(_) => "引用句柄"
   }
 }
 

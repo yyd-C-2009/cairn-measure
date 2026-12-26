@@ -21,6 +21,7 @@ pub fn value_kind(v : Value) -> String {
     VChart(_) => "scatter"
     VSolution(_) => "solution"
     VVar(_) => "declaration"
+    VRef(_) => "ref"
   }
 }
 
@@ -252,6 +253,15 @@ pub fn value_to_json(v : Value) -> @json.Json {
       obj["state"] = @json.Json::string("unassigned")
       @json.Json::object(obj)
     }
+    VRef(h) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["name"] = @json.Json::string(h.name)
+      obj["targetCell"] = @json.Json::string(h.target_cell)
+      obj["targetKind"] = @json.Json::string(h.target_kind)
+      obj["layerId"] = @json.Json::string(h.layer_id)
+      obj["resolved"] = @json.Json::boolean(h.resolved)
+      @json.Json::object(obj)
+    }
   }
 }
 
@@ -342,6 +352,7 @@ fn b_typed_json(v : Value) -> @json.Json {
     VChart(_) => b_with_kind(v, "scatter")
     VSolution(_) => b_with_kind(v, "solution")
     VVar(_) => b_with_kind(v, "declaration")
+    VRef(_) => b_with_kind(v, "ref")
   }
 }
 
@@ -391,5 +402,6 @@ pub fn value_debug(v : Value) -> String {
       }
       "var " + info.name + unit_part
     }
+    VRef(h) => "ref[\"" + h.name + "\"]"
   }
 }

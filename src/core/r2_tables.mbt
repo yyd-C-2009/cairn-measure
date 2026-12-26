@@ -998,7 +998,8 @@ fn r2_eval_column_values(
           }
           Ok(cells)
         }
-        VTable(_) | VChart(_) | VFormula(_) | VSolution(_) | VVar(_) | VArray(_) => {
+        VTable(_) | VChart(_) | VFormula(_) | VSolution(_) | VVar(_) | VArray(_) |
+        VRef(_) => {
           let _ = ()
           Err(
             {
@@ -1722,6 +1723,21 @@ fn r2_build_manual_chart(
       x_max: r2_range_max(xr),
       y_min: r2_range_min(yr),
       y_max: r2_range_max(yr),
+      chart_kind: "scatter",
+      x_param: "",
+      domain_lo: None,
+      domain_hi: None,
+      domain_unit: "",
+      domain_text: "",
+      can_curve: false,
+      curve_reason: "手动点集没有参数域,不能叠加连续函数",
+      curves: [],
+      auto_x_min: None,
+      auto_x_max: None,
+      auto_y_min: None,
+      auto_y_max: None,
+      sampled_window_lo: None,
+      sampled_window_hi: None,
     }),
   )
 }
@@ -2020,6 +2036,21 @@ fn r2_eval_formula_scatter(
       x_max: r2_range_max(xr),
       y_min: r2_range_min(yr),
       y_max: r2_range_max(yr),
+      chart_kind: "scatter",
+      x_param: "",
+      domain_lo: None,
+      domain_hi: None,
+      domain_unit: "",
+      domain_text: "",
+      can_curve: false,
+      curve_reason: "",
+      curves: [],
+      auto_x_min: None,
+      auto_x_max: None,
+      auto_y_min: None,
+      auto_y_max: None,
+      sampled_window_lo: None,
+      sampled_window_hi: None,
     }),
   )
 }

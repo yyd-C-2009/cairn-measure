@@ -108,6 +108,22 @@ pub struct ChartData {
   x_max : Double?
   y_min : Double?
   y_max : Double?
+  // ---- R2.1 追加(见 docs/R2.1-CONTRACT.md §3;旧构造处补默认值) ----
+  chart_kind : String // "scatter" | "plot" | "curve"
+  x_param : String
+  domain_lo : Double?
+  domain_hi : Double?
+  domain_unit : String
+  domain_text : String
+  can_curve : Bool
+  curve_reason : String
+  curves : Array[CurveData]
+  auto_x_min : Double?
+  auto_x_max : Double?
+  auto_y_min : Double?
+  auto_y_max : Double?
+  sampled_window_lo : Double?
+  sampled_window_hi : Double?
 }
 
 ///|

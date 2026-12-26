@@ -43,6 +43,8 @@ pub enum Value {
   VChart(ChartData)
   VSolution(SolutionData)
   VVar(VarInfo)
+  // ---- R2.1 追加:ref["名"] 的表达式句柄(见 r2_figure_types.mbt) ----
+  VRef(RefHandle)
 }
 
 ///|
