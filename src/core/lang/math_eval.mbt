@@ -1,5 +1,7 @@
 // C 负责:扩展数学函数、量纲推断、线性方程组与 nsolve 的入口与算法。
-// 旧 sqrt/sin/cos 的数值/测量语义保持;新函数沿用同一套一阶误差传播。
+// 数学函数名与元数只有一张表（MathOp）：parser 的内置名、interp 的调用分派、
+// 本文件的值/量纲/常数折叠/AD/测量量路径都从该表取规范名与函数类别。
+// 标量值统一走 numeric 的 d_*/trig_* 原语；测量量传播统一走 numeric 的 m_*。
 // 所有求解先做符号量纲检查,再计算;未知量只在求解器局部绑定,不写回 env。
 
 // ===========================================================================
@@ -7,17 +9,103 @@
 // ===========================================================================
 
 ///|
-/// 数学函数名规范化为小写（A 传入时已是规范名，这里兜底兼容直接调用）。
-fn r2c_math_canonical(name : String) -> String {
-  for c in [
-    "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "exp",
-    "abs", "min", "max",
-  ] {
-    if ascii_eq_ci(name, c) {
-      return c
+/// 内置数学函数（规范名，大小写不敏感）。min/max 是变参数极值，其余为一元。
+priv enum MathOp {
+  MathSqrt
+  MathSin
+  MathCos
+  MathTan
+  MathAsin
+  MathAcos
+  MathAtan
+  MathLn
+  MathExp
+  MathAbs
+  MathMin
+  MathMax
+}
+
+///|
+/// 唯一的内置数学函数名表：(规范名, MathOp)。新增/改名只改这里；
+/// 表中的顺序即报错提示中函数名的顺序。
+let math_op_table : Array[(String, MathOp)] = [
+  ("sqrt", MathSqrt),
+  ("sin", MathSin),
+  ("cos", MathCos),
+  ("tan", MathTan),
+  ("asin", MathAsin),
+  ("acos", MathAcos),
+  ("atan", MathAtan),
+  ("ln", MathLn),
+  ("exp", MathExp),
+  ("abs", MathAbs),
+  ("min", MathMin),
+  ("max", MathMax),
+]
+
+///|
+/// 按 ASCII 大小写不敏感查表；未命中返回 None（调用方按"未知的数学函数"处理）。
+fn math_op_of_name(name : String) -> MathOp? {
+  for i in 0..<math_op_table.length() {
+    if ascii_eq_ci(name, math_op_table[i].0) {
+      return Some(math_op_table[i].1)
     }
   }
-  name
+  None
+}
+
+///|
+/// MathOp 的规范小写名。
+fn math_op_name(op : MathOp) -> String {
+  match op {
+    MathSqrt => "sqrt"
+    MathSin => "sin"
+    MathCos => "cos"
+    MathTan => "tan"
+    MathAsin => "asin"
+    MathAcos => "acos"
+    MathAtan => "atan"
+    MathLn => "ln"
+    MathExp => "exp"
+    MathAbs => "abs"
+    MathMin => "min"
+    MathMax => "max"
+  }
+}
+
+///|
+/// 是否为可变参数极值函数（min/max）；其余为恰好 1 个实参的一元函数。
+fn math_op_is_extreme(op : MathOp) -> Bool {
+  match op {
+    MathMin => true
+    MathMax => true
+    _ => false
+  }
+}
+
+///|
+/// 名称是否为内置数学函数（parser 保留名与 interp 调用分派共用此判定）。
+fn is_math_func_name(name : String) -> Bool {
+  match math_op_of_name(name) {
+    Some(_) => true
+    None => false
+  }
+}
+
+///|
+/// 诊断信息里展示的规范函数名（MathOp 表 + solve/each；其余保持原样）。
+fn canonical_call_name(name : String) -> String {
+  match math_op_of_name(name) {
+    Some(op) => math_op_name(op)
+    None =>
+      if ascii_eq_ci(name, "solve") {
+        "solve"
+      } else if ascii_eq_ci(name, "each") {
+        "each"
+      } else {
+        name
+      }
+  }
 }
 
 ///|
@@ -49,49 +137,47 @@ fn r2c_eval_math_arg(
 }
 
 ///|
-/// 数学函数对单个实数求值（sqrt/sin/cos/tan 走内核实现；R2.1 起 sin/cos
-/// 使用 primitives.mbt 的正交投影多项式，tan = sin/cos；反三角/exp/ln 用 @math）。
+/// 一元数学函数对标量实数的求值：值统一取自 numeric 的 d_*/trig_* 原语，
+/// 定义域/极点/溢出诊断保持既有文案。
 fn r2c_math_real(
   ctx : Ctx,
-  fname : String,
+  op : MathOp,
   d : Double,
   span : Span,
-) -> Result[Value, Diagnostic] {
+) -> Result[Double, Diagnostic] {
   if !d_finite(d) {
     return Err(ctx_diag(ctx, "domain", span, "参数不是有限实数", ""))
   }
-  match fname {
-    "sqrt" => {
+  match op {
+    MathSqrt => {
       if d < 0.0 {
         return Err(
-          ctx_diag(
-            ctx, "domain", span, "sqrt 的参数不能为负", "试试 sqrt(4)",
-          ),
+          ctx_diag(ctx, "domain", span, "sqrt 的参数不能为负", "试试 sqrt(4)"),
         )
       }
-      let r = d.sqrt()
+      let r = d_sqrt(d)
       if !d_finite(r) {
         return Err(ctx_diag(ctx, "domain", span, "sqrt 结果非有限", ""))
       }
-      Ok(VReal(r))
+      Ok(r)
     }
-    "sin" => {
+    MathSin => {
       let r = trig_sin(d)
       if !d_finite(r) {
         return Err(ctx_diag(ctx, "domain", span, "sin 结果非有限", ""))
       }
-      Ok(VReal(r))
+      Ok(r)
     }
-    "cos" => {
+    MathCos => {
       let r = trig_cos(d)
       if !d_finite(r) {
         return Err(ctx_diag(ctx, "domain", span, "cos 结果非有限", ""))
       }
-      Ok(VReal(r))
+      Ok(r)
     }
-    "tan" => {
+    MathTan => {
       let c = trig_cos(d)
-      if d_abs(c) <= @numeric.r2c_tan_pole_eps {
+      if d_abs(c) <= @numeric.trig_tan_pole_eps {
         return Err(
           ctx_diag(
             ctx,
@@ -106,9 +192,9 @@ fn r2c_math_real(
       if !d_finite(r) {
         return Err(ctx_diag(ctx, "domain", span, "tan 结果非有限", ""))
       }
-      Ok(VReal(r))
+      Ok(r)
     }
-    "asin" => {
+    MathAsin => {
       if d < -1.0 || d > 1.0 {
         return Err(
           ctx_diag(
@@ -120,9 +206,9 @@ fn r2c_math_real(
           ),
         )
       }
-      Ok(VReal(@math.asin(d)))
+      Ok(d_asin(d))
     }
-    "acos" => {
+    MathAcos => {
       if d < -1.0 || d > 1.0 {
         return Err(
           ctx_diag(
@@ -134,10 +220,10 @@ fn r2c_math_real(
           ),
         )
       }
-      Ok(VReal(@math.acos(d)))
+      Ok(d_acos(d))
     }
-    "atan" => Ok(VReal(@math.atan(d)))
-    "ln" => {
+    MathAtan => Ok(d_atan(d))
+    MathLn => {
       if d <= 0.0 {
         return Err(
           ctx_diag(
@@ -149,14 +235,14 @@ fn r2c_math_real(
           ),
         )
       }
-      let r = @math.ln(d)
+      let r = d_ln(d)
       if !d_finite(r) {
         return Err(ctx_diag(ctx, "domain", span, "ln 结果非有限", ""))
       }
-      Ok(VReal(r))
+      Ok(r)
     }
-    "exp" => {
-      let r = @math.exp(d)
+    MathExp => {
+      let r = d_exp(d)
       if !d_finite(r) {
         return Err(
           ctx_diag(
@@ -168,36 +254,38 @@ fn r2c_math_real(
           ),
         )
       }
-      Ok(VReal(r))
+      Ok(r)
     }
-    "abs" => Ok(VReal(d.abs()))
-    _ =>
+    MathAbs => Ok(d_abs(d))
+    MathMin | MathMax =>
       Err(
-        ctx_diag(ctx, "params", span, "未知的数学函数 \{fname}", ""),
+        ctx_diag(
+          ctx, "params", span, "未知的数学函数 \{math_op_name(op)}", "",
+        ),
       )
   }
 }
 
 ///|
-/// 数学函数对单个测量量求值。
+/// 一元数学函数对单个测量量求值（传播统一走 numeric 的 m_*）。
 fn r2c_math_measure(
   ctx : Ctx,
-  fname : String,
+  op : MathOp,
   m : Measure,
   span : Span,
 ) -> Result[Value, Diagnostic] {
-  let r : Result[Measure, String] = match fname {
-    "sqrt" => m_sqrt(m)
-    "sin" => m_sin(m)
-    "cos" => m_cos(m)
-    "tan" => r2c_m_tan(m)
-    "asin" => r2c_m_asin(m)
-    "acos" => r2c_m_acos(m)
-    "atan" => r2c_m_atan(m)
-    "ln" => r2c_m_ln(m)
-    "exp" => r2c_m_exp(m)
-    "abs" => r2c_m_abs(m)
-    _ => Err("未知的数学函数 \{fname}")
+  let r : Result[Measure, String] = match op {
+    MathSqrt => m_sqrt(m)
+    MathSin => m_sin(m)
+    MathCos => m_cos(m)
+    MathTan => m_tan(m)
+    MathAsin => m_asin(m)
+    MathAcos => m_acos(m)
+    MathAtan => m_atan(m)
+    MathLn => m_ln(m)
+    MathExp => m_exp(m)
+    MathAbs => m_abs(m)
+    MathMin | MathMax => Err("未知的数学函数 \{math_op_name(op)}")
   }
   match r {
     Ok(m2) => Ok(VMeasure(m2))
@@ -226,6 +314,13 @@ fn r2c_math_apply(
   v : Value,
   span : Span,
 ) -> Result[Value, Diagnostic] {
+  let op = match math_op_of_name(fname) {
+    Some(op) => op
+    None =>
+      return Err(
+        ctx_diag(ctx, "params", span, "未知的数学函数 \{fname}", ""),
+      )
+  }
   match v {
     VSeq(items) => {
       let out : Array[Value] = []
@@ -256,20 +351,28 @@ fn r2c_math_apply(
         }),
       )
     }
-    VMeasure(m) => r2c_math_measure(ctx, fname, m, span)
+    VMeasure(m) => r2c_math_measure(ctx, op, m, span)
     VInt(i) =>
       // abs 保留整数类型（A 的 R2 绝对值测试要求 abs[-3]+abs[-2] 为整数 5）；
       // 其余数学函数与旧行为一致返回 VReal。INT64_MIN 取绝对值溢出 → 退回 VReal。
-      if fname == "abs" {
-        if i == -9223372036854775808L {
-          Ok(VReal(d_abs(i.to_double())))
-        } else {
-          Ok(VInt(if i < 0L { -i } else { i }))
-        }
-      } else {
-        r2c_math_real(ctx, fname, i.to_double(), span)
+      match op {
+        MathAbs =>
+          if i == -9223372036854775808L {
+            Ok(VReal(d_abs(i.to_double())))
+          } else {
+            Ok(VInt(if i < 0L { -i } else { i }))
+          }
+        _ =>
+          match r2c_math_real(ctx, op, i.to_double(), span) {
+            Err(d) => Err(d)
+            Ok(r) => Ok(VReal(r))
+          }
       }
-    VReal(d) => r2c_math_real(ctx, fname, d, span)
+    VReal(d) =>
+      match r2c_math_real(ctx, op, d, span) {
+        Err(err) => Err(err)
+        Ok(r) => Ok(VReal(r))
+      }
     VFormula(_) =>
       Err(ctx_diag(ctx, "params", span, "公式名不能参与运算", ""))
     VVar(info) =>
@@ -295,6 +398,7 @@ fn r2c_math_apply(
   }
 }
 
+
 ///|
 /// 比较两个数值的大小（用于 min/max）；NaN 已在前面排除。
 fn r2c_num_less(a : Double, b : Double) -> Bool {
@@ -317,7 +421,7 @@ fn r2c_extreme_sources_differ(a : Value, b : Value) -> Bool {
       if ma.sigma_canonical == 0.0 && mb.sigma_canonical == 0.0 {
         false
       } else {
-        r2c_sources_fingerprint(ma) != r2c_sources_fingerprint(mb) ||
+        m_sources_fingerprint(ma) != m_sources_fingerprint(mb) ||
         ma.sigma_canonical != mb.sigma_canonical
       }
     }
@@ -576,7 +680,7 @@ fn r2c_eval_minmax(
 }
 
 ///|
-/// 扩展数学函数统一入口（A 的 eval_call 已把规范小写 fname 转到这里）。
+/// 扩展数学函数统一入口：先查唯一的 MathOp 表，再按元数分派到极值或一元路径。
 fn r2_eval_math(
   ctx : Ctx,
   fname : String,
@@ -584,23 +688,22 @@ fn r2_eval_math(
   span : Span,
   scope : Map[String, Value],
 ) -> Result[Value, Diagnostic] {
-  let f = r2c_math_canonical(fname)
-  if f == "min" || f == "max" {
-    return r2c_eval_minmax(ctx, f, args, span, scope)
+  let op = match math_op_of_name(fname) {
+    Some(op) => op
+    None =>
+      return Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span,
+          "未知的数学函数 \{fname}",
+          "支持 sqrt/sin/cos/tan/asin/acos/atan/ln/exp/abs/min/max；常数 pi、e",
+        ),
+      )
   }
-  let known = f
-    is ("sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "ln"
-    | "exp" | "abs")
-  if !known {
-    return Err(
-      ctx_diag(
-        ctx,
-        "params",
-        span,
-        "未知的数学函数 \{fname}",
-        "支持 sqrt/sin/cos/tan/asin/acos/atan/ln/exp/abs/min/max；常数 pi、e",
-      ),
-    )
+  let f = math_op_name(op)
+  if math_op_is_extreme(op) {
+    return r2c_eval_minmax(ctx, f, args, span, scope)
   }
   if args.length() != 1 {
     return Err(
@@ -1022,6 +1125,32 @@ fn r2c_formula_body_expr(
 }
 
 ///|
+/// 常数折叠用的一元数学函数：域外/非有限按旧行为返回 None（不产生诊断）。
+/// 数值统一取自 numeric 的 d_*/trig_* 原语；min/max 不参与折叠。
+fn r2c_const_fold_math(op : MathOp, x : Double) -> Double? {
+  match op {
+    MathSqrt => if x >= 0.0 { Some(d_sqrt(x)) } else { None }
+    MathAbs => Some(d_abs(x))
+    MathLn => if x > 0.0 { Some(d_ln(x)) } else { None }
+    MathExp => {
+      let v = d_exp(x)
+      if d_finite(v) {
+        Some(v)
+      } else {
+        None
+      }
+    }
+    MathSin => Some(trig_sin(x))
+    MathCos => Some(trig_cos(x))
+    MathTan => Some(trig_tan(x))
+    MathAsin => if x >= -1.0 && x <= 1.0 { Some(d_asin(x)) } else { None }
+    MathAcos => if x >= -1.0 && x <= 1.0 { Some(d_acos(x)) } else { None }
+    MathAtan => Some(d_atan(x))
+    MathMin | MathMax => None
+  }
+}
+
+///|
 /// 尝试把不含未知量的表达式求成常数（用于幂指数是否为整数常数）。
 /// 返回 None 表示含未知量/无法静态确定（按变量指数处理）。
 fn r2c_try_const_number(
@@ -1097,37 +1226,19 @@ fn r2c_try_const_number(
         _ => None
       }
     }
-    ECall(name, args, _) => {
-      let f = r2c_math_canonical(name)
-      if args.length() == 1 {
-        match r2c_try_const_number(ctx, args[0], scope) {
-          Some(x) =>
-            match f {
-              "sqrt" => if x >= 0.0 { Some(x.sqrt()) } else { None }
-              "abs" => Some(d_abs(x))
-              "ln" => if x > 0.0 { Some(@math.ln(x)) } else { None }
-              "exp" => {
-                let v = @math.exp(x)
-                if d_finite(v) {
-                  Some(v)
-                } else {
-                  None
-                }
-              }
-              "sin" => Some(trig_sin(x))
-              "cos" => Some(trig_cos(x))
-              "tan" => Some(trig_tan(x))
-              "asin" => if x >= -1.0 && x <= 1.0 { Some(@math.asin(x)) } else { None }
-              "acos" => if x >= -1.0 && x <= 1.0 { Some(@math.acos(x)) } else { None }
-              "atan" => Some(@math.atan(x))
-              _ => None
+    ECall(name, args, _) =>
+      match math_op_of_name(name) {
+        Some(op) =>
+          if args.length() == 1 {
+            match r2c_try_const_number(ctx, args[0], scope) {
+              Some(x) => r2c_const_fold_math(op, x)
+              None => None
             }
-          None => None
-        }
-      } else {
-        None
+          } else {
+            None
+          }
+        None => None
       }
-    }
     _ => None
   }
 }
@@ -1468,12 +1579,10 @@ fn r2c_dim_expr(
         ),
       )
     ECall(name, args, sp) => {
-      let f = r2c_math_canonical(name)
-      let is_math = f
-        is ("sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "ln"
-        | "exp" | "abs" | "min" | "max")
-      if is_math {
-        if f == "min" || f == "max" {
+      match math_op_of_name(name) {
+        Some(op) => {
+          let f = math_op_name(op)
+          if math_op_is_extreme(op) {
           if args.length() == 0 {
             return Err(
               ctx_diag(ctx, "params", sp, "\{f} 需要至少 1 个参数", ""),
@@ -1530,7 +1639,9 @@ fn r2c_dim_expr(
           sp,
           "\{f} 的参数必须无量纲",
         )
-        return Ok(r2c_dimexpr_zero())
+          return Ok(r2c_dimexpr_zero())
+        }
+        None => ()
       }
       if ascii_eq_ci(name, "pi") || ascii_eq_ci(name, "e") {
         return Err(
@@ -2016,27 +2127,6 @@ let r2c_ill_cond : Double = 1.0e10
 let r2c_verify_tol : Double = 1.0e-7
 
 ///|
-/// 保留名检查（新内置名/关键字；A 的 reserved_kind 合入后同样覆盖）。
-fn r2c_is_reserved_unknown(name : String) -> Bool {
-  match reserved_kind(name) {
-    Some(_) => true
-    None => {
-      let mut hit = false
-      for c in [
-        "solve", "nsolve", "each", "scatter", "table", "sqrt", "sin", "cos",
-        "tan", "asin", "acos", "atan", "ln", "exp", "abs", "min", "max", "pi",
-        "e", "true", "false", "and", "or", "xor", "not", "in",
-      ] {
-        if ascii_eq_ci(name, c) {
-          hit = true
-        }
-      }
-      hit
-    }
-  }
-}
-
-///|
 /// 单个方程：EEq 或 ECompare([lhs,rhs],["=="])；其余报 params 并定位。
 fn r2c_as_equation(
   ctx : Ctx,
@@ -2176,7 +2266,7 @@ fn r2c_parse_var_list(
   for leaf in leaves {
     match leaf {
       EVar(n, sp) => {
-        if r2c_is_reserved_unknown(n) {
+        if reserved_kind(n) is Some(_) {
           return Err(
             ctx_diag(
               ctx,
@@ -2529,14 +2619,15 @@ fn r2c_nl_solve_diag(
 }
 
 ///|
-/// 常量数学函数求值（线性化中参数均为常数时使用；返回规范数值）。
+/// 常量数学函数求值（线性化/多项式/jet 中参数均为常数时使用；返回规范数值）。
 fn r2c_const_math_value(
   ctx : Ctx,
   args : Array[Double],
-  fname : String,
+  op : MathOp,
   span : Span,
 ) -> Result[Double, Diagnostic] {
-  if fname == "min" || fname == "max" {
+  let fname = math_op_name(op)
+  if math_op_is_extreme(op) {
     if args.length() == 0 {
       return Err(
         ctx_diag(ctx, "params", span, "\{fname} 需要至少 1 个参数", ""),
@@ -2562,11 +2653,7 @@ fn r2c_const_math_value(
       ),
     )
   }
-  match r2c_math_real(ctx, fname, args[0], span) {
-    Err(d) => Err(d)
-    Ok(VReal(v)) => Ok(v)
-    Ok(_) => Ok(0.0)
-  }
+  r2c_math_real(ctx, op, args[0], span)
 }
 
 ///|
@@ -2904,13 +2991,11 @@ fn r2c_linearize(
     EArray(_, sp) =>
       Err(ctx_diag(ctx, "params", sp, "数组不能直接参与数值方程", ""))
     ECall(name, args, sp) => {
-      let f = r2c_math_canonical(name)
-      let is_math = f
-        is ("sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "ln"
-        | "exp" | "abs" | "min" | "max")
-      if is_math {
+      match math_op_of_name(name) {
+        Some(op) => {
+          let f = math_op_name(op)
         let vals : Array[Double] = []
-        if f == "min" || f == "max" {
+        if math_op_is_extreme(op) {
           if args.length() == 0 {
             return Err(
               ctx_diag(ctx, "params", sp, "\{f} 需要至少 1 个参数", ""),
@@ -2957,7 +3042,7 @@ fn r2c_linearize(
               }
             }
           }
-          let v = match r2c_const_math_value(ctx, vals, f, sp) {
+          let v = match r2c_const_math_value(ctx, vals, op, sp) {
             Err(d) => return Err(d)
             Ok(v) => v
           }
@@ -2983,11 +3068,13 @@ fn r2c_linearize(
             r2c_nl_solve_diag(ctx, sp, "\{f} 内含未知量（非线性函数）"),
           )
         }
-        let v = match r2c_const_math_value(ctx, [lf.c], f, sp) {
+        let v = match r2c_const_math_value(ctx, [lf.c], op, sp) {
           Err(d) => return Err(d)
           Ok(v) => v
         }
-        return Ok(r2c_lin_const(st.n, v))
+          return Ok(r2c_lin_const(st.n, v))
+        }
+        None => ()
       }
       if ascii_eq_ci(name, "pi") || ascii_eq_ci(name, "e") {
         return Err(
@@ -3734,13 +3821,11 @@ fn r2c_poly_expr(
     EArray(_, sp) =>
       Err(ctx_diag(ctx, "params", sp, "数组不能直接参与数值方程", ""))
     ECall(name, args, sp) => {
-      let f = r2c_math_canonical(name)
-      let is_math = f
-        is ("sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "ln"
-        | "exp" | "abs" | "min" | "max")
-      if is_math {
+      match math_op_of_name(name) {
+        Some(op) => {
+          let f = math_op_name(op)
         let vals : Array[Double] = []
-        if f == "min" || f == "max" {
+        if math_op_is_extreme(op) {
           if args.length() == 0 {
             return Err(
               ctx_diag(ctx, "params", sp, "\{f} 需要至少 1 个参数", ""),
@@ -3787,7 +3872,7 @@ fn r2c_poly_expr(
               }
             }
           }
-          let v = match r2c_const_math_value(ctx, vals, f, sp) {
+          let v = match r2c_const_math_value(ctx, vals, op, sp) {
             Err(d) => return Err(d)
             Ok(v) => v
           }
@@ -3816,13 +3901,15 @@ fn r2c_poly_expr(
         let v = match r2c_const_math_value(
           ctx,
           [if p.length() > 0 { p[0] } else { 0.0 }],
-          f,
+          op,
           sp,
         ) {
           Err(d) => return Err(d)
           Ok(v) => v
         }
-        return Ok([v])
+          return Ok([v])
+        }
+        None => ()
       }
       if ascii_eq_ci(name, "pi") || ascii_eq_ci(name, "e") {
         return Err(
@@ -4085,16 +4172,17 @@ priv struct R2NumState {
 ///|
 fn r2c_jet_math1(
   ctx : Ctx,
-  fname : String,
+  op : MathOp,
   a : R2Jet,
   span : Span,
 ) -> Result[R2Jet, Diagnostic] {
+  let fname = math_op_name(op)
   let n = a.g.length()
   let dep = r2c_jet_has_grad(a)
   let mut val = 0.0
   let mut deriv = 0.0
-  match fname {
-    "sqrt" => {
+  match op {
+    MathSqrt => {
       if a.v < 0.0 {
         return Err(ctx_diag(ctx, "domain", span, "sqrt 的参数不能为负", ""))
       }
@@ -4113,16 +4201,16 @@ fn r2c_jet_math1(
         val = 0.0
         deriv = 0.0
       } else {
-        val = a.v.sqrt()
+        val = d_sqrt(a.v)
         deriv = 0.5 / val
       }
     }
-    "abs" => {
+    MathAbs => {
       if a.v > 0.0 {
-        val = a.v
+        val = d_abs(a.v)
         deriv = 1.0
       } else if a.v < 0.0 {
-        val = -a.v
+        val = d_abs(a.v)
         deriv = -1.0
       } else {
         if dep {
@@ -4140,17 +4228,17 @@ fn r2c_jet_math1(
         deriv = 0.0
       }
     }
-    "sin" => {
+    MathSin => {
       val = trig_sin(a.v)
       deriv = trig_cos(a.v)
     }
-    "cos" => {
+    MathCos => {
       val = trig_cos(a.v)
       deriv = -trig_sin(a.v)
     }
-    "tan" => {
+    MathTan => {
       let c = trig_cos(a.v)
-      if d_abs(c) <= @numeric.r2c_tan_pole_eps {
+      if d_abs(c) <= @numeric.trig_tan_pole_eps {
         return Err(
           ctx_diag(
             ctx,
@@ -4164,7 +4252,7 @@ fn r2c_jet_math1(
       val = trig_sin(a.v) / c
       deriv = 1.0 / (c * c)
     }
-    "asin" => {
+    MathAsin => {
       if a.v < -1.0 || a.v > 1.0 {
         return Err(
           ctx_diag(ctx, "domain", span, "asin 的参数必须在 [-1,1] 内", ""),
@@ -4182,14 +4270,14 @@ fn r2c_jet_math1(
             ),
           )
         }
-        val = @math.asin(a.v)
+        val = d_asin(a.v)
         deriv = 0.0
       } else {
-        val = @math.asin(a.v)
-        deriv = 1.0 / (1.0 - a.v * a.v).sqrt()
+        val = d_asin(a.v)
+        deriv = 1.0 / d_sqrt(1.0 - a.v * a.v)
       }
     }
-    "acos" => {
+    MathAcos => {
       if a.v < -1.0 || a.v > 1.0 {
         return Err(
           ctx_diag(ctx, "domain", span, "acos 的参数必须在 [-1,1] 内", ""),
@@ -4207,18 +4295,18 @@ fn r2c_jet_math1(
             ),
           )
         }
-        val = @math.acos(a.v)
+        val = d_acos(a.v)
         deriv = 0.0
       } else {
-        val = @math.acos(a.v)
-        deriv = -1.0 / (1.0 - a.v * a.v).sqrt()
+        val = d_acos(a.v)
+        deriv = -1.0 / d_sqrt(1.0 - a.v * a.v)
       }
     }
-    "atan" => {
-      val = @math.atan(a.v)
+    MathAtan => {
+      val = d_atan(a.v)
       deriv = 1.0 / (1.0 + a.v * a.v)
     }
-    "ln" => {
+    MathLn => {
       if !(a.v > 0.0) {
         return Err(
           ctx_diag(
@@ -4230,14 +4318,14 @@ fn r2c_jet_math1(
           ),
         )
       }
-      val = @math.ln(a.v)
+      val = d_ln(a.v)
       deriv = 1.0 / a.v
     }
-    "exp" => {
-      val = @math.exp(a.v)
+    MathExp => {
+      val = d_exp(a.v)
       deriv = val
     }
-    _ =>
+    MathMin | MathMax =>
       return Err(
         ctx_diag(ctx, "params", span, "未知的数学函数 \{fname}", ""),
       )
@@ -4385,8 +4473,8 @@ fn r2c_jet_pow(
       ),
     )
   }
-  let lv = @math.ln(b)
-  let val = @math.exp(exp.v * lv)
+  let lv = d_ln(b)
+  let val = d_exp(exp.v * lv)
   if !d_finite(val) {
     return Err(
       ctx_diag(ctx, "domain", span, "变量指数幂结果非有限（溢出/越域）", ""),
@@ -4630,12 +4718,10 @@ fn r2c_jet_expr(
     EArray(_, sp) =>
       Err(ctx_diag(ctx, "params", sp, "数组不能直接参与数值方程", ""))
     ECall(name, args, sp) => {
-      let f = r2c_math_canonical(name)
-      let is_math = f
-        is ("sqrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "ln"
-        | "exp" | "abs" | "min" | "max")
-      if is_math {
-        if f == "min" || f == "max" {
+      match math_op_of_name(name) {
+        Some(op) => {
+          let f = math_op_name(op)
+          if math_op_is_extreme(op) {
           // 构造元素列表（允许唯一一维数组参数）
           let vals : Array[R2Jet] = []
           if args.length() == 0 {
@@ -4721,7 +4807,9 @@ fn r2c_jet_expr(
           Err(d) => return Err(d)
           Ok(j) => j
         }
-        return r2c_jet_math1(ctx, f, aj, sp)
+          return r2c_jet_math1(ctx, op, aj, sp)
+        }
+        None => ()
       }
       if ascii_eq_ci(name, "pi") || ascii_eq_ci(name, "e") {
         return Err(
@@ -4950,7 +5038,7 @@ fn r2c_parse_guess_specs(
   // 名称校验
   let seen : Array[String] = []
   for sp in specs {
-    if r2c_is_reserved_unknown(sp.name) {
+    if reserved_kind(sp.name) is Some(_) {
       return Err(
         ctx_diag(
           ctx,

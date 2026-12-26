@@ -92,7 +92,7 @@ pub fn d_ln(Double) -> Double
 
 pub fn d_pow(Double, Double) -> Result[Double, String]
 
-pub fn d_tan(Double) -> Double
+pub fn d_sqrt(Double) -> Double
 
 pub fn i64_add_ovf(Int64, Int64) -> Bool
 
@@ -104,7 +104,15 @@ pub fn i64_sub_ovf(Int64, Int64) -> Bool
 
 pub fn is_known_unit(String) -> Bool
 
+pub fn m_abs(Measure) -> Result[Measure, String]
+
+pub fn m_acos(Measure) -> Result[Measure, String]
+
 pub fn m_add(Measure, Measure) -> Result[Measure, String]
+
+pub fn m_asin(Measure) -> Result[Measure, String]
+
+pub fn m_atan(Measure) -> Result[Measure, String]
 
 pub fn m_convert(Measure, Array[UnitAtom]) -> Result[Measure, String]
 
@@ -114,6 +122,10 @@ pub fn m_display(Measure) -> (Double, Double, String)
 
 pub fn m_div(Measure, Measure) -> Result[Measure, String]
 
+pub fn m_exp(Measure) -> Result[Measure, String]
+
+pub fn m_ln(Measure) -> Result[Measure, String]
+
 pub fn m_mul(Measure, Measure) -> Measure
 
 pub fn m_neg(Measure) -> Measure
@@ -122,9 +134,13 @@ pub fn m_pow_int(Measure, Int32) -> Result[Measure, String]
 
 pub fn m_sin(Measure) -> Result[Measure, String]
 
+pub fn m_sources_fingerprint(Measure) -> String
+
 pub fn m_sqrt(Measure) -> Result[Measure, String]
 
 pub fn m_sub(Measure, Measure) -> Result[Measure, String]
+
+pub fn m_tan(Measure) -> Result[Measure, String]
 
 pub fn measure_make(Double, Double, Array[UnitAtom], String) -> Result[Measure, String]
 
@@ -141,28 +157,6 @@ pub fn r2c_gauss_solve_square(Array[Array[Double]], Array[Double], Int32) -> Arr
 pub fn r2c_linear_analyze(Array[Array[Double]], Array[Double], Int32, Int32, Double) -> R2LinearInfo
 
 pub fn r2c_lstsq_qr(Array[Array[Double]], Array[Double], Int32, Int32) -> Array[Double]?
-
-pub fn r2c_m_abs(Measure) -> Result[Measure, String]
-
-pub fn r2c_m_acos(Measure) -> Result[Measure, String]
-
-pub fn r2c_m_asin(Measure) -> Result[Measure, String]
-
-pub fn r2c_m_atan(Measure) -> Result[Measure, String]
-
-pub fn r2c_m_exp(Measure) -> Result[Measure, String]
-
-pub fn r2c_m_ln(Measure) -> Result[Measure, String]
-
-pub fn r2c_m_tan(Measure) -> Result[Measure, String]
-
-pub fn r2c_m_unary_dimless(Measure, String, Double, Double) -> Result[Measure, String]
-
-pub fn r2c_measure_require_dimless(Measure, String) -> Result[Unit, String]
-
-pub fn r2c_sources_fingerprint(Measure) -> String
-
-pub let r2c_tan_pole_eps : Double
 
 pub fn solve_real_roots(Array[Double]) -> SolveResult
 
@@ -193,6 +187,8 @@ pub fn trig_sin_poly(Double) -> Double
 pub let trig_sin_proj : Array[Double]
 
 pub fn trig_tan(Double) -> Double
+
+pub let trig_tan_pole_eps : Double
 
 pub let trig_two_over_pi : Double
 

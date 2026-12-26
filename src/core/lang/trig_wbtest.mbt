@@ -6,7 +6,7 @@
 //   (c) 投影合法性：用独立的 8 点 Gauss-Legendre 复合求积验证硬编码的
 //       Legendre 系数 c_n 就是积分内积投影，并用 Legendre 反变换检查生产
 //       单项式系数；同时证明高次项与泰勒系数不同（不是泰勒展开）；
-//   (d) 测量量路径 m_sin/m_cos/r2c_m_tan 与 tan 极点；
+//   (d) 测量量路径 m_sin/m_cos/m_tan 与 tan 极点；
 //   (e) run_cells 端到端 sin/cos/tan、误差传播、nsolve、scatter。
 //
 // 生产实现见 primitives.mbt；系数由 scripts/derive-trig-projection.py 生成。
@@ -595,9 +595,9 @@ test "R2.1 三角: 积分内积投影系数验证(非泰勒)" {
 }
 
 // ===========================================================================
-// (d) 测量量路径：m_sin / m_cos / r2c_m_tan
+// (d) 测量量路径：m_sin / m_cos / m_tan
 // ===========================================================================
-test "R2.1 三角: 测量量传播 m_sin/m_cos/r2c_m_tan 与 tan 极点" {
+test "R2.1 三角: 测量量传播 m_sin/m_cos/m_tan 与 tan 极点" {
   // sin(0 ± 0.1)：中心精确 0，σ = |cos 0|·0.1 = 0.1 精确，保留源。
   guard measure_make(0.0, 0.1, [], "a") is Ok(a)
   guard m_sin(a) is Ok(sa)
@@ -647,7 +647,7 @@ test "R2.1 三角: 测量量传播 m_sin/m_cos/r2c_m_tan 与 tan 极点" {
 
   // tan(π/4 ± 0.1)：中心≈1，σ≈sec²(π/4)·0.1 = 0.2。
   guard measure_make(pi_value() / 4.0, 0.1, [], "t") is Ok(tq)
-  guard r2c_m_tan(tq) is Ok(tanv)
+  guard m_tan(tq) is Ok(tanv)
   assert_true(
     (tanv.center_canonical - 1.0).abs() <= 1.0e-15,
     msg="m_tan(π/4) 应≈1，实际 " + tanv.center_canonical.to_string(),
@@ -660,23 +660,23 @@ test "R2.1 三角: 测量量传播 m_sin/m_cos/r2c_m_tan 与 tan 极点" {
 
   // tan 极点：π/2 处（精确或带误差）都应明确报极点错误，不返回数值。
   guard measure_make(pi_value() / 2.0, 0.01, [], "p") is Ok(p)
-  match r2c_m_tan(p) {
+  match m_tan(p) {
     Ok(_) => assert_true(false, msg="tan(π/2±0.01) 应报极点错误")
     Err(e) => assert_true(e.contains("tan") && e.contains("无定义"), msg="应提示 tan 极点，实际: " + e)
   }
   guard measure_make(pi_value() / 2.0, 0.0, [], "p0") is Ok(p0)
-  match r2c_m_tan(p0) {
+  match m_tan(p0) {
     Ok(_) => assert_true(false, msg="tan(π/2) 应报极点错误")
     Err(e) => assert_true(e.contains("tan") && e.contains("无定义"), msg="应提示 tan 极点，实际: " + e)
   }
   // 3π/2 也是极点（象限 3 的 cos 由 -sin(r) 给出，r≈0）。
   guard measure_make(3.0 * pi_value() / 2.0, 0.0, [], "p3") is Ok(p3)
-  match r2c_m_tan(p3) {
+  match m_tan(p3) {
     Ok(_) => assert_true(false, msg="tan(3π/2) 应报极点错误")
     Err(e) => assert_true(e.contains("tan") && e.contains("无定义"), msg="应提示 tan 极点，实际: " + e)
   }
 
-  // 有量纲参数：m_sin/m_cos/r2c_m_tan 都报量纲错误。
+  // 有量纲参数：m_sin/m_cos/m_tan 都报量纲错误。
   guard measure_make(1.0, 0.1, r2c_atom("m"), "d") is Ok(dm)
   match m_sin(dm) {
     Err(e) => assert_true(e.contains("量纲"), msg="m_sin 量纲错误: " + e)
@@ -686,9 +686,9 @@ test "R2.1 三角: 测量量传播 m_sin/m_cos/r2c_m_tan 与 tan 极点" {
     Err(e) => assert_true(e.contains("量纲"), msg="m_cos 量纲错误: " + e)
     Ok(_) => assert_true(false, msg="m_cos 有量纲应报错")
   }
-  match r2c_m_tan(dm) {
-    Err(e) => assert_true(e.contains("量纲"), msg="r2c_m_tan 量纲错误: " + e)
-    Ok(_) => assert_true(false, msg="r2c_m_tan 有量纲应报错")
+  match m_tan(dm) {
+    Err(e) => assert_true(e.contains("量纲"), msg="m_tan 量纲错误: " + e)
+    Ok(_) => assert_true(false, msg="m_tan 有量纲应报错")
   }
 }
 
