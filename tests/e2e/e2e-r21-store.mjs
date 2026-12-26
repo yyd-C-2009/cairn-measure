@@ -1064,13 +1064,11 @@ test("非法 labels(结构/字段/类型/重复 id)全部以 file 诊断拒绝�
     ["缺 target", [{ id: "lbl_x", name: "x" }]],
     ["target 非对象", [{ id: "lbl_x", name: "x", target: "c_y" }]],
     ["target.cellId 缺失", [{ id: "lbl_x", name: "x", target: { kind: "row" } }]],
-    ["target.cellId 空串", [{ id: "lbl_x", name: "x", target: { cellId: "", kind: "row" } }]],
     ["target.cellId 非字符串", [{ id: "lbl_x", name: "x", target: { cellId: 7, kind: "row" } }]],
     ["target.kind 非法", [{ id: "lbl_x", name: "x", target: { cellId: "c_y", kind: "bogus" } }]],
     ["target.kind 缺失", [{ id: "lbl_x", name: "x", target: { cellId: "c_y" } }]],
     ["target.kind 非字符串", [{ id: "lbl_x", name: "x", target: { cellId: "c_y", kind: 7 } }]],
     ["target.layerId 非字符串", [{ id: "lbl_x", name: "x", target: { cellId: "c_y", kind: "layer", layerId: 7 } }]],
-    ["target.layerId 空串", [{ id: "lbl_x", name: "x", target: { cellId: "c_y", kind: "layer", layerId: "" } }]],
     ["origin 非字符串", [Object.assign({}, GOOD_LABEL, { origin: 7 })]],
   ];
   for (const [name, labels] of cases) {
@@ -1146,7 +1144,7 @@ test("多个可选字段同时非法:一次报告全部,均为 file 诊断,不�
 
 /* ================= 8. 合法失效/孤儿状态 + 读取容错 ================= */
 
-test("失效状态合法:缺省/null/指向不存在标签的 labelId、已删目标、layer 缺 layerId、空绑定块都接受并保留", () => {
+test("失效状态合法:缺省/null/指向不存在标签的 labelId、已删目标、layer 缺 layerId、空 layerId/空 cellId、空绑定块都接受并保留", () => {
   const orphanDoc = {
     schema: 1,
     language: "0.1",
@@ -1159,6 +1157,8 @@ test("失效状态合法:缺省/null/指向不存在标签的 labelId、已删�
       { id: "lbl_gone_cell", name: "gone", target: { cellId: "c_deleted", kind: "row" }, origin: "editor" },
       { id: "lbl_layer_orphan", name: "孤立图层", target: { cellId: "c_deleted", kind: "layer", layerId: "u_9" }, origin: "editor" },
       { id: "lbl_layer_no_id", name: "无图层ID", target: { cellId: "c1", kind: "layer" }, origin: "editor" },
+      { id: "lbl_layer_empty_id", name: "空图层ID", target: { cellId: "c1", kind: "layer", layerId: "" }, origin: "editor" },
+      { id: "lbl_empty_cell", name: "缺目标", target: { cellId: "", kind: "row" }, origin: "editor" },
       { id: "lbl_formula_gone", name: "旧公式", target: { cellId: "c_deleted", kind: "formula" } },
     ],
     captions: {
