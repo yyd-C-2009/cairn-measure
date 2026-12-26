@@ -305,9 +305,10 @@ Playwright `C:/workspace/Projects/Cairn/editor/node_modules`。
 ```powershell
 $env:Path = "$env:USERPROFILE\.moon\bin;$env:Path"
 moon test --target-dir target/r2-d
-# → Total tests: 96, passed: 96, failed: 0   (基线 75 + 新增 21)
-#   其中 5 个依赖 A 比较/布尔/花括号语法的用例暂打印 SKIP(r2-d)并 return;
-#   A 合入后守卫 td_a_syntax_ready() 为 true,会真实执行(合入后结果见 §6)。
+# → Total tests: 100, passed: 100, failed: 0   (基线 75 + 新增 25)
+#   其中 9 个依赖 A/B 的用例(约束/花括号域/真实内核 table/scatter/数据源/迭代器端到端)
+#   暂打印 SKIP(r2-d)并 return;A/B 合入后守卫 td_a_syntax_ready()/td_b_arrays_ready()
+#   为 true,会真实执行(合入后结果见 §6)。
 moon check --target-dir target/r2-d
 # → Finished. ... 0 errors
 ```
@@ -355,7 +356,20 @@ node tests/acceptance/r2-d-browser.mjs
     持久化。
   - 截图:`devlog/r2-d-shots/01-components-table.png` … `05-components-scatter-table-source.png`。
 - **B 真实内核端到端**:**A/B 合入前自动 SKIP**(内核尚不能解析 `table[...]`);脚本中明确打印
-  `SKIP [B]`,不计为通过。合入后必跑,结果见 §6。
+  `SKIP [B]`,不计为通过。合入后必跑,结果见 §6。脚本包含:
+  - `runKernelE2E`:通过"插入"菜单建任务 → 填 §6 示例(x/y/table 各一格)→ 12 行/缺测/未选中/
+    隐藏 n/真实 LaTeX 预览+复制+下载/自定义标题/格式 → 插入手动散点并点击/编辑 → 插入
+    cos/sin 公式散点并改用三字段应用 → 追加 `scatter[x[n],y[n],n in 1..12]`(11 点)与
+    筛选选集(10 点)→ 表格数据源散点(10 点/跳过 2、所选行、清空/全选)→ 改 y[4]=4 刷新
+    (表格源 11 点、公式 12 点)再还原 → 刷新重开,校验表/图设置与手动点/标题/范围恢复。
+  - `runDemoImportE2E`:把 `devlog/r2-d-demo.cmeasure` 通过隐藏 input 导入 → 校验 14 格全部求值、
+    两张表格、五种散点、跳过计数与 LaTeX;截图 `20-demo-*.png` … `27-demo-fullpage.png`。
+- **演示任务**:`devlog/r2-d-demo.cmeasure`(schema 1,可直接"导入 .cmeasure"或在任务菜单导入)。
+  含:测量/公式(`m,r,rho`)、§6 缺测表格 `c_tbl`(自定义列标题"位置 x[n]/响应 y[n]")、测量量
+  表格 `c_tbl_meas`(单位 `g/cm^3`、误差、`d[k] > 2.4 g/cm^3` 未选中第 4 行)、手动散点
+  `c_s_manual`、公式 `c_s_formula`(11 点)、筛选 `c_s_filter`(10 点)、`c_s_cos`(4 点)、
+  表格数据源 `c_s_table`(`scatter[]` + `scatterUI.mode="table"` → 10 点/跳过 2)。lead 可把它
+  作为 `examples/r2-demo.cmeasure` 的来源或直接复制改名。
 
 当前截图(组件层,均为真实 Chrome 渲染):
 `devlog/r2-d-shots/01-components-table.png`、`02-components-table-hidden-title-format.png`、
