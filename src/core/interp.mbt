@@ -1391,6 +1391,10 @@ fn expand_range(
 
 ///|
 fn neg_vals(ctx : Ctx, v : Value, span : Span) -> Result[Value, Diagnostic] {
+  match r2_try_array_neg(ctx, v, span) {
+    Some(r) => return r
+    None => ()
+  }
   match v {
     VInt(i) =>
       if i == -9223372036854775808L {
@@ -1436,6 +1440,10 @@ fn binop_vals(
   b : Value,
   span : Span,
 ) -> Result[Value, Diagnostic] {
+  match r2_try_array_binop(ctx, op, a, b, span) {
+    Some(r) => return r
+    None => ()
+  }
   match (a, b) {
     (VSeq(x), VSeq(y)) => {
       if x.length() != y.length() {
