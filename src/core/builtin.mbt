@@ -13,7 +13,25 @@ pub fn value_kind(v : Value) -> String {
     VMeasure(_) => "measure"
     VSeq(_) => "sequence"
     VFormula(_) => "formula"
+    VBool(_) => "bool"
+    VMissing => "missing"
+    VArray(_) => "sequence"
+    VIter(_) => "iterator"
+    VTable(_) => "table"
+    VChart(_) => "scatter"
+    VSolution(_) => "solution"
+    VVar(_) => "declaration"
   }
+}
+
+///|
+fn b_display_json(state : DisplayState, reason : String) -> @json.Json {
+  let o : Map[String, @json.Json] = Map([])
+  o["state"] = @json.Json::string(display_state_key(state))
+  if reason != "" {
+    o["reason"] = @json.Json::string(reason)
+  }
+  @json.Json::object(o)
 }
 
 ///|
@@ -69,6 +87,153 @@ pub fn value_to_json(v : Value) -> @json.Json {
       obj["signature"] = @json.Json::string(b_formula_signature(sig))
       @json.Json::object(obj)
     }
+    VBool(b) => @json.Json::boolean(b)
+    VMissing => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["state"] = @json.Json::string("missing")
+      @json.Json::object(obj)
+    }
+    VArray(a) => {
+      let obj : Map[String, @json.Json] = Map([])
+      let arr : Array[@json.Json] = []
+      for item in a.data {
+        arr.push(b_typed_json(item))
+      }
+      obj["items"] = @json.Json::array(arr)
+      obj["length"] = @json.Json::number(a.data.length().to_double())
+      let sh : Array[@json.Json] = []
+      for d in a.shape {
+        sh.push(@json.Json::number(d.to_double()))
+      }
+      obj["shape"] = @json.Json::array(sh)
+      let keys : Array[@json.Json] = []
+      for k in a.row_keys {
+        keys.push(@json.Json::string(k))
+      }
+      obj["rowKeys"] = @json.Json::array(keys)
+      obj["cleared"] = @json.Json::boolean(a.cleared)
+      @json.Json::object(obj)
+    }
+    VIter(it) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["variable"] = @json.Json::string(it.name)
+      obj["source"] = @json.Json::string(it.source)
+      let items : Array[@json.Json] = []
+      for item in it.items {
+        let io : Map[String, @json.Json] = Map([])
+        io["key"] = @json.Json::string(item.key)
+        io["position"] = @json.Json::number(item.position.to_double())
+        io["value"] = b_typed_json(item.value)
+        items.push(@json.Json::object(io))
+      }
+      obj["items"] = @json.Json::array(items)
+      @json.Json::object(obj)
+    }
+    VTable(t) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["domain"] = @json.Json::string(t.domain_name)
+      let cols : Array[@json.Json] = []
+      for col in t.columns {
+        let co : Map[String, @json.Json] = Map([])
+        co["key"] = @json.Json::string(col.key)
+        co["name"] = @json.Json::string(col.name)
+        co["source"] = @json.Json::string(col.source)
+        co["constraint"] = @json.Json::string(col.constraint)
+        co["unit"] = @json.Json::string(col.unit)
+        co["hidden"] = @json.Json::boolean(col.hidden)
+        let cells : Array[@json.Json] = []
+        for cell in col.cells {
+          let co2 : Map[String, @json.Json] = Map([])
+          let state = if col.hidden { DSHidden } else { cell.state }
+          co2["state"] = @json.Json::string(display_state_key(state))
+          if cell.reason != "" {
+            co2["reason"] = @json.Json::string(cell.reason)
+          }
+          match cell.value {
+            Some(v) => co2["value"] = b_typed_json(v)
+            None => ()
+          }
+          cells.push(@json.Json::object(co2))
+        }
+        co["cells"] = @json.Json::array(cells)
+        cols.push(@json.Json::object(co))
+      }
+      obj["columns"] = @json.Json::array(cols)
+      let keys : Array[@json.Json] = []
+      for k in t.row_keys {
+        keys.push(@json.Json::string(k))
+      }
+      obj["rowKeys"] = @json.Json::array(keys)
+      @json.Json::object(obj)
+    }
+    VChart(c) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["mode"] = @json.Json::string(c.mode)
+      obj["title"] = @json.Json::string(c.title)
+      obj["xLabel"] = @json.Json::string(c.x_label)
+      obj["yLabel"] = @json.Json::string(c.y_label)
+      obj["skippedCount"] = @json.Json::number(c.skipped_count.to_double())
+      obj["skippedReason"] = @json.Json::string(c.skipped_reason)
+      let pts : Array[@json.Json] = []
+      for pt in c.points {
+        let po : Map[String, @json.Json] = Map([])
+        po["key"] = @json.Json::string(pt.key)
+        po["x"] = b_typed_json(pt.x)
+        po["y"] = b_typed_json(pt.y)
+        po["source"] = @json.Json::string(pt.source)
+        pts.push(@json.Json::object(po))
+      }
+      obj["points"] = @json.Json::array(pts)
+      @json.Json::object(obj)
+    }
+    VSolution(sol) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["status"] = @json.Json::string(sol.kind)
+      obj["message"] = @json.Json::string(sol.message)
+      obj["iterations"] = @json.Json::number(sol.iterations.to_double())
+      match sol.residual {
+        Some(r) => obj["residual"] = @json.Json::number(r)
+        None => ()
+      }
+      let frees : Array[@json.Json] = []
+      for f in sol.free_vars {
+        frees.push(@json.Json::string(f))
+      }
+      obj["freeVars"] = @json.Json::array(frees)
+      let vars : Array[@json.Json] = []
+      for item in sol.vars {
+        let vo : Map[String, @json.Json] = Map([])
+        vo["name"] = @json.Json::string(item.name)
+        vo["state"] = @json.Json::string(item.state)
+        vo["value"] = b_typed_json(item.value)
+        vars.push(@json.Json::object(vo))
+      }
+      obj["vars"] = @json.Json::array(vars)
+      @json.Json::object(obj)
+    }
+    VVar(info) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["name"] = @json.Json::string(info.name)
+      obj["unit"] = @json.Json::string(info.unit_text)
+      obj["assigned"] = @json.Json::boolean(false)
+      obj["state"] = @json.Json::string("unassigned")
+      @json.Json::object(obj)
+    }
+  }
+}
+
+///|
+fn b_with_kind(v : Value, kind : String) -> @json.Json {
+  match value_to_json(v) {
+    @json.Json::Object(m) => {
+      let out : Map[String, @json.Json] = Map([])
+      for k, x in m {
+        out[k] = x
+      }
+      out["kind"] = @json.Json::string(kind)
+      @json.Json::object(out)
+    }
+    _ => @json.Json::object(Map([]))
   }
 }
 
@@ -109,6 +274,41 @@ fn b_typed_json(v : Value) -> @json.Json {
       obj["signature"] = @json.Json::string(b_formula_signature(sig))
       @json.Json::object(obj)
     }
+    VBool(b) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["kind"] = @json.Json::string("bool")
+      obj["value"] = @json.Json::boolean(b)
+      @json.Json::object(obj)
+    }
+    VMissing => b_with_kind(VMissing, "missing")
+    VArray(a) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["kind"] = @json.Json::string("sequence")
+      let arr : Array[@json.Json] = []
+      for item in a.data {
+        arr.push(b_typed_json(item))
+      }
+      obj["items"] = @json.Json::array(arr)
+      obj["length"] = @json.Json::number(a.data.length().to_double())
+      let sh : Array[@json.Json] = []
+      for d in a.shape {
+        sh.push(@json.Json::number(d.to_double()))
+      }
+      obj["shape"] = @json.Json::array(sh)
+      obj["cleared"] = @json.Json::boolean(a.cleared)
+      @json.Json::object(obj)
+    }
+    VIter(it) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["kind"] = @json.Json::string("iterator")
+      obj["variable"] = @json.Json::string(it.name)
+      obj["source"] = @json.Json::string(it.source)
+      @json.Json::object(obj)
+    }
+    VTable(_) => b_with_kind(v, "table")
+    VChart(_) => b_with_kind(v, "scatter")
+    VSolution(_) => b_with_kind(v, "solution")
+    VVar(_) => b_with_kind(v, "declaration")
   }
 }
 
@@ -136,5 +336,27 @@ pub fn value_debug(v : Value) -> String {
       "[" + parts.join(", ") + "]"
     }
     VFormula(sig) => b_formula_signature(sig)
+    VBool(b) => if b { "true" } else { "false" }
+    VMissing => "_"
+    VArray(a) => {
+      let parts : Array[String] = []
+      for item in a.data {
+        parts.push(value_debug(item))
+      }
+      "{" + parts.join(", ") + "}"
+    }
+    VIter(it) => it.name + " in " + it.source
+    VTable(t) => "<table " + t.row_keys.length().to_string() + "×" +
+      t.columns.length().to_string() + ">"
+    VChart(c) => "<scatter " + c.points.length().to_string() + " points>"
+    VSolution(sol) => "<solution " + sol.kind + ">"
+    VVar(info) => {
+      let unit_part = if info.unit_text == "" {
+        ""
+      } else {
+        " @" + info.unit_text
+      }
+      "var " + info.name + unit_part
+    }
   }
 }

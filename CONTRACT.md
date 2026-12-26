@@ -1,7 +1,11 @@
 # Cairn Measure 0.1 · 实现契约(v1,主代理维护)
 
-本文件是四个子代理与主代理之间的绑定约定。需求全文见
-`C:\workspace\Projects\Cairn Measure\Cairn-Measure-v0.1.md`(与 DSH-GLM53-Flash.md 附录一致)。
+> 第二轮开发已在本仓库继续：当前权威需求是 [docs/DSH-Cairn-Measure-R2.md](docs/DSH-Cairn-Measure-R2.md)，
+> 第二轮接口、分工和验收见 [docs/R2-CONTRACT.md](docs/R2-CONTRACT.md)。本文件保留首轮行为基线；
+> R2 冲突处按 R2，其余兼容。首轮标准已归档到 [docs/archive/Cairn-Measure-v0.1.md](docs/archive/Cairn-Measure-v0.1.md)。
+
+本文件是首轮四个子代理与主代理之间的绑定约定。首轮需求全文见
+[docs/archive/Cairn-Measure-v0.1.md](docs/archive/Cairn-Measure-v0.1.md)。
 冲突时以需求文档为准,契约只做补充裁决。函数签名细节见 `src/core/api.md`。
 
 ## 1. 目录与文件所有权

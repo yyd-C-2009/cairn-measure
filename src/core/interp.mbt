@@ -111,11 +111,16 @@ fn exec_stmt(ctx : Ctx, stmt : Stmt) -> Result[Value, Diagnostic] {
         }
         SExpr(_) => ()
         SDef(_, _, _, _) => ()
+        SDecl(_, _, _) => ()
       }
       let def : FormulaDef = { name, params, outputs, body, }
       ctx.formulas[name] = def
       let _ = ctx.env.remove(name)
       Ok(VFormula(FormulaSig::{ name, params, outputs, }))
+    }
+    SDecl(name, unit, span) => {
+      let _ = (name, unit)
+      Err(ctx_diag(ctx, "syntax", span, "var 声明尚未接入", ""))
     }
     SExpr(e) => {
       // 顶层带回写调用:独立语句才允许;语句级没有局部作用域
@@ -172,6 +177,7 @@ fn eval_body_stmt(
         Err(d) => Err(d)
         Ok(v) => Ok((v, []))
       }
+    SDecl(_, _, _) => Ok((VInt(0L), [])) // 解析层已禁止,不会到达
     SDef(_, _, _, _) => Ok((VInt(0L), [])) // 解析层已禁止,不会到达
   }
 }
@@ -279,6 +285,19 @@ fn eval_expr(
         Ok(v) => neg_vals(ctx, v, span)
       }
     EGroup(x, _) => eval_expr(ctx, x, scope)
+    EBool(b, _) => Ok(VBool(b))
+    EMissing(_) => Ok(VMissing)
+    EArray(items, span) => r2_eval_array(ctx, items, span, scope)
+    EIter(name, collection, span) =>
+      r2_eval_iter(ctx, name, collection, span, scope)
+    EIndex(base, args, span) => r2_eval_index(ctx, base, args, span, scope)
+    EProperty(base, property, span) =>
+      r2_eval_property(ctx, base, property, span, scope)
+    ETable(node, span) => r2_eval_table(ctx, node, span, scope)
+    ECompare(_, _, span) =>
+      Err(ctx_diag(ctx, "syntax", span, "比较链尚未接入", ""))
+    ENot(_, span) =>
+      Err(ctx_diag(ctx, "syntax", span, "逻辑非尚未接入", ""))
     ERange(_, _, _, span) =>
       Err(
         ctx_diag(
@@ -305,16 +324,28 @@ fn eval_call(
   span : Span,
   scope : Map[String, Value],
 ) -> Result[Value, Diagnostic] {
-  if ascii_eq_ci(name, "solve") {
-    return eval_solve(ctx, args, span, scope)
+  if ascii_eq_ci(name, "solve") || ascii_eq_ci(name, "nsolve") {
+    return r2_dispatch_solve(ctx, name, args, span, scope)
   }
   if ascii_eq_ci(name, "each") {
     return eval_each(ctx, args, span, scope)
   }
   if ascii_eq_ci(name, "sqrt") ||
     ascii_eq_ci(name, "sin") ||
-    ascii_eq_ci(name, "cos") {
-    return eval_math_fn(ctx, ascii_lower_of(name), args, span, scope)
+    ascii_eq_ci(name, "cos") ||
+    ascii_eq_ci(name, "tan") ||
+    ascii_eq_ci(name, "asin") ||
+    ascii_eq_ci(name, "acos") ||
+    ascii_eq_ci(name, "atan") ||
+    ascii_eq_ci(name, "ln") ||
+    ascii_eq_ci(name, "exp") ||
+    ascii_eq_ci(name, "abs") ||
+    ascii_eq_ci(name, "min") ||
+    ascii_eq_ci(name, "max") {
+    return r2_eval_math(ctx, ascii_lower_of(name), args, span, scope)
+  }
+  if ascii_eq_ci(name, "scatter") {
+    return r2_eval_scatter(ctx, args, span, scope)
   }
   if ascii_eq_ci(name, "pi") {
     return Err(
@@ -327,27 +358,22 @@ fn eval_call(
       // 表达式位置不允许带回写调用
       call_formula(ctx, name, args, span, scope, false)
     }
-    None =>
-      if ctx.env.get(name) is Some(_) {
-        Err(
-          ctx_diag(ctx, "params", span, "\{name} 不是公式,不能调用", ""),
-        )
-      } else {
-        Err(ctx_diag(ctx, "undefined", span, "未定义的名称 \{name}", ""))
-      }
+    None => r2_eval_name_index(ctx, name, args, span, scope)
   }
 }
 
 ///|
 fn ascii_lower_of(name : String) -> String {
-  // 仅用于错误消息的规范名
-  if ascii_eq_ci(name, "sqrt") {
-    "sqrt"
-  } else if ascii_eq_ci(name, "sin") {
-    "sin"
-  } else {
-    "cos"
+  // 内置函数规范名(ASCII 大小写不敏感)
+  for canonical in [
+    "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "ln", "exp",
+    "abs", "min", "max", "solve", "nsolve", "each", "scatter", "table",
+  ] {
+    if ascii_eq_ci(name, canonical) {
+      return canonical
+    }
   }
+  name
 }
 
 ///|
@@ -424,6 +450,7 @@ fn math_apply(
     VReal(d) => math_real(ctx, fname, d, span)
     VFormula(_) =>
       Err(ctx_diag(ctx, "params", span, "公式名不能参与运算", ""))
+    _ => Err(ctx_diag(ctx, "params", span, "该值尚未支持此数学函数", ""))
   }
 }
 
@@ -1014,6 +1041,7 @@ fn neg_vals(ctx : Ctx, v : Value, span : Span) -> Result[Value, Diagnostic] {
     }
     VFormula(_) =>
       Err(ctx_diag(ctx, "params", span, "公式名不能参与运算", ""))
+    _ => Err(ctx_diag(ctx, "params", span, "该值尚未支持一元负号", ""))
   }
 }
 
@@ -1626,6 +1654,12 @@ fn eval_poly(pc : PolyC, e : Expr) -> Result[Array[Double], Diagnostic] {
         ),
       )
     ECall(name, args, span) => poly_call(pc, name, args, span)
+    _ =>
+      Err(
+        ctx_diag(
+          ctx, "solve", span_of(e), "仅支持一至五次多项式(不支持的表达式)", "",
+        ),
+      )
   }
 }
 
@@ -1744,6 +1778,7 @@ fn poly_contains_unknown(e : Expr, unknown : String) -> Bool {
       }
       f
     }
+    _ => false
   }
 }
 
@@ -1882,6 +1917,8 @@ fn poly_call(
               ),
             )
           SDef(_, _, _, _) =>
+            Err(ctx_diag(ctx, "solve", span, "方程中出现非法结构", ""))
+          SDecl(_, _, _) =>
             Err(ctx_diag(ctx, "solve", span, "方程中出现非法结构", ""))
         }
         ctx.depth -= 1

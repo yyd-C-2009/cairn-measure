@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn display_state_key(DisplayState) -> String
+
 pub fn handle_request(String) -> String
 
 pub fn is_known_unit(String) -> Bool
@@ -73,6 +75,15 @@ pub fn value_to_json(Value) -> @json.Json
 // Errors
 
 // Types and methods
+pub struct ArrayData {
+  data : Array[Value]
+  shape : Array[Int32]
+  row_keys : Array[String]
+  source : String
+  cleared : Bool
+  proto : Value?
+}
+
 pub struct CellInput {
   id : String
   source : String
@@ -81,6 +92,23 @@ pub struct CellInput {
 pub struct CellResult {
   id : String
   value : Value
+}
+
+pub struct ChartData {
+  mode : String
+  title : String
+  x_label : String
+  y_label : String
+  points : Array[ChartPoint]
+  skipped_count : Int32
+  skipped_reason : String
+}
+
+pub struct ChartPoint {
+  key : String
+  x : Value
+  y : Value
+  source : String
 }
 
 pub struct Diagnostic {
@@ -93,10 +121,29 @@ pub struct Diagnostic {
   hint : String
 }
 
+pub enum DisplayState {
+  DSValid
+  DSMissing
+  DSUnselected
+  DSHidden
+}
+
 pub struct FormulaSig {
   name : String
   params : Array[String]
   outputs : Array[String]
+}
+
+pub struct IterItem {
+  value : Value
+  key : String
+  position : Int32
+}
+
+pub struct IterState {
+  name : String
+  items : Array[IterItem]
+  source : String
 }
 
 pub struct Measure {
@@ -111,10 +158,62 @@ pub struct RunOutcome {
   errors : Array[Diagnostic]
 }
 
+pub struct SolutionData {
+  kind : String
+  vars : Array[SolutionVar]
+  free_vars : Array[String]
+  residual : Double?
+  iterations : Int32
+  message : String
+}
+
+pub struct SolutionVar {
+  name : String
+  value : Value
+  state : String
+}
+
 pub enum SolveResult {
   SR(Array[Double])
   SRIdentity
   SRFail(String)
+}
+
+pub struct TableCell {
+  state : DisplayState
+  value : Value?
+  reason : String
+}
+
+pub struct TableColumn {
+  key : String
+  name : String
+  source : String
+  constraint : String
+  unit : String
+  hidden : Bool
+  cells : Array[TableCell]
+}
+
+pub struct TableColumnNode {
+  key : String
+  source : String
+  constraint : String?
+  line : Int32
+  col_start : Int32
+}
+
+pub struct TableData {
+  domain_name : String
+  columns : Array[TableColumn]
+  row_keys : Array[String]
+}
+
+pub struct TableNode {
+  domain_text : String
+  domain_line : Int32
+  columns : Array[TableColumnNode]
+  raw : String
 }
 
 pub struct UnitAtom {
@@ -128,6 +227,21 @@ pub enum Value {
   VMeasure(Measure)
   VSeq(Array[Value])
   VFormula(FormulaSig)
+  VBool(Bool)
+  VMissing
+  VArray(ArrayData)
+  VIter(IterState)
+  VTable(TableData)
+  VChart(ChartData)
+  VSolution(SolutionData)
+  VVar(VarInfo)
+}
+
+pub struct VarInfo {
+  name : String
+  unit : Array[UnitAtom]
+  unit_text : String
+  dim_key : String
 }
 
 // Type aliases

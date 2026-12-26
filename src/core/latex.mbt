@@ -33,6 +33,13 @@ fn lx_stmt(s : Stmt) -> String {
       b.to_string()
     }
     SExpr(e) => lx_expr(e)
+    SDecl(n, unit, _) => {
+      let suffix = match unit {
+        Some(atoms) if atoms.length() > 0 => " " + lx_unit(atoms)
+        _ => ""
+      }
+      "\\text{var}\\ " + lx_name(n) + suffix
+    }
   }
 }
 
@@ -196,6 +203,7 @@ fn lx_expr(e : Expr) -> String {
         b.write_string("]")
         b.to_string()
       }
+    _ => "\\text{?}"
   }
 }
 

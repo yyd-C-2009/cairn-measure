@@ -86,7 +86,7 @@ fn run_failure_response(
 fn cell_result_to_json(r : CellResult) -> @json.Json {
   let kind = value_kind(r.value)
   match r.value {
-    VInt(_) | VReal(_) =>
+    VInt(_) | VReal(_) | VBool(_) =>
       jobj([
         ("id", jstr(r.id)),
         ("kind", jstr(kind)),

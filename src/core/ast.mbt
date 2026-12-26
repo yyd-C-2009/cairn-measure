@@ -23,6 +23,16 @@ priv enum Expr {
   ERange(Expr, Expr, Expr?, Span)
   EEq(Expr, Expr, Span)
   EGroup(Expr, Span) // 括号分组:展开按语法节点替换,分组必须保留
+  // ---- 第二轮共享 AST(lead 定义;新增字段/变体只追加,不改旧义) ----
+  EBool(Bool, Span)
+  EMissing(Span) // 显式缺测 _;形参尾缀由 lexer 的 marker 区分
+  ECompare(Array[Expr], Array[String], Span) // 操作数交替,比较符数 = 操作数数 - 1
+  ENot(Expr, Span)
+  EIter(String, Expr, Span) // i in collection:可复用迭代器表达式
+  EArray(Array[Expr], Span) // 花括号数列/矩形数组;嵌套花括号仍为 EArray
+  EIndex(Expr, Array[Expr], Span) // 后缀多下标 b[2][3] 的链式索引
+  EProperty(Expr, String, Span) // .len / .shape / .clear
+  ETable(TableNode, Span) // table[...] 的结构化节点(D 消费)
 }
 
 ///|
@@ -30,6 +40,7 @@ priv enum Expr {
 priv enum Stmt {
   SAssign(String, Expr, Span) // name = expr(位置指向名称)
   SDef(String, Array[String], Stmt, Span) // name[params] := body
+  SDecl(String, Array[UnitAtom]?, Span) // var x / var d @m
   SExpr(Expr)
 }
 
@@ -55,6 +66,15 @@ fn span_of(e : Expr) -> Span {
     ERange(_, _, _, s) => s
     EEq(_, _, s) => s
     EGroup(_, s) => s
+    EBool(_, s) => s
+    EMissing(s) => s
+    ECompare(_, _, s) => s
+    ENot(_, s) => s
+    EIter(_, _, s) => s
+    EArray(_, s) => s
+    EIndex(_, _, s) => s
+    EProperty(_, _, s) => s
+    ETable(_, s) => s
   }
 }
 

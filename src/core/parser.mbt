@@ -1117,6 +1117,7 @@ fn expr_to_src(e : Expr) -> String {
     }
     EEq(l, r, _) => "\{atom_src(l)} == \{atom_src(r)}"
     EGroup(x, _) => "(\{expr_to_src(x)})"
+    _ => "?"
   }
 }
 
