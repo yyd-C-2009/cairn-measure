@@ -7,21 +7,21 @@
 // 详见 devlog/R2.1-trig.md。exp/ln 仍为自实现级数。
 
 ///|
-fn i64_add_ovf(a : Int64, b : Int64) -> Bool {
+pub fn i64_add_ovf(a : Int64, b : Int64) -> Bool {
   let mx = 9223372036854775807L
   let mn = -9223372036854775808L
   (b > 0L && a > mx - b) || (b < 0L && a < mn - b)
 }
 
 ///|
-fn i64_sub_ovf(a : Int64, b : Int64) -> Bool {
+pub fn i64_sub_ovf(a : Int64, b : Int64) -> Bool {
   let mx = 9223372036854775807L
   let mn = -9223372036854775808L
   (b < 0L && a > mx + b) || (b > 0L && a < mn + b)
 }
 
 ///|
-fn i64_mul_ovf(a : Int64, b : Int64) -> Bool {
+pub fn i64_mul_ovf(a : Int64, b : Int64) -> Bool {
   if a == 0L || b == 0L {
     return false
   }
@@ -50,7 +50,7 @@ fn i64_mul_ovf(a : Int64, b : Int64) -> Bool {
 }
 
 ///|
-fn i64_pow(base : Int64, n : Int64) -> Result[Int64, String] {
+pub fn i64_pow(base : Int64, n : Int64) -> Result[Int64, String] {
   // n ≥ 0;0^0 = 1;溢出报"整数溢出"
   if n < 0L {
     return Err("整数幂指数不能为负")
@@ -77,12 +77,12 @@ fn i64_pow(base : Int64, n : Int64) -> Result[Int64, String] {
 }
 
 ///|
-fn d_finite(d : Double) -> Bool {
+pub fn d_finite(d : Double) -> Bool {
   d.is_finite() && !d.is_nan()
 }
 
 ///|
-fn d_abs(d : Double) -> Double {
+pub fn d_abs(d : Double) -> Double {
   if d < 0.0 {
     -d
   } else {
@@ -91,7 +91,7 @@ fn d_abs(d : Double) -> Double {
 }
 
 ///|
-fn d_exp(x : Double) -> Double {
+pub fn d_exp(x : Double) -> Double {
   // exp(x):按 ln2 分解 + 泰勒级数;x 过大直接返回 Inf,过小返回 0
   let ln2 = 0.6931471805599453
   if x > 709.0 {
@@ -130,7 +130,7 @@ fn d_exp(x : Double) -> Double {
 }
 
 ///|
-fn d_ln(x : Double) -> Double {
+pub fn d_ln(x : Double) -> Double {
   // ln(x),x > 0;归一到 [1,2) 后用 atanh 级数
   let ln2 = 0.6931471805599453
   let mut m = x
@@ -160,7 +160,7 @@ fn d_ln(x : Double) -> Double {
 }
 
 ///|
-fn d_pow(a : Double, b : Double) -> Result[Double, String] {
+pub fn d_pow(a : Double, b : Double) -> Result[Double, String] {
   // 实数幂;0 的负幂按除零处理;负底数只支持整数值指数
   if a == 0.0 {
     if b > 0.0 {
@@ -237,7 +237,7 @@ fn d_pow(a : Double, b : Double) -> Result[Double, String] {
 /// 归约区间上 sin(r) 的投影多项式系数（r 的 1,3,5,...,15 次项）：
 ///   sin(r) ≈ r * (c0 + c1 r² + c2 r⁴ + ... + c7 r¹⁴)
 /// 低次项舍入后与泰勒一致；高次项是投影系数（如 c7 = -7.576005723380719e-13）。
-let trig_sin_proj : Array[Double] = [
+pub let trig_sin_proj : Array[Double] = [
   1.0, -0.16666666666666666, 0.008333333333333312, -0.00019841269841246965,
   2.75573192111056e-06, -2.505210428341498e-08, 1.6058301565481514e-10,
   -7.576005723380719e-13,
@@ -245,14 +245,14 @@ let trig_sin_proj : Array[Double] = [
 
 /// 归约区间上 cos(r) 的投影多项式系数（r 的 0,2,4,...,14 次项）：
 ///   cos(r) ≈ c0 + c1 r² + c2 r⁴ + ... + c7 r¹⁴
-let trig_cos_proj : Array[Double] = [
+pub let trig_cos_proj : Array[Double] = [
   1.0, -0.5, 0.0416666666666665, -0.0013888888888865924,
   2.480158728629206e-05, -2.755731371124772e-07, 2.087565932900484e-09,
   -1.1357152632599607e-11,
 ]
 
 /// sin(r), |r| ≤ π/4：对 r² 做 Horner，最后乘 r（奇多项式，无常数项）。
-fn trig_sin_poly(r : Double) -> Double {
+pub fn trig_sin_poly(r : Double) -> Double {
   let r2 = r * r
   let mut acc = 0.0
   let mut i = trig_sin_proj.length() - 1
@@ -264,7 +264,7 @@ fn trig_sin_poly(r : Double) -> Double {
 }
 
 /// cos(r), |r| ≤ π/4：对 r² 做 Horner（偶多项式；常数项字面量恰为 1.0）。
-fn trig_cos_poly(r : Double) -> Double {
+pub fn trig_cos_poly(r : Double) -> Double {
   let r2 = r * r
   let mut acc = 0.0
   let mut i = trig_cos_proj.length() - 1
@@ -279,21 +279,21 @@ fn trig_cos_poly(r : Double) -> Double {
 /// 每段 ≤ 24 位有效位；|x| ≲ 2e9（k ≲ 1.3e9）时 k·c_i 在 double 中精确
 /// （c0 = 6588397·2^-22，k·c0 在 k < 2^53/6588397 ≈ 1.37e9 内精确），
 /// 逐项相减可精确到 ~1e-16。|x| 更大时 k·c_i 的舍入使归约误差逐渐增大。
-let trig_pio2_c0 : Double = 1.570796251296997
-let trig_pio2_c1 : Double = 7.549789415861596e-08
-let trig_pio2_c2 : Double = 5.390302529957765e-15
-let trig_pio2_c3 : Double = 3.282003415807913e-22
+pub let trig_pio2_c0 : Double = 1.570796251296997
+pub let trig_pio2_c1 : Double = 7.549789415861596e-08
+pub let trig_pio2_c2 : Double = 5.390302529957765e-15
+pub let trig_pio2_c3 : Double = 3.282003415807913e-22
 
 /// 2/π 的最近 double，用于把 x 归约到最近的 k·(π/2)。
-let trig_two_over_pi : Double = 0.6366197723675814
+pub let trig_two_over_pi : Double = 0.6366197723675814
 
 /// 归约上限：超过此值的有限输入返回 NaN r（数学层报域错误），避免 k 超出
 /// Int64；|x| ≳ 2e15 起归约误差已很大（见 devlog/R2.1-trig.md）。
-let trig_reduce_limit : Double = 1.0e18
+pub let trig_reduce_limit : Double = 1.0e18
 
 /// 把 x 归约为 x = k·(π/2) + r，|r| ≤ π/4（k 取最近整数；恰在平局时取靠零
 /// 一侧，r=±π/4 仍在投影区间内）。非有限或 |x| 过大时 r 返回 NaN。
-fn trig_reduce(x : Double) -> (Int64, Double) {
+pub fn trig_reduce(x : Double) -> (Int64, Double) {
   if !d_finite(x) {
     return (0L, x - x)
   }
@@ -321,7 +321,7 @@ fn trig_reduce(x : Double) -> (Int64, Double) {
 }
 
 /// k mod 4 的非负余数（MoonBit 的 % 对负数保留被除数符号）。
-fn trig_quadrant(k : Int64) -> Int {
+pub fn trig_quadrant(k : Int64) -> Int {
   let q = k % 4L
   if q < 0L {
     let qq = q + 4L
@@ -334,7 +334,7 @@ fn trig_quadrant(k : Int64) -> Int {
 /// sin(x)：象限归约后用积分内积投影多项式求值（无 @math.sin 调用）。
 /// 特殊值：sin(0) = 0 精确（奇多项式无常数项）；sin(±π/2) = ±1（来自
 /// cos(r) 的常数项 1.0）；sin(π) 舍入为 ~1.2246e-16（与 libm 一致）。
-fn trig_sin(x : Double) -> Double {
+pub fn trig_sin(x : Double) -> Double {
   let (k, r) = trig_reduce(x)
   let q = trig_quadrant(k)
   if q == 0 {
@@ -350,7 +350,7 @@ fn trig_sin(x : Double) -> Double {
 
 /// cos(x)：象限归约后用积分内积投影多项式求值。
 /// 特殊值：cos(0) = 1 精确（常数项字面量 1.0）；cos(π) = -1 精确。
-fn trig_cos(x : Double) -> Double {
+pub fn trig_cos(x : Double) -> Double {
   let (k, r) = trig_reduce(x)
   let q = trig_quadrant(k)
   if q == 0 {
@@ -366,7 +366,7 @@ fn trig_cos(x : Double) -> Double {
 
 /// tan(x) = sin(x)/cos(x)，与 sin/cos 同一投影实现；极点由调用方按
 /// |cos(x)| ≤ r2c_tan_pole_eps 判定。
-fn trig_tan(x : Double) -> Double {
+pub fn trig_tan(x : Double) -> Double {
   trig_sin(x) / trig_cos(x)
 }
 
@@ -378,37 +378,37 @@ fn trig_tan(x : Double) -> Double {
 
 ///|
 /// 自然常数 e（需求：e ≈ 2.718281828459045）。
-fn d_e() -> Double {
+pub fn d_e() -> Double {
   2.718281828459045
 }
 
 ///|
-fn d_tan(x : Double) -> Double {
+pub fn d_tan(x : Double) -> Double {
   trig_tan(x)
 }
 
 ///|
-fn d_asin(x : Double) -> Double {
+pub fn d_asin(x : Double) -> Double {
   @math.asin(x)
 }
 
 ///|
-fn d_acos(x : Double) -> Double {
+pub fn d_acos(x : Double) -> Double {
   @math.acos(x)
 }
 
 ///|
-fn d_atan(x : Double) -> Double {
+pub fn d_atan(x : Double) -> Double {
   @math.atan(x)
 }
 
 ///|
 /// tan 的极点判定阈值：|cos(x)| 低于此值视为 π/2 + kπ 处无定义。
-let r2c_tan_pole_eps : Double = 1.0e-12
+pub let r2c_tan_pole_eps : Double = 1.0e-12
 
 ///|
 /// 先做量纲检查（量纲错误优先于定义域错误，诊断更准确）。
-fn r2c_measure_require_dimless(
+pub fn r2c_measure_require_dimless(
   m : Measure,
   fname : String,
 ) -> Result[Unit, String] {
@@ -429,7 +429,7 @@ fn r2c_measure_require_dimless(
 /// 通用"无量纲一元函数"测量量传播：center=f(μ)，导数 deriv=f'(μ)，
 /// 源的规范贡献逐项乘 deriv（同源贡献已按 key 合并后再整体缩放），
 /// 结果无量纲；中心/导数/合成误差非有限一律拒绝。
-fn r2c_m_unary_dimless(
+pub fn r2c_m_unary_dimless(
   m : Measure,
   fname : String,
   center : Double,
@@ -482,7 +482,7 @@ fn r2c_m_unary_dimless(
 ///|
 /// abs：保留单位与源；中心 |x|，源贡献乘 sign(x)。
 /// x=0 且存在不确定度时不可导，明确报错（不悄悄丢误差）；x=0 且无不确定度时取 0。
-fn r2c_m_abs(m : Measure) -> Result[Measure, String] {
+pub fn r2c_m_abs(m : Measure) -> Result[Measure, String] {
   let x = m.center_canonical
   if x == 0.0 {
     if m.sigma_canonical > 0.0 {
@@ -524,7 +524,7 @@ fn r2c_m_abs(m : Measure) -> Result[Measure, String] {
 
 ///|
 /// ln：要求正无量纲；导数 1/x；结果无量纲。
-fn r2c_m_ln(m : Measure) -> Result[Measure, String] {
+pub fn r2c_m_ln(m : Measure) -> Result[Measure, String] {
   match r2c_measure_require_dimless(m, "ln") {
     Err(e) => return Err(e)
     Ok(_) => ()
@@ -540,7 +540,7 @@ fn r2c_m_ln(m : Measure) -> Result[Measure, String] {
 
 ///|
 /// exp：要求无量纲；导数 exp(x)；结果无量纲。
-fn r2c_m_exp(m : Measure) -> Result[Measure, String] {
+pub fn r2c_m_exp(m : Measure) -> Result[Measure, String] {
   match r2c_measure_require_dimless(m, "exp") {
     Err(e) => return Err(e)
     Ok(_) => ()
@@ -555,7 +555,7 @@ fn r2c_m_exp(m : Measure) -> Result[Measure, String] {
 
 ///|
 /// tan：无量纲；cos(x) 近 0 视为极点（无定义/导数发散）明确报错。
-fn r2c_m_tan(m : Measure) -> Result[Measure, String] {
+pub fn r2c_m_tan(m : Measure) -> Result[Measure, String] {
   match r2c_measure_require_dimless(m, "tan") {
     Err(e) => return Err(e)
     Ok(_) => ()
@@ -575,7 +575,7 @@ fn r2c_m_tan(m : Measure) -> Result[Measure, String] {
 ///|
 /// asin：定义域 [-1,1]；边界 ±1 处导数发散，存在不确定度时明确报错；
 /// 无不确定度（精确值）时允许取边界值。
-fn r2c_m_asin(m : Measure) -> Result[Measure, String] {
+pub fn r2c_m_asin(m : Measure) -> Result[Measure, String] {
   match r2c_measure_require_dimless(m, "asin") {
     Err(e) => return Err(e)
     Ok(_) => ()
@@ -605,7 +605,7 @@ fn r2c_m_asin(m : Measure) -> Result[Measure, String] {
 
 ///|
 /// acos：定义域 [-1,1]；边界奇异性同 asin；导数 -1/sqrt(1-x^2)。
-fn r2c_m_acos(m : Measure) -> Result[Measure, String] {
+pub fn r2c_m_acos(m : Measure) -> Result[Measure, String] {
   match r2c_measure_require_dimless(m, "acos") {
     Err(e) => return Err(e)
     Ok(_) => ()
@@ -635,7 +635,7 @@ fn r2c_m_acos(m : Measure) -> Result[Measure, String] {
 
 ///|
 /// atan：全实数定义；导数 1/(1+x²)；结果无量纲弧度。
-fn r2c_m_atan(m : Measure) -> Result[Measure, String] {
+pub fn r2c_m_atan(m : Measure) -> Result[Measure, String] {
   match r2c_measure_require_dimless(m, "atan") {
     Err(e) => return Err(e)
     Ok(_) => ()
@@ -649,7 +649,7 @@ fn r2c_m_atan(m : Measure) -> Result[Measure, String] {
 ///|
 /// 极值并列时，两组测量量的"误差来源指纹"是否不同（用于 min/max 的明确提示）。
 /// 只比较非零贡献的源键；没有不确定度的测量量视为无误差来源（两零误差项并列无需报错）。
-fn r2c_sources_fingerprint(m : Measure) -> String {
+pub fn r2c_sources_fingerprint(m : Measure) -> String {
   let keys : Array[String] = []
   for (k, v) in m.sources {
     if v != 0.0 {

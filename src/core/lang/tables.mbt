@@ -2696,7 +2696,7 @@ fn r2_table_apply_options(t : TableData, opts : TableLatexOptions) -> TableData 
 ///  - 隐藏列整列不输出;缺测/未选中输出空单元格,不输出数值/颜色命令、不删行;
 ///  - 每行(含表头)以 \\ 结尾,& 数量恒为 可见列数-1;
 ///  - 所有列都隐藏时只输出注释行 "% 所有列均已隐藏"。
-fn r2_table_latex(t : TableData, opts : TableLatexOptions) -> String {
+pub fn r2_table_latex(t : TableData, opts : TableLatexOptions) -> String {
   let tt = r2_table_apply_options(t, opts)
   let visible : Array[TableColumn] = []
   for col in tt.columns {

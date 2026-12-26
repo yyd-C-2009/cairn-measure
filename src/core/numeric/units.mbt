@@ -3,11 +3,11 @@
 
 ///|
 /// 已知单位名(精确大小写),按单位表顺序。
-let b_unit_names : Array[String] = ["m", "cm", "mm", "kg", "g", "s", "ms"]
+pub let b_unit_names : Array[String] = ["m", "cm", "mm", "kg", "g", "s", "ms"]
 
 ///|
 /// (显示名, 到规范单位的倍率, 量纲基名)。1 cm = 0.01 m,1 g = 0.001 kg。
-let b_unit_defs : Array[(String, Double, String)] = [
+pub let b_unit_defs : Array[(String, Double, String)] = [
   ("m", 1.0, "m"),
   ("cm", 0.01, "m"),
   ("mm", 0.001, "m"),
@@ -19,7 +19,7 @@ let b_unit_defs : Array[(String, Double, String)] = [
 
 ///|
 /// 查表:返回 (倍率, 量纲基名);未知单位返回 None。
-fn b_unit_lookup(name : String) -> (Double, String)? {
+pub fn b_unit_lookup(name : String) -> (Double, String)? {
   for i in 0..<b_unit_defs.length() {
     let (n, f, d) = b_unit_defs[i]
     if n == name {
@@ -39,7 +39,7 @@ pub fn is_known_unit(name : String) -> Bool {
 
 ///|
 /// 两个字符串的 Levenshtein 编辑距离(按 Unicode 码点)。
-fn b_levenshtein(a : String, b : String) -> Int32 {
+pub fn b_levenshtein(a : String, b : String) -> Int32 {
   let ca = a.to_array()
   let cb = b.to_array()
   let n = ca.length()
@@ -99,7 +99,7 @@ pub fn nearest_units(name : String) -> Array[String] {
 
 ///|
 /// 未知单位时的提示后缀,例如 ",最近的候选:m、cm、kg"。
-fn b_nearest_hint(name : String) -> String {
+pub fn b_nearest_hint(name : String) -> String {
   let c = nearest_units(name)
   if c.length() == 0 {
     return ""
@@ -116,7 +116,7 @@ fn b_nearest_hint(name : String) -> String {
 
 ///|
 /// base 的整数次幂;负指数取倒数。结果非有限或下溢为 0 时返回 None。
-fn b_pow_double_checked(base : Double, exp : Int32) -> Double? {
+pub fn b_pow_double_checked(base : Double, exp : Int32) -> Double? {
   if exp == 0 {
     return Some(1.0)
   }
@@ -185,7 +185,7 @@ pub fn unit_factor(atoms : Array[UnitAtom]) -> Result[Double, String] {
 
 ///|
 /// 量纲指数向量 (m, kg, s);同名单位(以及同量纲的不同单位)的指数相加。
-fn b_unit_dim_vector(
+pub fn b_unit_dim_vector(
   atoms : Array[UnitAtom],
 ) -> Result[(Int64, Int64, Int64), String] {
   let mut dm = 0L

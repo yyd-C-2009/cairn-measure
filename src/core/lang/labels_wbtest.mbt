@@ -247,50 +247,6 @@ test "R2.1 label 的表达式只求值一次(测量源保持不变)" {
 }
 
 ///|
-test "R2.1 协议:run 响应带 labels(仅非空时);可选 labels 参与标签表" {
-  let plain = handle_request(
-    "{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[{\"id\":\"c1\",\"source\":\"x = 2\"}]}",
-  )
-  assert_true(plain.contains("\"ok\":true"))
-  assert_true(!plain.contains("\"labels\""))
-  let withResp = handle_request(
-    "{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[{\"id\":\"c1\",\"source\":\"label[\\\"obs\\\", 2]\"}],\"labels\":[{\"name\":\"row-a\",\"cell\":\"c1\",\"kind\":\"row\"}]}",
-  )
-  assert_true(withResp.contains("\"ok\":true"))
-  assert_true(withResp.contains("\"labels\""))
-  assert_true(withResp.contains("\"name\":\"obs\""))
-  assert_true(withResp.contains("\"name\":\"row-a\""))
-  assert_true(withResp.contains("\"kind\":\"row\""))
-}
-
-///|
-test "R2.1 协议:labels 形状错误给 file 诊断且不执行" {
-  let bad = handle_request(
-    "{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[{\"id\":\"c1\",\"source\":\"x = 2\"}],\"labels\":\"oops\"}",
-  )
-  assert_true(bad.contains("\"ok\":false"))
-  assert_true(bad.contains("\"code\":\"file\""))
-  assert_true(!bad.contains("\"results\":[{\"id\""))
-  let bad2 = handle_request(
-    "{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[{\"id\":\"c1\",\"source\":\"x = 2\"}],\"curveZoom\":{\"c1\":[1]}}",
-  )
-  assert_true(bad2.contains("\"ok\":false"))
-}
-
-///|
-test "R2.1 协议:overlays 形状错误对非图 cell 无影响;空 overlays 保持旧响应" {
-  let ok = handle_request(
-    "{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[{\"id\":\"c1\",\"source\":\"x = 2\"}],\"overlays\":{\"c1\":[{\"id\":\"u_1\",\"name\":\"f\",\"expr\":\"t^2\",\"color\":\"#1f6feb\",\"style\":\"dashed\",\"hidden\":false}]}}",
-  )
-  assert_true(ok.contains("\"ok\":true"))
-  let bad = handle_request(
-    "{\"op\":\"run\",\"language\":\"0.1\",\"cells\":[{\"id\":\"c1\",\"source\":\"x = 2\"}],\"overlays\":[]}",
-  )
-  assert_true(bad.contains("\"ok\":false"))
-  assert_true(bad.contains("\"code\":\"file\""))
-}
-
-///|
 test "R2.1 字符串列/诊断列按码点;" {
   let out = r21_run_lines(["label[\"中文名\", 1]", "label[\"中文名\", 2]"])
   let d = r21_one_err(out)

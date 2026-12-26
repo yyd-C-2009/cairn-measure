@@ -91,7 +91,7 @@ fn r2c_math_real(
     }
     "tan" => {
       let c = trig_cos(d)
-      if d_abs(c) <= r2c_tan_pole_eps {
+      if d_abs(c) <= @numeric.r2c_tan_pole_eps {
         return Err(
           ctx_diag(
             ctx,
@@ -4150,7 +4150,7 @@ fn r2c_jet_math1(
     }
     "tan" => {
       let c = trig_cos(a.v)
-      if d_abs(c) <= r2c_tan_pole_eps {
+      if d_abs(c) <= @numeric.r2c_tan_pole_eps {
         return Err(
           ctx_diag(
             ctx,

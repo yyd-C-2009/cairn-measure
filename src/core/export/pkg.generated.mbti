@@ -1,7 +1,8 @@
 // Generated file, DON'T EDIT IT
-package "yangyiding/cairn-measure/cmd/batch"
+package "yangyiding/cairn-measure/src/core/export"
 
 // Values
+pub fn r2_handle_export_request(String) -> String?
 
 // Errors
 

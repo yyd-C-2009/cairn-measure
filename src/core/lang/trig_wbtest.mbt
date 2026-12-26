@@ -114,7 +114,7 @@ fn tt_sin_r_coeffs() -> Array[Double] {
     c.push(0.0)
   }
   for j in 0..<8 {
-    c[2 * j + 1] = trig_sin_proj[j]
+    c[2 * j + 1] = @numeric.trig_sin_proj[j]
   }
   c
 }
@@ -126,7 +126,7 @@ fn tt_cos_r_coeffs() -> Array[Double] {
     c.push(0.0)
   }
   for j in 0..<8 {
-    c[2 * j] = trig_cos_proj[j]
+    c[2 * j] = @numeric.trig_cos_proj[j]
   }
   c
 }
@@ -528,32 +528,32 @@ test "R2.1 三角: 积分内积投影系数验证(非泰勒)" {
   //    sin 的 r^15：投影 -7.576005723380719e-13 vs -1/15! = -7.647163731819816e-13
   //    cos 的 r^14：投影 -1.1357152632599607e-11 vs 1/14! = 1.1470745597729725e-11
   assert_true(
-    (trig_sin_proj[7] - (-7.576005723380719e-13)).abs() <= 1.0e-24,
+    (@numeric.trig_sin_proj[7] - (-7.576005723380719e-13)).abs() <= 1.0e-24,
     msg="sin 的 r^15 投影系数应为 -7.576005723380719e-13",
   )
   let sin_t15 = -1.0 / 1307674368000.0 // 15!
-  let sin_diff = (trig_sin_proj[7] - sin_t15).abs()
+  let sin_diff = (@numeric.trig_sin_proj[7] - sin_t15).abs()
   assert_true(
     sin_diff > 1.0e-15,
     msg="sin 的 r^15 系数应明显不同于泰勒 -1/15!，差 " + sin_diff.to_string(),
   )
   assert_true(
-    (trig_cos_proj[7] - (-1.1357152632599607e-11)).abs() <= 1.0e-24,
+    (@numeric.trig_cos_proj[7] - (-1.1357152632599607e-11)).abs() <= 1.0e-24,
     msg="cos 的 r^14 投影系数应为 -1.1357152632599607e-11",
   )
   let cos_t14 = 1.0 / 87178291200.0 // 14!
-  let cos_diff = (trig_cos_proj[7] - cos_t14).abs()
+  let cos_diff = (@numeric.trig_cos_proj[7] - cos_t14).abs()
   assert_true(
     cos_diff > 1.0e-14,
     msg="cos 的 r^14 系数应明显不同于泰勒 1/14!，差 " + cos_diff.to_string(),
   )
   // r^13 / r^12 也已是投影值（低次项舍入后与泰勒一致，属正常）。
   assert_true(
-    (trig_sin_proj[6] - 1.0 / 6227020800.0).abs() > 1.0e-15,
+    (@numeric.trig_sin_proj[6] - 1.0 / 6227020800.0).abs() > 1.0e-15,
     msg="sin 的 r^13 系数应与 1/13! 有可观测差异",
   )
   assert_true(
-    (trig_cos_proj[6] - 1.0 / 479001600.0).abs() > 1.0e-14,
+    (@numeric.trig_cos_proj[6] - 1.0 / 479001600.0).abs() > 1.0e-14,
     msg="cos 的 r^12 系数应与 1/12! 有可观测差异",
   )
 

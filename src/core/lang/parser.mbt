@@ -2035,7 +2035,7 @@ fn suggest_call(
 /// 数值与名称组合读法的结构化解释(预览/补全/表格共享同一解析结果)。
 /// read_as: "unit"(数量写法,数值 空格 单位)| "variable"(隐式乘法引用变量)
 /// | "explicit_unit"(@m 显式单位)。read_as=variable 时 unit_text/dim_key 为空。
-pub struct NameRead {
+pub(all) struct NameRead {
   name : String
   read_as : String
   unit_text : String

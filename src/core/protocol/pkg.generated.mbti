@@ -1,0 +1,166 @@
+// Generated file, DON'T EDIT IT
+package "yangyiding/cairn-measure/src/core/protocol"
+
+import {
+  "moonbitlang/core/json",
+  "yangyiding/cairn-measure/src/core/lang",
+  "yangyiding/cairn-measure/src/core/numeric",
+}
+
+// Values
+pub fn analyze_number_names(String, String) -> Result[Array[@lang.NameRead], @lang.Diagnostic]
+
+pub fn display_state_key(@lang.DisplayState) -> String
+
+pub fn handle_request(String) -> String
+
+pub fn is_known_unit(String) -> Bool
+
+pub fn latex_of_source(String, String) -> Result[String, @lang.Diagnostic]
+
+pub fn m_add(@numeric.Measure, @numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_convert(@numeric.Measure, Array[@numeric.UnitAtom]) -> Result[@numeric.Measure, String]
+
+pub fn m_cos(@numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_display(@numeric.Measure) -> (Double, Double, String)
+
+pub fn m_div(@numeric.Measure, @numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_mul(@numeric.Measure, @numeric.Measure) -> @numeric.Measure
+
+pub fn m_neg(@numeric.Measure) -> @numeric.Measure
+
+pub fn m_pow_int(@numeric.Measure, Int32) -> Result[@numeric.Measure, String]
+
+pub fn m_sin(@numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_sqrt(@numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_sub(@numeric.Measure, @numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn make_cell_input(String, String) -> @lang.CellInput
+
+pub fn measure_make(Double, Double, Array[@numeric.UnitAtom], String) -> Result[@numeric.Measure, String]
+
+pub fn measure_make_plain(Double, Array[@numeric.UnitAtom], String) -> Result[@numeric.Measure, String]
+
+pub fn measure_sources(@numeric.Measure) -> Array[(String, Double)]
+
+pub fn nearest_units(String) -> Array[String]
+
+pub fn parse_unit_atoms(String) -> Result[Array[@numeric.UnitAtom], String]
+
+pub fn pi_value() -> Double
+
+pub fn protocol_version() -> String
+
+pub fn r2_curve_palette() -> Array[String]
+
+pub fn r2_handle_export_request(String) -> String?
+
+pub fn r2_latex_options_default() -> @lang.TableLatexOptions
+
+pub fn r2_run_options_default() -> @lang.RunOptions
+
+pub fn r2_sampling_max_samples() -> Int32
+
+pub fn r2_sampling_tolerance() -> Double
+
+pub fn r2_table_latex(@lang.TableData, @lang.TableLatexOptions) -> String
+
+pub fn response_is_ok(String) -> Bool
+
+pub fn run_cells(Array[@lang.CellInput]) -> @lang.RunOutcome
+
+pub fn run_cells_ext(Array[@lang.CellInput], @lang.RunOptions) -> @lang.RunOutcome
+
+pub fn solve_real_roots(Array[Double]) -> @numeric.SolveResult
+
+pub fn unit_dim_key(Array[@numeric.UnitAtom]) -> Result[String, String]
+
+pub fn unit_display(Array[@numeric.UnitAtom]) -> String
+
+pub fn unit_factor(Array[@numeric.UnitAtom]) -> Result[Double, String]
+
+pub fn valid_diag_code(String) -> Bool
+
+pub fn value_debug(@lang.Value) -> String
+
+pub fn value_kind(@lang.Value) -> String
+
+pub fn value_to_json(@lang.Value) -> @json.Json
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+pub using @lang {type ArrayData}
+
+pub using @lang {type CellInput}
+
+pub using @lang {type CellResult}
+
+pub using @lang {type ChartData}
+
+pub using @lang {type ChartPoint}
+
+pub using @lang {type CurveData}
+
+pub using @lang {type CurvePoint}
+
+pub using @lang {type CurveSegment}
+
+pub using @lang {type CurveSpec}
+
+pub using @lang {type Diagnostic}
+
+pub using @lang {type DisplayState}
+
+pub using @lang {type FormulaSig}
+
+pub using @lang {type IterItem}
+
+pub using @lang {type IterState}
+
+pub using @lang {type LabelInfo}
+
+pub using @numeric {type Measure}
+
+pub using @lang {type NameRead}
+
+pub using @lang {type RefHandle}
+
+pub using @lang {type RunOptions}
+
+pub using @lang {type RunOutcome}
+
+pub using @lang {type SamplingOptions}
+
+pub using @lang {type SolutionData}
+
+pub using @lang {type SolutionVar}
+
+pub using @numeric {type SolveResult}
+
+pub using @lang {type TableCell}
+
+pub using @lang {type TableColumn}
+
+pub using @lang {type TableColumnNode}
+
+pub using @lang {type TableData}
+
+pub using @lang {type TableLatexOptions}
+
+pub using @lang {type TableNode}
+
+pub using @numeric {type UnitAtom}
+
+pub using @lang {type Value}
+
+pub using @lang {type VarInfo}
+
+// Traits

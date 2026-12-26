@@ -5,7 +5,7 @@
 // 重根由 Sturm 计数天然只列一次;近重根按相对间隔阈值判为不可分辨。
 
 ///|
-pub enum SolveResult {
+pub(all) enum SolveResult {
   SR(Array[Double])
   SRIdentity
   SRFail(String)
@@ -13,19 +13,19 @@ pub enum SolveResult {
 
 ///|
 /// 隔离阶段的处理步数上限(超过 → 迭代超限)。
-let b_solver_max_iso_steps : Int32 = 20000
+pub let b_solver_max_iso_steps : Int32 = 20000
 
 ///|
 /// 精化阶段的单根/总二分步数上限。
-let b_solver_max_refine_steps : Int32 = 2000
+pub let b_solver_max_refine_steps : Int32 = 2000
 
 ///|
 /// 近根不可分辨的相对间隔阈值:10^−12(放宽到根误差要求 10^−8 的万分之一以下)。
-let b_solver_sep_scale : Int64 = 1000000000000L
+pub let b_solver_sep_scale : Int64 = 1000000000000L
 
 ///|
 /// 精化目标:区间宽度 ≤ 10^−14 × max(1, |根|)。
-let b_solver_refine_scale : Int64 = 100000000000000L
+pub let b_solver_refine_scale : Int64 = 100000000000000L
 
 ///|
 /// 一个待处理的隔离区间:端点均为分子 / 2^shift。
@@ -40,7 +40,7 @@ priv struct BInterval {
 
 ///|
 /// 把一个 Double 精确分解为 符号·尾数·2^指数(:x = ±mant·2^e)。
-fn b_double_decompose(x : Double) -> (Int64, Int64, Int32) {
+pub fn b_double_decompose(x : Double) -> (Int64, Int64, Int32) {
   let bits = x.reinterpret_as_int64()
   let neg = (bits >> 63) & 1L
   let expf = ((bits >> 52) & 0x7ffL).to_int()
@@ -58,7 +58,7 @@ fn b_double_decompose(x : Double) -> (Int64, Int64, Int32) {
 ///|
 /// 把 Double 系数转成同一个整数多项式(公共分母 2^shift 乘掉,不影响根)。
 /// 每个 Double 都是精确的二进制有理数,所以这一步不丢任何信息。
-fn b_coeffs_to_bigint(coeffs : Array[Double]) -> Array[@bigint.BigInt] {
+pub fn b_coeffs_to_bigint(coeffs : Array[Double]) -> Array[@bigint.BigInt] {
   let n = coeffs.length()
   let sgns : Array[Int64] = Array::make(n, 1L)
   let mants : Array[Int64] = Array::make(n, 0L)
@@ -94,7 +94,7 @@ fn b_coeffs_to_bigint(coeffs : Array[Double]) -> Array[@bigint.BigInt] {
 
 ///|
 /// 非负 BigInt 的最大公因数。
-fn b_bigint_gcd(a : @bigint.BigInt, b : @bigint.BigInt) -> @bigint.BigInt {
+pub fn b_bigint_gcd(a : @bigint.BigInt, b : @bigint.BigInt) -> @bigint.BigInt {
   let mut x = a.abs()
   let mut y = b.abs()
   while !y.is_zero() {
@@ -107,7 +107,7 @@ fn b_bigint_gcd(a : @bigint.BigInt, b : @bigint.BigInt) -> @bigint.BigInt {
 
 ///|
 /// 去掉尾部(最高次)的零系数。
-fn b_poly_trim(p : Array[@bigint.BigInt]) -> Array[@bigint.BigInt] {
+pub fn b_poly_trim(p : Array[@bigint.BigInt]) -> Array[@bigint.BigInt] {
   let mut n = p.length()
   while n > 0 && p[n - 1].is_zero() {
     n = n - 1
@@ -121,7 +121,7 @@ fn b_poly_trim(p : Array[@bigint.BigInt]) -> Array[@bigint.BigInt] {
 
 ///|
 /// 消去整系数多项式的正公因数(不改变符号,不改变根)。
-fn b_poly_normalize(p : Array[@bigint.BigInt]) -> Array[@bigint.BigInt] {
+pub fn b_poly_normalize(p : Array[@bigint.BigInt]) -> Array[@bigint.BigInt] {
   let trimmed = b_poly_trim(p)
   if trimmed.length() == 0 {
     return trimmed
@@ -142,7 +142,7 @@ fn b_poly_normalize(p : Array[@bigint.BigInt]) -> Array[@bigint.BigInt] {
 
 ///|
 /// 形式导数。
-fn b_poly_deriv(p : Array[@bigint.BigInt]) -> Array[@bigint.BigInt] {
+pub fn b_poly_deriv(p : Array[@bigint.BigInt]) -> Array[@bigint.BigInt] {
   let n = p.length()
   let out : Array[@bigint.BigInt] = []
   for i in 1..<n {
@@ -154,7 +154,7 @@ fn b_poly_deriv(p : Array[@bigint.BigInt]) -> Array[@bigint.BigInt] {
 ///|
 /// 整系数伪余式:返回 (prem, steps),其中 prem = lc(b)^steps · rem(a, b)。
 /// 循环每步做 r ← lc(b)·r − lc(r)·x^d·b,直到次数低于 deg b。
-fn b_poly_pseudo_rem(
+pub fn b_poly_pseudo_rem(
   a : Array[@bigint.BigInt],
   b : Array[@bigint.BigInt],
 ) -> (Array[@bigint.BigInt], Int32) {
@@ -181,7 +181,7 @@ fn b_poly_pseudo_rem(
 /// Sturm 序列:p0 = p,p1 = p',p_{i+1} = −rem(p_{i−1}, p_i)。
 /// 这里用整系数伪余式并乘正标量(消去公因数),不改变符号变化数;
 /// 遇到零余式即停(有重根时最后一项是 gcd)。
-fn b_sturm_sequence(p : Array[@bigint.BigInt]) -> Array[Array[@bigint.BigInt]] {
+pub fn b_sturm_sequence(p : Array[@bigint.BigInt]) -> Array[Array[@bigint.BigInt]] {
   let seq : Array[Array[@bigint.BigInt]] = []
   seq.push(p)
   let d = b_poly_deriv(p)
@@ -220,7 +220,7 @@ fn b_sturm_sequence(p : Array[@bigint.BigInt]) -> Array[Array[@bigint.BigInt]] {
 ///|
 /// 整系数多项式 q 在二进有理数 num/2^shift 处的符号(−1/0/1)。
 /// 齐次化求值:符号(q(num/2^s)) = 符号(Σ q_i·num^i·2^{s(d−i)}),无除法。
-fn b_poly_sign_dyadic(
+pub fn b_poly_sign_dyadic(
   q : Array[@bigint.BigInt],
   num : @bigint.BigInt,
   shift : Int32,
@@ -249,7 +249,7 @@ fn b_poly_sign_dyadic(
 
 ///|
 /// Sturm 符号变化数 V(x):忽略零项,数相邻非零符号的变号次数。
-fn b_sign_variations(
+pub fn b_sign_variations(
   seq : Array[Array[@bigint.BigInt]],
   num : @bigint.BigInt,
   shift : Int32,
@@ -270,7 +270,7 @@ fn b_sign_variations(
 
 ///|
 /// 二进有理数 num/2^shift 四舍五入为 Double(超过范围返回 ±Inf)。
-fn b_dyadic_to_double(num : @bigint.BigInt, shift : Int32) -> Double {
+pub fn b_dyadic_to_double(num : @bigint.BigInt, shift : Int32) -> Double {
   if num.is_zero() {
     return 0.0
   }
@@ -305,7 +305,7 @@ fn b_dyadic_to_double(num : @bigint.BigInt, shift : Int32) -> Double {
 ///|
 /// 区间 (lo/2^shift, hi/2^shift] 的宽度是否 ≤ 1/factor × max(1, |端点|)。
 /// 全部用整数精确比较:factor·(hi−lo) ≤ max(2^shift, |lo|, |hi|)。
-fn b_interval_small_enough(
+pub fn b_interval_small_enough(
   lo : @bigint.BigInt,
   hi : @bigint.BigInt,
   shift : Int32,
@@ -326,7 +326,7 @@ fn b_interval_small_enough(
 
 ///|
 /// Double Horner 代回:返回 (p(x), Σ|c_i||x|^i)。
-fn b_eval_abs_sum(coeffs : Array[Double], x : Double) -> (Double, Double) {
+pub fn b_eval_abs_sum(coeffs : Array[Double], x : Double) -> (Double, Double) {
   let mut v = 0.0
   let mut s = 0.0
   let ax = x.abs()
@@ -341,7 +341,7 @@ fn b_eval_abs_sum(coeffs : Array[Double], x : Double) -> (Double, Double) {
 
 ///|
 /// 整系数多项式在整数点的精确求值(用来确认候选整数是否精确根)。
-fn b_poly_eval_int(poly : Array[@bigint.BigInt], x : Int64) -> @bigint.BigInt {
+pub fn b_poly_eval_int(poly : Array[@bigint.BigInt], x : Int64) -> @bigint.BigInt {
   let bx = @bigint.BigInt::from_int64(x)
   let mut acc = @bigint.BigInt::from_int(0)
   let mut i = poly.length() - 1
@@ -558,7 +558,7 @@ pub fn solve_real_roots(coeffs : Array[Double]) -> SolveResult {
 
 ///|
 /// 线性系统结构分析结果（规范化后的 RREF 与回代/条件估计所需数据）。
-priv struct R2LinearInfo {
+pub(all) struct R2LinearInfo {
   kind : String // "unique" | "underdetermined" | "inconsistent"
   x : Array[Double] // 特解（自由变量取 0；已还原到规范单位）；矛盾时全 0
   pivot_cols : Array[Int]
@@ -578,7 +578,7 @@ priv struct R2LinearInfo {
 /// 先按行最大模归一化，再按列最大模均衡；RREF 使用部分主元；秩容差相对均衡后矩阵。
 /// 对 m>n 的相容超定系统：若 rank=n 则取满秩解并代回全部方程验证，不做最小二乘。
 /// 对 m>n 的不相容系统：归入 inconsistent。
-fn r2c_linear_analyze(
+pub fn r2c_linear_analyze(
   a_in : Array[Array[Double]],
   b_in : Array[Double],
   m : Int,
@@ -760,7 +760,7 @@ fn r2c_linear_analyze(
 
 ///|
 /// 高斯消元（部分主元）解 A x = b，A 为 n×n。奇异返回 None。
-fn r2c_gauss_solve_square(
+pub fn r2c_gauss_solve_square(
   a_in : Array[Array[Double]],
   b_in : Array[Double],
   n : Int,
@@ -825,7 +825,7 @@ fn r2c_gauss_solve_square(
 ///|
 /// 1-范数条件数估计（Hager 的幂迭代式估计；LAPACK gecon 思路）。
 /// k 为 n×n 均衡后的矩阵；返回 cond_1 的估计；若求解失败/非有限返回 1e300。
-fn r2c_cond_estimate(k : Array[Array[Double]], n : Int) -> Double {
+pub fn r2c_cond_estimate(k : Array[Array[Double]], n : Int) -> Double {
   if n == 0 {
     return 1.0
   }
@@ -941,7 +941,7 @@ fn r2c_cond_estimate(k : Array[Array[Double]], n : Int) -> Double {
 /// Householder QR 求最小二乘 min ||A x − b||_2（A 为 m×n，要求 m ≥ n）。
 /// 秩亏（对角元 ≤ 1e-300）返回 None。用于 nsolve 的 LM 阻尼步 A=[J; sqrt(λ)I]，
 /// 不形成法方程、不显式求逆。D 仅用于诊断。
-fn r2c_lstsq_qr(
+pub fn r2c_lstsq_qr(
   a_in : Array[Array[Double]],
   b_in : Array[Double],
   m : Int,

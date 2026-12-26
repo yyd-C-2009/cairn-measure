@@ -4,8 +4,26 @@
 // 一阶传播:u(f) = sqrt(Σ c_i²);同源贡献先代数合并。
 
 ///|
+/// 单位原子:精确大小写的单位名(如 "m"、"cm"、"kg")与整数次幂。
+pub(all) struct UnitAtom {
+  name : String
+  power : Int32
+}
+
+///|
+/// 测量量内部表示:一律以规范单位 (m, kg, s) 存储。
+/// unit 是显示单位组合(用户书写或约去后的形式)。
+/// sources:源标识 -> 该源在规范单位下的贡献 c_i。
+pub(all) struct Measure {
+  center_canonical : Double
+  sigma_canonical : Double
+  unit : Array[UnitAtom]
+  sources : Map[String, Double]
+}
+
+///|
 /// 显示用单位标签:无量纲时写 "无量纲"。
-fn b_unit_label(atoms : Array[UnitAtom]) -> String {
+pub fn b_unit_label(atoms : Array[UnitAtom]) -> String {
   let s = unit_display(atoms)
   if s == "" {
     "无量纲"
@@ -17,7 +35,7 @@ fn b_unit_label(atoms : Array[UnitAtom]) -> String {
 ///|
 /// 无量纲的结果一律折算成倍率 1:unit 置空,显示值 = 规范值。
 /// 例:1 m / 2 cm = 50(而不是 0.5 m/cm)。
-fn b_fold_if_dimensionless(atoms : Array[UnitAtom]) -> Array[UnitAtom] {
+pub fn b_fold_if_dimensionless(atoms : Array[UnitAtom]) -> Array[UnitAtom] {
   match b_unit_dim_vector(atoms) {
     Ok((dm, dk, ds)) =>
       if dm == 0L && dk == 0L && ds == 0L {
@@ -31,7 +49,7 @@ fn b_fold_if_dimensionless(atoms : Array[UnitAtom]) -> Array[UnitAtom] {
 
 ///|
 /// 同名原子幂相加、去掉零幂;不改变倍率与量纲。
-fn b_normalize_atoms(atoms : Array[UnitAtom]) -> Array[UnitAtom] {
+pub fn b_normalize_atoms(atoms : Array[UnitAtom]) -> Array[UnitAtom] {
   let names : Array[String] = []
   let powers : Array[Int64] = []
   for i in 0..<atoms.length() {
@@ -62,7 +80,7 @@ fn b_normalize_atoms(atoms : Array[UnitAtom]) -> Array[UnitAtom] {
 
 ///|
 /// 合并 a 与 sign·b 的显示单位原子(同名相反幂相消)。
-fn b_combine_atoms(
+pub fn b_combine_atoms(
   a : Array[UnitAtom],
   b : Array[UnitAtom],
   sign : Int32,
@@ -81,7 +99,7 @@ fn b_combine_atoms(
 
 ///|
 /// 由各源贡献计算合成标准不确定度。先除以最大贡献再求平方和,避免中途溢出。
-fn b_sources_sigma(sources : Map[String, Double]) -> Double {
+pub fn b_sources_sigma(sources : Map[String, Double]) -> Double {
   let mut mx = 0.0
   for (_, v) in sources {
     let av = v.abs()
@@ -102,7 +120,7 @@ fn b_sources_sigma(sources : Map[String, Double]) -> Double {
 
 ///|
 /// 删去贡献恰为 0 的源(同源相消后)。
-fn b_drop_zero_sources(sources : Map[String, Double]) -> Unit {
+pub fn b_drop_zero_sources(sources : Map[String, Double]) -> Unit {
   let keys : Array[String] = []
   for (k, v) in sources {
     if v == 0.0 {
@@ -116,7 +134,7 @@ fn b_drop_zero_sources(sources : Map[String, Double]) -> Unit {
 
 ///|
 /// 供同包解释器检查无 Result 的运算(m_mul / m_neg)是否产生了非有限值。
-fn b_measure_finite(m : Measure) -> Bool {
+pub fn b_measure_finite(m : Measure) -> Bool {
   m.center_canonical.is_finite() && m.sigma_canonical.is_finite()
 }
 
@@ -214,7 +232,7 @@ pub fn measure_sources(m : Measure) -> Array[(String, Double)] {
 
 ///|
 /// 加减共用:同量纲;结果单位取左侧 a;同源贡献代数合并(和/差)。
-fn b_add_sub(
+pub fn b_add_sub(
   a : Measure,
   b : Measure,
   sign : Double,
@@ -424,7 +442,7 @@ pub fn m_pow_int(a : Measure, n : Int32) -> Result[Measure, String] {
 ///|
 /// 平方根的结果显示单位:若显示原子的幂全为偶,直接减半(cm^2 → cm);
 /// 否则(如 m*cm,量纲为 m^2 但显示原子幂非全偶)退到规范量纲的一半(m)。
-fn b_sqrt_unit(
+pub fn b_sqrt_unit(
   atoms : Array[UnitAtom],
   dm : Int64,
   dk : Int64,
