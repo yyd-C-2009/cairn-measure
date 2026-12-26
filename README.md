@@ -1,4 +1,109 @@
-# Cairn Measure 0.1
+# Cairn Measure · 第二轮（R2，当前交付）
+
+第二轮在首轮可运行项目上继续开发，语言/协议版本仍为 `0.1`（兼容旧任务），保留全部历史提交。
+权威需求见 [docs/DSH-Cairn-Measure-R2.md](docs/DSH-Cairn-Measure-R2.md)，逐项结果见
+[ACCEPTANCE-R2.md](ACCEPTANCE-R2.md)，分工/接口见 [docs/R2-CONTRACT.md](docs/R2-CONTRACT.md)。
+
+## 最短开始与退出（离线）
+
+```powershell
+cd C:\workspace\Projects\cairn-measure
+python -m http.server 8787 --directory web
+```
+
+浏览器打开 <http://127.0.0.1:8787/>。**退出：在运行服务器的终端按 `Ctrl+C`，关闭标签页。**
+页面使用仓库已构建的 `web/js/kernel.js` 在本地 Worker 计算，不联网；任务/草稿/设置保存在浏览器 localStorage。
+
+## 最短试用路径（约 2 分钟）
+
+1. 打开页面，点顶栏 **任务 ▾ → 导入 .cmeasure…**，选择
+   [examples/r2-demo.cmeasure](examples/r2-demo.cmeasure)（18 格，自动重放并保存为副本）。
+2. 依次看：`rho[m,r]` 显示 **(2.417 ± 0.037) g/cm^3**；`eqs = solve[…]` 显示唯一解
+   `u = 2, v = 1` 及残差/迭代；`nsolve[cos[z]==z,{z,0.7}]` 显示约 `0.739085133215`；
+   数组 `y` 中的 `_` 清晰留位。
+3. 向下到缺测表：12 行 × 4 列，第 4 行 `y[n]` 留空、第 5 行仍为 5、第 12 行 `x[n]=102`
+   有效值保留但以“⊘ 未选中”淡化显示。取消勾选 `n` 后表仍 12 行，再点“预览/复制/下载 LaTeX”，
+   可见隐藏列被省略、缺测/未选中输出空单元格且每行 `&` 数相等。
+4. 再向下看五幅散点：手动 3 点（可点画布/编辑坐标/拖动/撤销/导出）、公式 11 点（跳过缺测 1 点）、
+   筛选 10 点、cos/sin 4 点、表格数据源 10 点（跳过 2：缺测/未选中）。悬停点看来源/坐标/单位，
+   改数据后图自动刷新；刷新页面后任务、表格开关与散点视图恢复。
+5. 交互：在任意 cell 按 **F1**（光标所在标识符或鼠标悬停目标；悬停优先）看注释/签名/值/量纲/
+   形状/定义位置；**Ctrl+D** 打开当前行详情或聚焦已开面板；**Esc** 关闭并回原光标；顶栏
+   **收起全部详情**只关面板不清计算结果/表格/散点/草稿。输入 `so`、`x = 2 + ar`、`a.`、`@` 等看
+   作用域补全，Tab/点击接受、Esc 取消；中文输入法组合期间不拦截。
+
+演示任务初屏截图：[devlog/r2-demo-final.png](devlog/r2-demo-final.png)（真实 Chrome + Worker 内核）。
+更多界面证据：[R2-D 表格/散点截图](devlog/r2-d-shots/)，以及
+[devlog/r2-e-shots/](devlog/r2-e-shots/)。
+
+## 第二轮能力摘要
+
+- **语言/单位**：隐式相邻因子乘法（`x^5 4 x^4 x` → x=2 时 4096）；单位只完整匹配注册表后缀，
+  `2 m` 仍米、`2*m` 强制变量、`2 m^2` 面积、`2 @m` 显式米，不拆 `x1/msample`；相邻数字报缺运算符。
+  `true/false`、`and/or/xor/not` 与 `&& || !`、短路、比较链（全升/全降/穿插 `==`，拒绝转向）、
+  `abs[x]`/`||x||` 与 `l|| … r||` 消歧、`var x`/`var d @m` 预声明与持续量纲、`!=`/`==`/`=`。
+- **数学/求解**：`min/max/abs/ln/exp/e/sin/cos/tan/asin/acos/atan` 与一阶误差传播/边界诊断；
+  精确结构线性 `solve[{eqs},{vars}]`（唯一/欠定自由变量/矛盾/病态，带单位）；带阻尼 LM 的
+  `nsolve`（单/多变量、超越/公式、归一化逐式残差、迭代数、tol/maxIter/cancel/report 配置）；
+  `s=solve[...]` 后 `s[x]` 取分量；测量按中心值求解并明确标注、不伪造不确定度。
+- **数组/迭代**：`{…}` 矩形数组、`_` 缺测、1 起索引/多下标/后缀链/区间/谓词筛选（保留原行键）、
+  `.len/.shape/.clear`、拼接 `{1 m}+{20 cm}` → `{1 m,0.2 m}`、广播、`i in collection` 可复用迭代、
+  两参/三参 `each`。
+- **表格/LaTeX/散点**：`table[…]` 定义域 + 每行一列表达式/约束，有效/缺测/未选中 + 独立隐藏列，
+  真实核心 `table_latex`；手动/公式两类散点按同一行键成对求值并给出跳过数量/原因，表格数据源、
+  自动轴/单位/范围、标题、导出 SVG/PNG、源修改刷新与设置持久化。
+- **交互**：行尾/上方连续注释绑定、F1 详情、悬停优先、鼠标/键盘补全、同名单位解释与一键改写
+  `2*m`、Ctrl+D/详情聚焦、Esc 保留焦点、一键收起全部详情、新 `bool/solution/declaration/missing/iterator`
+  结果可读渲染、旧任务/设置迁移与撤销重做后的继续编辑回归。
+
+## 第二轮实际验证（最终 main，2026-12-26）
+
+```text
+moon check                                     0 errors
+moon test --target-dir target/r2-final       198 passed, 0 failed
+moon test --target js --target-dir target/r2-final-js src/core
+                                              198 passed, 0 failed
+node tests/acceptance/r2-lead-acceptance.mjs  189 passed, 0 failed (native batch 与 JS kernel)
+node tests/acceptance/r2-e-modules.mjs        147 passed, 0 failed
+node tests/acceptance/r2-e-browser.mjs        152 passed, 0 failed, 0 skipped (Chrome)
+node tests/acceptance/r2-d-modules.mjs         88 passed, 0 failed
+node tests/acceptance/r2-d-browser.mjs        126 passed, 0 failed, 0 skipped-sections (Chrome)
+node tests/acceptance/r2-demo-browser.mjs      21 passed, 0 failed (Chrome，最终演示任务)
+node tests/acceptance/r2-clear-undo-browser.mjs
+                                               5 passed, 0 failed (Chrome，a.clear 工具栏撤销/重做)
+node tests/acceptance/lead-acceptance.mjs      48 passed, 0 failed (首轮回归)
+CAIRN_E2E_STRICT=1 node tests/e2e/e2e-run-all.mjs
+                                              e2e-run 37/0 skipped strict + e2e-store 23/23
+node tests/acceptance/browser-smoke.mjs       12 passed, 0 failed (Chrome)
+node tests/acceptance/browser-accept2.mjs     16 passed, 0 failed (Chrome)
+node tests/acceptance/web/check-*.cjs         12 / 45 / 30 / 38 / 15 + 资源检查全部通过
+```
+
+> `moon test --target js` 若不带包范围会尝试编译 native-only 的 `cmd/batch`（使用原生 `@fs.read_text`），
+> 失败在既有 `cmd/batch/main.mbt:95`，不是本轮核心回归；`src/core` 的 JS 目标 198 项全通过。
+> 浏览器证据只覆盖桌面 Chrome headless；Firefox/Safari/真机触屏/系统级中文 IME 未运行，不列为通过。
+
+## 第二轮模块提交（main 历史，未 squash）与边界
+
+- 共享接口/归档：`7afbad8`；A 语言：`ca2ac27`、`b5be927`；B 数组：`ad40dd4`、`65903b3`、
+  lead 接续 `0c14ba7`；C 数值/求解：`8653d3e`、`467f2c9`、`df2838c`、`a3c69e0`、`dde4a7e`、
+  `3818115`、`2fc37ea`；D 表格/散点：`d803d94`、`eebf4e2`、`7c110e6`、`7fae7e1`、`c3e5abf`；
+  lead 接线/修复/验收：`068d902`、`eb9e4c2`、`331da35`、`94f5a5e`、`29c87ee`、`4bec643`、`1c987e7`；
+  E 交互/渲染：`23d13f0`、`42b6ba9`。各模块开发记录在 [devlog/](devlog/)：`R2-A.md`、`R2-B.md`、
+  `R2-C.md`、`R2-D.md`、`R2-E.md`、`R2-lead.md`。
+- 已知边界：nsolve 是初值相关局部数值解（不保证找全根/任意初值收敛，不处理复根；无实根不会伪报）；
+  秩/病态为尺度相关数值判据；取消是协作式标志（同步内核不可异步抢占，长任务由页面 Worker terminate）；
+  `min/max` 极值并列且不同误差源直接给 `domain` 诊断；表格列内不同单位不自动换算、对齐暂只有生成器/
+  协议选项无完整 UI 下拉；手动散点撤销栈为会话态，PNG 依赖浏览器 Canvas；F1/补全为会话态（不改
+  doc），悬停长行软换行边界/系统级中文 IME/真机触控/Firefox/Safari 未验证；单位一键改写仅覆盖数值后
+  首个隐式单位原子（`@m`/误差字面量不改写）。`a.clear` 核心保留原型/旧副本且不影响别名；
+  页面里用顶栏撤销/重做按钮可恢复/重放清空（真实 Chrome 5 项验证）；textarea 内 Ctrl+Z 仍是文本撤销。
+
+首轮 0.1 的原始说明保留如下供追溯。
+
+---
+
+# Cairn Measure 0.1（首轮记录）
 
 离线可用的测量计算页 + 可独立测试的 MoonBit 内核 + 纯文本批量入口。
 按《Cairn Measure · 项目与交互标准(草案 0.1)》完成的首版可试用版本。
