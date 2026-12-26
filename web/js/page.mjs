@@ -1914,6 +1914,12 @@ function updateCellResult(cell) {
   if (prose && !proseRendered) { try { renderCommentRefsBlock(box, cell, prose); } catch (e) { /* 忽略 */ } }
   actions.appendChild(mkBtn("复制", "复制结果(带单位的可读值)", () => copyText(resultCopyText(r))));
   actions.appendChild(mkBtn("公式", "复制本行 LaTeX", () => copyCellLatex(cell)));
+  if (r.kind === "table" || r.kind === "scatter" || (state.projectLabels || []).some((l) => l && l.target && l.target.cellId === cell.id)) {
+    const groupBtn = mkBtn("复制组", "复制本行对象组(行+图层+标签+图注):组内引用跟随副本,组外引用保留原目标", () => copyGroupForCell(cell.id));
+    groupBtn.classList.add("r2-copy-group");
+    groupBtn.setAttribute("data-cell-id", cell.id);
+    actions.appendChild(groupBtn);
+  }
   if ((r.kind === "table" || r.kind === "scatter") && !hasCaptionEntry(cell.id)) {
     const capBtn = mkBtn(r.kind === "table" ? "加表注" : "加图注", r.kind === "table" ? "为表格添加表注(可写 ref[\"标签名\"])" : "为图形添加图注(可写 ref[\"标签名\"])", () => startCaptionEditing(cell));
     capBtn.classList.add("r2-caption-add");
@@ -4430,6 +4436,168 @@ function reconcileExprLabels(reported, payload) {
   const changed = before !== JSON.stringify(state.projectLabels);
   if (changed) reconcileAllRefBindings();
   return changed;
+}
+
+/* ---------- 复制组:行 + 图层(+override) + 标签 + 图注/正文引用 ----------
+ * 组内标签换新 id/唯一新名,组内引用跟随副本;组外标签 id 保持不变(仍指原对象)。
+ * 纯映射由 r2-refs.remapRefsForGroupCopy 完成;页面复制 settings/UI 图层并重映射 layerId。 */
+function nextFreeUiLayerId() {
+  let maxN = 0;
+  const see = (v) => { const m = /^u_(\d+)$/.exec(String(v == null ? "" : v)); if (m) maxN = Math.max(maxN, parseInt(m[1], 10)); };
+  const sui = (state.projectSettings && state.projectSettings.scatterUI) || {};
+  for (const cid of Object.keys(sui)) {
+    const ui = sui[cid] || {};
+    for (const l of (Array.isArray(ui.layers) ? ui.layers : [])) see(l && l.id);
+    for (const k of Object.keys(ui.layerOverrides || {})) see(k);
+  }
+  for (const l of (state.projectLabels || [])) if (l && l.target && l.target.layerId) see(l.target.layerId);
+  return () => "u_" + (++maxN);
+}
+
+function freshGroupLabelIdFactory() {
+  const used = new Set((state.projectLabels || []).map((l) => String(l && l.id)));
+  for (const arr of Object.values(state.refBindings || {})) {
+    if (!Array.isArray(arr)) continue;
+    for (const b of arr) if (b && b.labelId) used.add(String(b.labelId));
+  }
+  let n = 1;
+  while (used.has("lbl_" + n)) n++;
+  return () => {
+    while (used.has("lbl_" + n)) n++;
+    const id = "lbl_" + n;
+    used.add(id);
+    n++;
+    return id;
+  };
+}
+
+function freshGroupLabelName(base, usedNames) {
+  let clean = String(base == null ? "标签" : base).trim().replace(/[^\u3400-\u9fffA-Za-z0-9_-]+/gu, "_").replace(/^_+|_+$/g, "");
+  if (!clean) clean = "标签";
+  let cand = clean + "_副本";
+  if (!usedNames.has(cand)) { usedNames.add(cand); return cand; }
+  let k = 2;
+  while (usedNames.has(cand + "_" + k)) k++;
+  cand = cand + "_" + k;
+  usedNames.add(cand);
+  return cand;
+}
+
+function copyGroupForCell(cellId) {
+  try {
+    const idx = state.cells.findIndex((c) => c.id === cellId);
+    const cell = idx >= 0 ? state.cells[idx] : null;
+    if (!cell) { toast("复制组失败:找不到当前行"); return { ok: false }; }
+    const oldId = cell.id;
+    const groupLabels = (state.projectLabels || []).filter((l) => l && l.target && l.target.cellId === oldId).map((l) => cloneJson(l));
+    const groupCaptions = {};
+    if (state.projectCaptions && typeof state.projectCaptions[oldId] === "string" && state.projectCaptions[oldId] !== "") groupCaptions[oldId] = state.projectCaptions[oldId];
+    const groupBindings = {};
+    for (const [k, arr] of Object.entries(state.refBindings || {})) {
+      if (k === "caption:" + oldId || k === "src:" + oldId) groupBindings[k] = cloneJson(arr) || [];
+    }
+    // 若源文有 label["名", …] 定义但当前 projectLabels 尚未登记(例如刚输入未成功运行),复制会造成重名;
+    // 先拒绝并提示,用户运行成功后再复制。
+    const defs = [];
+    try {
+      const re = /label\s*\[\s*(["'])([^"'\n]*)\1\s*,/g;
+      const mask = maskedCodeOf(cell.source);
+      let m;
+      while ((m = re.exec(mask))) defs.push(m[2]);
+    } catch (e) { /* 忽略 */ }
+    for (const nm of defs) {
+      if (!groupLabels.some((l) => l.name === nm)) {
+        toast("复制组:源文标签「" + nm + "」尚未登记;请先成功运行一次再复制");
+        return { ok: false, error: "untracked_label" };
+      }
+    }
+    // UI 设置/图层映射
+    const sui = (state.projectSettings && state.projectSettings.scatterUI) || {};
+    const oldUI = (sui[oldId] && typeof sui[oldId] === "object") ? cloneJson(sui[oldId]) : null;
+    const nextLayerId = nextFreeUiLayerId();
+    const layerMap = {};
+    const layerNames = new Map();
+    if (oldUI && Array.isArray(oldUI.layers)) {
+      for (const ly of oldUI.layers) {
+        if (!ly || !ly.id) continue;
+        layerMap[String(ly.id)] = nextLayerId();
+        layerNames.set(String(ly.id), ly.name || ly.expr || ly.id);
+      }
+    }
+    if (oldUI && oldUI.layerOverrides && typeof oldUI.layerOverrides === "object") {
+      for (const k of Object.keys(oldUI.layerOverrides)) {
+        if (k.startsWith(oldId + ":")) layerMap[k] = null; // 核心层 id 前缀随 cellId 改;稍后填
+      }
+    }
+    // 标签:新 id + 唯一新名
+    const usedNames = new Set((state.projectLabels || []).map((l) => l && l.name).filter(Boolean));
+    const nextLabelId = freshGroupLabelIdFactory();
+    const labelMap = {};
+    for (const l of groupLabels) labelMap[l.id] = { id: nextLabelId(), name: freshGroupLabelName(l.name, usedNames) };
+    const nc = makeCell(cell.source);
+    const newId = nc.id;
+    // mapping: cell + labels + layers(UI + 核心 `<oldId>:curve:n` → `<newId>:curve:n`)
+    const mapping = {};
+    mapping[oldId] = newId;
+    for (const [oldLid, v] of Object.entries(labelMap)) mapping[oldLid] = v;
+    for (const k of Object.keys(layerMap)) {
+      if (layerMap[k] == null) layerMap[k] = k.startsWith(oldId + ":") ? newId + k.slice(oldId.length) : k;
+      mapping[k] = layerMap[k];
+    }
+    let newUI = null;
+    if (oldUI) {
+      newUI = cloneJson(oldUI);
+      if (Array.isArray(newUI.layers)) for (const ly of newUI.layers) if (ly && ly.id && layerMap[String(ly.id)]) ly.id = layerMap[String(ly.id)];
+      if (newUI.layerOverrides && typeof newUI.layerOverrides === "object") {
+        const nov = {};
+        for (const [k, v] of Object.entries(newUI.layerOverrides)) nov[layerMap[k] || k] = cloneJson(v);
+        newUI.layerOverrides = nov;
+      }
+    }
+    const snapshot = { cells: [{ id: oldId, source: cell.source }], labels: groupLabels, captions: groupCaptions, refBindings: groupBindings };
+    let out;
+    try {
+      out = R.remapRefsForGroupCopy(snapshot, mapping, {
+        reservedNames: Array.from(usedNames),
+        reservedLabelIds: Array.from(new Set((state.projectLabels || []).map((l) => String(l.id)).concat(Array.from(collectBindingLabelIds(state.refBindings || {}))))),
+      });
+    } catch (e) { toast("复制组失败:" + String((e && e.message) || e)); return { ok: false }; }
+    if (!out || out.ok === false) {
+      toast("复制组失败:" + ((out && (out.error || out.errorCode)) || "映射失败"));
+      return { ok: false };
+    }
+    const gdoc = docFromResult(out, snapshot);
+    const gc = Array.isArray(gdoc.cells) ? gdoc.cells.find((c) => c.id === newId) : null;
+    if (!gc) { toast("复制组失败:映射结果缺少新单元格"); return { ok: false }; }
+    nc.source = String(gc.source);
+    // 先写 settings(render/run 之前)再插入 cell
+    state.projectSettings = state.projectSettings || {};
+    if (newUI) {
+      if (!state.projectSettings.scatterUI) state.projectSettings.scatterUI = {};
+      state.projectSettings.scatterUI[newId] = newUI;
+    }
+    const oldTableUI = state.projectSettings.tableUI && state.projectSettings.tableUI[oldId];
+    if (oldTableUI && typeof oldTableUI === "object") {
+      if (!state.projectSettings.tableUI) state.projectSettings.tableUI = {};
+      state.projectSettings.tableUI[newId] = cloneJson(oldTableUI);
+    }
+    state.cells.splice(idx + 1, 0, nc);
+    const newLabels = Array.isArray(gdoc.labels) ? (cloneJson(gdoc.labels) || []) : [];
+    state.projectLabels = (state.projectLabels || []).concat(newLabels);
+    state.projectCaptions = state.projectCaptions || {};
+    for (const [k, v] of Object.entries(gdoc.captions || {})) state.projectCaptions[k] = v;
+    state.refBindings = state.refBindings || {};
+    for (const [k, v] of Object.entries(gdoc.refBindings || {})) state.refBindings[k] = cloneJson(v) || [];
+    renderCells();
+    updateAllResults();
+    scheduleDraft();
+    scheduleRun(true);
+    toast("已复制组为副本:组内引用跟随副本,组外引用保留原目标");
+    return { ok: true, newCellId: newId, labels: newLabels };
+  } catch (e) {
+    toast("复制组失败:" + String((e && e.message) || e));
+    return { ok: false, error: String((e && e.message) || e) };
+  }
 }
 
 /* ---------- 标签增删改 / 重绑 ---------- */
