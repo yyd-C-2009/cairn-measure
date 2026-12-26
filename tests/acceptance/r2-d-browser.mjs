@@ -405,6 +405,7 @@ try {
     console.log("  SKIP [B] 内核尚不能解析 table[...] (A/B 未合入);真实内核端到端未运行。");
   } else {
     await runKernelE2E();
+    await runDemoImportE2E();
   }
 
   ok("全程无页面/控制台错误(最终)", pageErrors.length === 0, pageErrors.slice(0, 8).join(" | "));
@@ -419,6 +420,87 @@ try {
 }
 console.log(`\n[r2-d-browser] passed ${passed}, failed ${failed}, skipped-sections ${skipped}`);
 process.exit(failed === 0 ? 0 : 1);
+
+/* ========================= 演示任务导入重放(devlog/r2-d-demo.cmeasure) ========================= */
+async function runDemoImportE2E() {
+  console.log("\n[B2] 导入演示任务 devlog/r2-d-demo.cmeasure 并逐项验收");
+  const ctx3 = await browser.newContext({ viewport: { width: 1440, height: 1000 }, permissions: ["clipboard-read", "clipboard-write"], acceptDownloads: true });
+  const pg = await ctx3.newPage();
+  const errs = [];
+  pg.on("pageerror", (e) => errs.push("pageerror " + e.message));
+  pg.on("console", (m) => { if (m.type() === "error") errs.push("console " + m.text()); });
+  const eok = (name, cond, detail) => {
+    if (cond) { passed += 1; console.log("  PASS " + name); }
+    else { failed += 1; console.error("  FAIL " + name + (detail === undefined || detail === null ? "" : " — " + String(detail).slice(0, 900))); }
+  };
+  const getSt = () => pg.evaluate(async () => {
+    const t = (await import("/js/page.mjs")).__test;
+    return { cells: t.state.cells.map((c) => ({ id: c.id, source: c.source, result: c.result || null, errors: c.errors || [] })), title: t.state.title };
+  });
+  try {
+    await pg.goto(url);
+    await pg.waitForSelector("textarea.cell-source");
+    await pg.waitForFunction(async () => { try { return (await import("/js/page.mjs")).__test.state.kernel.mode === "worker"; } catch (e) { return false; } }, null, { timeout: 20000, polling: 200 });
+    await pg.setInputFiles("#importFile", path.join(root, "devlog", "r2-d-demo.cmeasure"));
+    await pg.waitForFunction(async () => {
+      try {
+        const t = (await import("/js/page.mjs")).__test;
+        return t.state.cells.length >= 14 && t.state.cells.filter((c) => c.result && c.result.kind === "table").length >= 2 &&
+          t.state.cells.filter((c) => c.result && c.result.kind === "scatter").length >= 5;
+      } catch (e) { return false; }
+    }, null, { timeout: 30000, polling: 200 });
+    await pg.waitForTimeout(1000);
+    const st = await getSt();
+    eok("演示任务: 导入成功并打开(标题/14 格)", st.title.includes("R2 演示") && st.cells.length >= 14, st.title + " / " + st.cells.length);
+    const byId = Object.fromEntries(st.cells.map((c) => [c.id, c]));
+    eok("演示任务: 测量/方程结果保留(rho≈2.417)", !!byId.c_rho_val && Math.abs(Number(byId.c_rho_val.result.value) - 2.4171656982081604) < 1e-9, JSON.stringify(byId.c_rho_val && byId.c_rho_val.result));
+    // 表格样例
+    const t1 = byId.c_tbl && byId.c_tbl.result;
+    eok("演示表格 c_tbl: 12 行 5 列", !!t1 && t1.kind === "table" && t1.rowKeys.length === 12 && t1.columns.length === 5, JSON.stringify({ r: t1 && t1.rowKeys && t1.rowKeys.length, c: t1 && t1.columns && t1.columns.length, e: byId.c_tbl && byId.c_tbl.errors }));
+    const t1s = pg.locator('section.cell[data-cell-id="c_tbl"]');
+    await t1s.locator("table.r2-table").waitFor({ timeout: 15000 });
+    const ths = await t1s.locator("table.r2-table thead th").allTextContents();
+    eok("演示表格: 自定义列标题生效(位置 x[n]/响应 y[n])", JSON.stringify(ths) === JSON.stringify(["位置 x[n]", "响应 y[n]", "y[n]", "x[n]/10"]), JSON.stringify(ths));
+    eok("演示表格: 12 行、第 12 行 x[n] unselected 102、第 4 行 y[n] missing、第 5 行 5", await t1s.locator("table.r2-table tbody tr").count() === 12 && await t1s.locator('tr[data-row-key="12"] td[data-col-key="c1"]').getAttribute("data-state") === "unselected" && (await t1s.locator('tr[data-row-key="12"] td[data-col-key="c1"]').textContent()).includes("102") && await t1s.locator('tr[data-row-key="4"] td[data-col-key="c2"]').getAttribute("data-state") === "missing" && (await t1s.locator('tr[data-row-key="5"] td[data-col-key="c2"]').textContent()).trim() === "5");
+    await t1s.screenshot({ path: path.join(SHOT, "20-demo-table.png") });
+    // 测量表格
+    const t2 = byId.c_tbl_meas && byId.c_tbl_meas.result;
+    eok("演示测量表格 c_tbl_meas: 4 行 3 列、单位 g/cm^3、第 4 行 d>2.4 未选中保留 2.17", !!t2 && t2.kind === "table" && t2.rowKeys.length === 4 && t2.columns.length === 3 && t2.columns[1].unit === "g/cm^3" && t2.columns[2].cells[3].state === "unselected" && Math.abs(t2.columns[2].cells[3].value.value - 2.17) < 1e-12, JSON.stringify(t2 ? { r: t2.rowKeys.length, c: t2.columns.length, u: t2.columns[1].unit, st: t2.columns[2].cells[3].state, e: byId.c_tbl_meas.errors } : byId.c_tbl_meas.errors));
+    if (t2) {
+      const t2s = pg.locator('section.cell[data-cell-id="c_tbl_meas"]');
+      await t2s.locator("table.r2-table").waitFor({ timeout: 10000 });
+      eok("演示测量表格: 渲染误差/单位/d[k]>2.4 未选中", (await t2s.locator('tr[data-row-key="1"] td[data-col-key="c1"]').textContent()).includes("(2.41 ± 0.03) g/cm^3") && await t2s.locator('tr[data-row-key="4"] td[data-col-key="c2"]').getAttribute("data-state") === "unselected" && (await t2s.locator('tr[data-row-key="4"] td[data-col-key="c2"]').textContent()).includes("⊘"), await t2s.locator('tr[data-row-key="4"] td[data-col-key="c2"]').textContent());
+      // LaTeX: 未选中行输出空单元格,单位与 ± 自动
+      await t2s.getByRole("button", { name: "预览 LaTeX" }).click();
+      await pg.waitForFunction(() => { const pre = document.querySelector('section.cell[data-cell-id="c_tbl_meas"] pre.r2-latex-preview'); return pre && pre.getAttribute("data-latex-ok") === "1"; }, null, { timeout: 15000 });
+      const latex2 = await t2s.locator("pre.r2-latex-preview").textContent();
+      eok("演示测量表格 LaTeX: 含 ±、单位、隐藏未选中值 2.17 但仍保留 4 行", latex2.includes("\\pm") && latex2.includes("\\mathrm{g/cm^{3}}") && !latex2.includes("2.17") && latex2.split("\n").filter((l) => l.trim().endsWith("\\\\") && !l.trim().startsWith("\\hline")).length === 5, latex2);
+      await t2s.screenshot({ path: path.join(SHOT, "21-demo-table-meas.png") });
+    }
+    // 散点
+    const sManual = byId.c_s_manual && byId.c_s_manual.result;
+    const sFormula = byId.c_s_formula && byId.c_s_formula.result;
+    const sFilter = byId.c_s_filter && byId.c_s_filter.result;
+    const sCos = byId.c_s_cos && byId.c_s_cos.result;
+    eok("演示散点: 手动 3 点 / 公式 11 点跳过 1 / 筛选 10 点跳过 1 / cos-sin 4 点", !!sManual && sManual.points.length === 3 && !!sFormula && sFormula.points.length === 11 && sFormula.skippedCount === 1 && !!sFilter && sFilter.points.length === 10 && sFilter.skippedCount === 1 && !!sCos && sCos.points.length === 4 && sCos.skippedCount === 0, JSON.stringify({ m: sManual && sManual.points && sManual.points.length, f: sFormula && sFormula.points && sFormula.points.length, fs: sFormula && sFormula.skippedCount, fl: sFilter && sFilter.points && sFilter.points.length, c: sCos && sCos.points && sCos.points.length, ef: byId.c_s_formula && byId.c_s_formula.errors, efl: byId.c_s_filter && byId.c_s_filter.errors }));
+    for (const [id, name] of [["c_s_manual", "22-demo-scatter-manual.png"], ["c_s_formula", "23-demo-scatter-formula.png"], ["c_s_filter", "24-demo-scatter-filter.png"], ["c_s_cos", "25-demo-scatter-cos.png"], ["c_s_table", "26-demo-scatter-table.png"]]) {
+      const sec = pg.locator(`section.cell[data-cell-id="${id}"]`);
+      try { await sec.locator("svg.r2-scatter-svg").waitFor({ timeout: 8000 }); await sec.scrollIntoViewIfNeeded(); await pg.waitForTimeout(200); await sec.screenshot({ path: path.join(SHOT, name) }); } catch (e) { /* 断言已覆盖 */ }
+    }
+    const tsrc = byId.c_s_table;
+    await pg.waitForFunction(async () => {
+      try { const t = (await import("/js/page.mjs")).__test; const c = t.state.cells.find((c) => c.id === "c_s_table"); return c && c._r2Scatter && c._r2Scatter.getModel().mode === "table" && c._r2Scatter.getModel().points.length === 10 && c._r2Scatter.getModel().skippedCount === 2; } catch (e) { return false; }
+    }, null, { timeout: 15000, polling: 150 });
+    eok("演示表格数据源散点: scatter[] + scatterUI 恢复为 table 模式 → 10 点、跳过 2", true);
+    const tsec = pg.locator('section.cell[data-cell-id="c_s_table"]');
+    const tk = await tsec.locator(".r2-scatter-skipped").textContent();
+    eok("演示表格数据源散点: 跳过原因(行4 y缺测 / 行12 x未选中)", tk.includes("跳过 2 个点") && tk.includes("行 4") && tk.includes("缺测") && tk.includes("行 12") && tk.includes("未选中"), tk);
+    await shot(pg, "27-demo-fullpage.png");
+    eok("演示任务: 全程无页面/控制台错误", errs.length === 0, errs.slice(0, 6).join(" | "));
+  } finally {
+    try { await ctx3.close(); } catch (e) { /* ignore */ }
+  }
+}
 
 /* ========================= 真实内核端到端 ========================= */
 async function runKernelE2E() {
@@ -456,7 +538,8 @@ async function runKernelE2E() {
   const insertVia = async (label) => {
     await pg.getByRole("button", { name: "插入 ▾" }).click();
     await pg.getByRole("button", { name: label }).click();
-    await pg.waitForTimeout(600);
+    await pg.waitForTimeout(300);
+    await waitIdle(500);
   };
 
   try {
@@ -470,7 +553,8 @@ async function runKernelE2E() {
     await insertVia("插入表格 table[...]");
     let st = await getSt();
     eok("E2E: 插入菜单创建表格环境(源码为 table[...] 模板)", st.cells.some((c) => c.source.startsWith("table[") && c.source.includes("n in 1..12")), st.cells.map((c) => c.source).join(" | "));
-    eok("E2E: 插入后表格已求值并渲染", await pg.locator("table.r2-table tbody tr").count() === 12, "rows=" + await pg.locator("table.r2-table tbody tr").count());
+    try { await pg.waitForFunction(() => document.querySelectorAll("table.r2-table tbody tr").length === 12, null, { timeout: 15000, polling: 150 }); } catch (e) { /* 断言下面报 */ }
+    eok("E2E: 插入后表格已求值并渲染", await pg.locator("table.r2-table tbody tr").count() === 12, "rows=" + await pg.locator("table.r2-table tbody tr").count() + " cells=" + JSON.stringify(st.cells.map((c) => ({ e: c.errors, r: c.result && c.result.kind }))));
     await shot(pg, "10-e2e-inserted-table-template.png");
 
     // 填入完整 §6 示例:一个单元格一条语句(x、y、table 各自一行)
