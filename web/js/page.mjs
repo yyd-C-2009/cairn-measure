@@ -471,6 +471,8 @@ function currentRunPayload() {
   const payload = {
     op: "run",
     language: "0.1",
+    // R2.1:预览/导出的采样预算(仅追加字段;旧内核忽略)。容忍度收紧、上限 4096 避免平滑曲线触顶。
+    sampling: { tolerance: 0.000001, maxSamples: 4096 },
     cells: state.cells
       .filter((c) => c.source.trim() !== "")
       .map((c) => ({ id: c.id, source: c.source })),
@@ -955,6 +957,8 @@ function applyDocData(doc, opts) {
   state.projectSettings = Object.assign({}, doc.settings || {});
   // R2.1:标签/图注/引用绑定经 r2-refs 防御性规范化;curveZoom 仅会话态,重开/切任务清空。
   applyRefsFromDoc(doc);
+  // 绑定对齐:失效的显式 labelId 保留(不被同名新标签接管);null 占位按名升级为显式 id。
+  try { reconcileAllRefBindings(); } catch (e) { /* 忽略 */ }
   state.curveZoom = {};
   renderCells();
   updateAllResults();
@@ -1076,6 +1080,7 @@ function applySnapshot(snap, redoDirection) {
   state.cells = (snap.cells || []).map((c) => makeCell(c.source, c.id, c.display));
   state.projectSettings = Object.assign({}, snap.settings || {});
   applyRefsFromDoc(snap);
+  try { reconcileAllRefBindings(); } catch (e) { /* 忽略 */ }
   state.curveZoom = {};
   if (!state.cells.length) state.cells = [makeCell("")];
   renderCells();
@@ -3560,6 +3565,50 @@ function syncSourceRefs(cell) {
   } catch (e) { /* 引用绑定失败不影响输入/计算 */ }
 }
 
+/* 所有被 refBindings 引用的 labelId(含已失效的旧 id):新标签 id 绝不复用这些,避免旧引用被静默接管。 */
+function collectBindingLabelIds(bindings) {
+  const out = new Set();
+  const rb = bindings && typeof bindings === "object" ? bindings : {};
+  for (const k of Object.keys(rb)) {
+    const arr = rb[k];
+    if (!Array.isArray(arr)) continue;
+    for (const b of arr) { if (b && b.labelId != null && b.labelId !== "") out.add(String(b.labelId)); }
+  }
+  return out;
+}
+
+/* 把全部图注/源码块里的 refBindings 按当前标签表对齐:
+ *  - 旧的非空 labelId(含失效)原样保留 → 删除后新建同名绝不接管;
+ *  - 旧的 null 占位(前向文字引用)在标签出现后升级为显式 id;
+ *  - 普通文本不动。 */
+function reconcileAllRefBindings() {
+  if (typeof R.reconcileBindings !== "function") return false;
+  try {
+    const labels = state.projectLabels || [];
+    const old = state.refBindings || {};
+    const next = {};
+    const doBlock = (key, text) => {
+      const oldB = Array.isArray(old[key]) ? old[key] : [];
+      let nb = oldB;
+      try { nb = R.reconcileBindings(String(text == null ? "" : text), oldB, labels) || []; } catch (e) { nb = oldB; }
+      if (nb.length || oldB.length) next[key] = nb;
+    };
+    for (const cellId of Object.keys(state.projectCaptions || {})) {
+      doBlock("caption:" + cellId, state.projectCaptions[cellId]);
+    }
+    for (const c of state.cells) doBlock("src:" + c.id, c.source);
+    for (const k of Object.keys(old)) {
+      if (Object.prototype.hasOwnProperty.call(next, k)) continue;
+      if (k.indexOf("src:") === 0 || k.indexOf("caption:") === 0) continue;
+      next[k] = cloneJson(old[k]);
+    }
+    const before = JSON.stringify(old);
+    const after = JSON.stringify(next);
+    if (before !== after) { state.refBindings = next; return true; }
+  } catch (e) { /* 绑定对齐失败不阻塞 */ }
+  return false;
+}
+
 /* ---------- 引用解析/导航/回跳 ---------- */
 
 function refTokensOf(text) {
@@ -3650,6 +3699,7 @@ function ensureRefBackButton() {
     b.type = "button";
     b.title = "返回点击引用前的滚动位置与输入焦点";
     b.setAttribute("aria-label", "返回来源");
+    b.addEventListener("mousedown", (ev) => { ev.preventDefault(); });
     b.addEventListener("click", () => { backToRefOrigin(); });
     document.body.appendChild(b);
   }
@@ -3814,6 +3864,7 @@ function openRebindPopover(anchor, blockKey, index) {
 }
 
 function applyRefRebind(blockKey, index, labelId) {
+  const oldSources = new Map(state.cells.map((c) => [c.id, c.source]));
   let doc;
   try { doc = makeRefDoc(); } catch (e) { toast("内部状态错误"); return { ok: false }; }
   let out;
@@ -3826,15 +3877,20 @@ function applyRefRebind(blockKey, index, labelId) {
   const nv = docFromResult(out, doc);
   let adopted = { sourceChanged: [] };
   try { adopted = adoptRefDoc(nv); } catch (e) { adopted = { sourceChanged: [] }; }
-  const before = new Map();
-  for (const id of adopted.sourceChanged) { const c = state.cells.find((x) => x.id === id); if (c) before.set(id, c.source); }
-  refreshAfterRefsChanged(adopted, { run: adopted.sourceChanged.length > 0 });
+  const changedIds = adopted.sourceChanged.slice();
+  for (const id of changedIds) refreshSourceDom(id, oldSources.get(id));
+  refreshAfterRefsChanged({ sourceChanged: changedIds }, { run: changedIds.length > 0 });
   // src 块重绑后把焦点/光标放回源文对应 token(保留编辑位置)
   if (String(blockKey).indexOf("src:") === 0) {
     const cell = state.cells.find((c) => c.id === blockCellIdOf(blockKey));
     const objs = cell ? state.cellEls.get(cell.id) : null;
     if (objs) {
-      try { objs.source.focus({ preventScroll: true }); const t = refTokensOf(cell.source)[Number(index) || 0]; if (t) objs.source.setSelectionRange(t.start, t.end); } catch (e2) { /* 忽略 */ }
+      try {
+        objs.source.focus({ preventScroll: true });
+        const t = refTokensOf(cell.source)[Number(index) || 0];
+        if (t) objs.source.setSelectionRange(t.start, t.end);
+        state.lastCaret = { cellId: cell.id, start: objs.source.selectionStart, end: objs.source.selectionEnd, line: lineAtOffset(maskSource(objs.source.value), objs.source.selectionStart) };
+      } catch (e2) { /* 忽略 */ }
     }
   }
   toast("已重新绑定引用");
@@ -4024,6 +4080,11 @@ function attachChipDecorations(host, blockKey, resolvedList, indexMap) {
     chip.setAttribute("data-ref-name", it.name || "");
     chip.classList.toggle("r2-ref-invalid", !it.ok);
     try { chip.title = refHoverTitle(it); } catch (e) { /* 忽略 */ }
+    // 避免 mousedown 抢焦点导致其他行 :focus-within 插入条收起、布局在 mousedown→mouseup 间跳动(点击落空)。
+    if (!chip.__r21NoFocus) {
+      chip.__r21NoFocus = true;
+      chip.addEventListener("mousedown", (ev) => { ev.preventDefault(); });
+    }
   });
 }
 
@@ -4260,7 +4321,8 @@ function reconcileExprLabels(reported, payload) {
   if (!Array.isArray(reported)) return false;
   const before = JSON.stringify(state.projectLabels || []);
   const prev = (state.projectLabels || []).filter((l) => l && l.target && l.id).map((l) => cloneJson(l));
-  const usedIds = new Set(prev.map((l) => String(l.id)));
+  // 新 expr 标签 id 也要避开「仍被 refBindings 引用的失效旧 id」,否则源里删了再同名重建会接管旧引用。
+  const usedIds = new Set(prev.map((l) => String(l.id)).concat(Array.from(collectBindingLabelIds(state.refBindings))));
   const liveCellIds = new Set(state.cells.map((c) => c.id));
   // 本次 run 请求里作为 manifest 发送的编辑器标签:内核也会把它们原样放回 data.labels。
   // 这些名字不属于「表达式标签对账」:既不因未出现而删除,也不因出现而改成 expr 或被新建覆盖。
@@ -4331,7 +4393,9 @@ function reconcileExprLabels(reported, payload) {
     keptNames.add(r.name);
   }
   state.projectLabels = final;
-  return before !== JSON.stringify(state.projectLabels);
+  const changed = before !== JSON.stringify(state.projectLabels);
+  if (changed) reconcileAllRefBindings();
+  return changed;
 }
 
 /* ---------- 标签增删改 / 重绑 ---------- */
@@ -4377,6 +4441,7 @@ function performAddLabel(nameRaw, target) {
   if (!target || !target.cellId) return { ok: false, error: "缺少目标对象" };
   let doc;
   try { doc = makeRefDoc(); } catch (e) { return { ok: false, error: "内部状态错误" }; }
+  const reservedBefore = new Set(Array.from(collectBindingLabelIds(state.refBindings)).concat((state.projectLabels || []).map((l) => String(l.id))));
   let out;
   try { out = R.addEditorLabel(doc, name, target); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   if (out && out.existing) {
@@ -4392,6 +4457,17 @@ function performAddLabel(nameRaw, target) {
   const nv = docFromResult(out, doc);
   try { adoptRefDoc(nv); } catch (e3) { /* 忽略 */ }
   const label = (out && out.label) || (state.projectLabels.find((l) => l.name === name) || null);
+  // 安全网(r2-refs addEditorLabel 目前取首个未用 lbl_<n>):若它复用了仍被失效绑定引用的旧 id,
+  // 把新标签改到全新 id,旧引用保持失效;随后对齐绑定(前向引用 null 占位升级为显式 id)。
+  if (label && reservedBefore.has(String(label.id))) {
+    const usedNow = new Set(Array.from(reservedBefore).concat(Array.from(collectBindingLabelIds(state.refBindings))).concat((state.projectLabels || []).map((l) => String(l.id))));
+    let n = 1;
+    while (usedNow.has("lbl_" + n)) n++;
+    const fresh = "lbl_" + n;
+    state.projectLabels = state.projectLabels.map((l) => (l.id === label.id ? Object.assign({}, l, { id: fresh }) : l));
+    label.id = fresh;
+  }
+  try { reconcileAllRefBindings(); } catch (e5) { /* 忽略 */ }
   try { updateAllResults(); } catch (e4) { /* 忽略 */ }
   scheduleDraft();
   commitCurrent({});
@@ -4647,6 +4723,12 @@ function buildLabelRow(l, num, opts) {
 function buildRefsSection(host, cell) {
   const sec = el("div", "r2-refs-section");
   sec.setAttribute("data-cell-id", cell.id);
+  // 详情内的按钮/标签 chip 不抢焦点(输入框/下拉/文本域除外):避免其他行插入条收起造成点击落空。
+  sec.addEventListener("mousedown", (ev) => {
+    const t = ev.target;
+    if (t && t.closest && t.closest("input, textarea, select")) return;
+    ev.preventDefault();
+  });
   sec.appendChild(el("div", "det-title", "标签与引用"));
   const num = computeRefNumbering();
   const all = state.projectLabels || [];
@@ -4764,6 +4846,11 @@ function ensureLabelsDialog() {
   dlg.setAttribute("aria-modal", "true");
   dlg.setAttribute("aria-label", "标签管理");
   const panel = el("div", "r2-modal");
+  panel.addEventListener("mousedown", (ev) => {
+    const t = ev.target;
+    if (t && t.closest && t.closest("input, textarea, select, button")) return;
+    ev.preventDefault();
+  });
   const head = el("div", "r2-modal-head");
   head.appendChild(el("div", "r2-modal-title", "标签管理"));
   const close = el("button", "mini-btn primary r2-modal-close", "关闭");
