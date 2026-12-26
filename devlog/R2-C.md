@@ -325,8 +325,15 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 
 ### 6.2 正式合并后复测（待 A/B 合入 main）
 
-（待填：merge commit、`moon check`、`moon test --target-dir target/r2-c` 全量输出、
-正式写入 `tests_r2_numeric.mbt` 的 run_cells 用例结果、仍需 lead/A/B 处理的项。）
+#### 第一次 merge（A 语言已合入 main；B 数组尚未合入）
+
+- `git merge main` → `2f8f782`（main 当时 `b5be927`，含 A `ca2ac27` + A devlog）。
+- `moon check --target-dir target/r2-c` → **0 errors**（108 warnings）。
+- `moon test --target-dir target/r2-c` → **138 passed / 0 failed**（main 既有 100 +
+  C 的 38 个测试块）。此时 `r2c_e2e_available()` 因 B 的数组求值/索引仍是 stub 而返回
+  false → 8 个 `R2C E2E ...` 测试块**跳过**（不计为端到端通过）；30 个 AST 直调测试
+  与 A 的 R2 语言测试均过。旧 75 + A 新增测试全过。
+- 待 B 合入 main 后第二次 merge，确认 E2E 8/8 真正执行并通过，再填写正式端到端结果。
 
 ## 7. 预集成 run_cells 探针脚本（临时副本 target/c-int，未提交）
 
