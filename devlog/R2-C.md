@@ -321,6 +321,9 @@ moon 生成的 `src/core/pkg.generated.mbti`。
 正式合并后会把等价用例整理进 `src/core/tests_r2_numeric.mbt`（或由 lead 的集成测试覆盖）。
 探针中 `e2e_ok` 要求 run_cells 无错误并返回首值；`e2e_err` 要求恰好一个错误。
 第一组 11 个测试 + 第二组 4 个测试 = 15 个，在 §6.1 的临时副本中全部通过。
+（A 的 `tests_r2_lang.mbt` 随后要求 `abs` 保留整数类型，C 已据此改为 `abs[-3]`→`VInt(3)`；
+下面探针中的 abs 断言已同步为最终语义。另：`min[a]`（a 为 B 的 VArray）经数组统一单位
+后显示 m，探针断言为 0.3 m。）
 
 ### 7.1 zz_c_e2e.mbt（11 tests）
 ```moonbit
@@ -345,7 +348,8 @@ fn e2e_err(src : String) -> Diagnostic {
 }
 
 test "E2E math" {
-  assert_true(r2c_close(match e2e_ok("abs[-3]") { VReal(x) => x; _ => abort("abs") }, 3.0, 1.0e-12))
+  // abs 保留整数：A 的 R2 绝对值测试要求 VInt；正式用例按 VInt 断言
+  assert_eq(match e2e_ok("abs[-3]") { VInt(x) => x; _ => abort("abs") }, 3L)
   assert_true(r2c_close(match e2e_ok("||-3|| + ||-2||") { VReal(x) => x; _ => abort("bars") }, 5.0, 1.0e-12))
   assert_eq(match e2e_ok("min[{1,2,3}]") { VInt(i) => i; _ => abort("min") }, 1L)
   let mm = match e2e_ok("max[2 m, 300 cm]") { VMeasure(m) => m; _ => abort("max") }
@@ -641,12 +645,13 @@ test "E2E2 arrays and min/max/abs broadcast" {
     VArray(a) => {
       assert_eq(a.data.length(), 3)
       assert_eq(a.shape, [3])
-      let v0 = match a.data[0] { VReal(x) => x; _ => abort("abs0") }
-      let v1 = match a.data[1] { VReal(x) => x; _ => abort("abs1") }
-      let v2 = match a.data[2] { VReal(x) => x; _ => abort("abs2") }
-      assert_true(r2c_close(v0, 1.0, 1.0e-12))
-      assert_true(r2c_close(v1, 2.0, 1.0e-12))
-      assert_true(r2c_close(v2, 3.0, 1.0e-12))
+      // abs 保留整数（VInt）；实数输入返回 VReal
+      let v0 = match a.data[0] { VInt(x) => x; _ => abort("abs0") }
+      let v1 = match a.data[1] { VInt(x) => x; _ => abort("abs1") }
+      let v2 = match a.data[2] { VInt(x) => x; _ => abort("abs2") }
+      assert_eq(v0, 1L)
+      assert_eq(v1, 2L)
+      assert_eq(v2, 3L)
     }
     _ => abort("abs[a] 应返回 VArray")
   }

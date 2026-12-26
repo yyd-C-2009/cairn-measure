@@ -84,7 +84,7 @@ test "R2C 数学: 新函数数值(sin/cos/tan/反三角/ln/exp/abs/e)" {
     ("ln", "exp[1]", 1.0),
     ("exp", "0", 1.0),
     ("exp", "1", 2.718281828459045),
-    ("abs", "0-3", 3.0),
+    ("abs", "0-3.0", 3.0),
     ("sin", "pi/2", 1.0),
     ("cos", "pi", -1.0),
   ]
@@ -168,8 +168,17 @@ test "R2C 数学: abs 保留单位与源;0 处不可导明确报错" {
   assert_eq(e.code, "domain")
   // 0 且无不确定度 → 0
   match r2c_math_src("abs", ["0"]) {
-    Ok(VReal(x)) => assert_true(x == 0.0)
-    _ => abort("abs[0] 应为 0")
+    Ok(VInt(x)) => assert_eq(x, 0L)
+    _ => abort("abs[0] 应为整数 0")
+  }
+  // 整数 abs 保留 VInt；实数 abs 保留 VReal
+  match r2c_math_src("abs", ["0-3"]) {
+    Ok(VInt(x)) => assert_eq(x, 3L)
+    _ => abort("abs[-3] 应为 VInt(3)")
+  }
+  match r2c_math_src("abs", ["0-3.5"]) {
+    Ok(VReal(x)) => assert_true(r2c_close(x, 3.5, 0.0))
+    _ => abort("abs[-3.5] 应为 VReal(3.5)")
   }
 }
 

@@ -256,7 +256,18 @@ fn r2c_math_apply(
       )
     }
     VMeasure(m) => r2c_math_measure(ctx, fname, m, span)
-    VInt(i) => r2c_math_real(ctx, fname, i.to_double(), span)
+    VInt(i) =>
+      // abs 保留整数类型（A 的 R2 绝对值测试要求 abs[-3]+abs[-2] 为整数 5）；
+      // 其余数学函数与旧行为一致返回 VReal。INT64_MIN 取绝对值溢出 → 退回 VReal。
+      if fname == "abs" {
+        if i == -9223372036854775808L {
+          Ok(VReal(d_abs(i.to_double())))
+        } else {
+          Ok(VInt(if i < 0L { -i } else { i }))
+        }
+      } else {
+        r2c_math_real(ctx, fname, i.to_double(), span)
+      }
     VReal(d) => r2c_math_real(ctx, fname, d, span)
     VFormula(_) =>
       Err(ctx_diag(ctx, "params", span, "公式名不能参与运算", ""))
