@@ -312,14 +312,23 @@ fn r21_read_curve_zoom(
       for cell_id, jv in m {
         match jv {
           @json.Json::Array(arr) =>
-            if arr.length() >= 2 {
+            if arr.length() == 2 {
               match (arr[0], arr[1]) {
                 (@json.Json::Number(lo, ..), @json.Json::Number(hi, ..)) =>
                   if lo.is_finite() && hi.is_finite() && hi > lo {
                     out[cell_id] = (lo, hi)
+                  } else {
+                    return Err(
+                      "curveZoom." + cell_id + " 需要有限且 lo < hi 的数值",
+                    )
                   }
-                _ => ()
+                _ =>
+                  return Err(
+                    "curveZoom." + cell_id + " 必须是 [lo, hi] 数值数组",
+                  )
               }
+            } else {
+              return Err("curveZoom." + cell_id + " 必须是 [lo, hi] 数值数组")
             }
           _ => return Err("curveZoom." + cell_id + " 必须是 [lo, hi] 数值数组")
         }
