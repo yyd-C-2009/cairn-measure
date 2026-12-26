@@ -12,7 +12,7 @@
  *  - Tab 或鼠标点击接受(mousedown preventDefault 保持焦点);Esc 收起;回车不拦截。
  *  - 中文输入法 composition 期间不弹、不拦截(Tab/Enter/Esc/方向键全让路)。
  */
-import { BUILTIN_DOCS, BUILTIN_NAMES, KEYWORD_DOCS, KEYWORD_NAMES } from "./r2-interactions.mjs";
+import { BUILTIN_DOCS, BUILTIN_NAMES, KEYWORD_DOCS, KEYWORD_NAMES } from "./analysis.mjs";
 
 /* 旧接口兼容:BUILTINS / builtinNames 仍导出(含 R2 新内置名)。 */
 export const BUILTINS = {};

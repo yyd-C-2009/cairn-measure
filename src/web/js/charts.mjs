@@ -34,7 +34,7 @@ import {
   sanitizeStyle,
   sanitizeMarker,
   buildFigureExportModel,
-} from "./r2-figure.mjs";
+} from "./export-model.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PAD = { l: 68, r: 26, t: 50, b: 58 };

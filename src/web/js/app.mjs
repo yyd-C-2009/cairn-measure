@@ -27,20 +27,20 @@ import {
   identifierAt,
   maskSource,
   lineAtOffset,
-} from "./r2-interactions.mjs";
+} from "./analysis.mjs";
 import {
   renderTable,
   normalizeTableUISettings,
   normalizeTableUI,
   buildTableLatexRequest,
-} from "./r2-table.mjs";
+} from "./table-view.mjs";
 import {
   renderScatter,
   normalizeScatterUISettings,
   normalizeScatterUI,
-} from "./r2-scatter.mjs";
+} from "./charts.mjs";
 // R2.1 标签 / 引用 / 图注:纯逻辑与 DOM 渲染统一由 r2-refs 提供(page 不重复实现引用规则)。
-import * as R from "./r2-refs.mjs";
+import * as R from "./refs.mjs";
 
 /* ================= 小工具 ================= */
 

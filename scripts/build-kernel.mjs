@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 构建 MoonBit 内核到 web/js/kernel.js(CONTRACT §5 的 window.CairnMeasure)。
+// 构建 MoonBit 内核到 src/web/js/kernel.js(CONTRACT §5 的 window.CairnMeasure)。
 // 用法:node scripts/build-kernel.mjs [--debug]
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync } from "node:fs";
@@ -48,7 +48,7 @@ const adapter = [
   "",
 ].join("\n");
 
-const out = join(root, "web", "js", "kernel.js");
+const out = join(root, "src", "web", "js", "kernel.js");
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, bundle + adapter, "utf8");
 console.log("wrote", out, `(${(bundle.length + adapter.length)} bytes)`);
