@@ -287,6 +287,7 @@ fn lx_expr(e : Expr) -> String {
       b.to_string()
     }
     ETable(node, _) => "\\text{table}[\{lx_escape(node.domain_text)}]"
+    EString(s, _) => "\\text" + "{" + lx_escape(s) + "}"
     _ => "\\text{?}"
   }
 }

@@ -37,6 +37,8 @@ priv enum Expr {
   // params 按序为参数名;解构形式由解析器展平为名字列表。
   // 求值由 B 在筛选/索引处绑定 params 后对 body 调 eval_expr;独立求值报 params。
   EArrow(Array[String], Expr, Span)
+  // ---- R2.1 追加:字符串字面量(仅作 label/ref 的名称实参;独立求值报 params) ----
+  EString(String, Span)
 }
 
 ///|
@@ -80,6 +82,7 @@ fn span_of(e : Expr) -> Span {
     EProperty(_, _, s) => s
     ETable(_, s) => s
     EArrow(_, _, s) => s
+    EString(_, s) => s
   }
 }
 

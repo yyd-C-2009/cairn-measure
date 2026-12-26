@@ -129,7 +129,12 @@ fn is_builtin_func_name(s : String) -> Bool {
   ascii_eq_ci(s, "exp") ||
   ascii_eq_ci(s, "abs") ||
   ascii_eq_ci(s, "min") ||
-  ascii_eq_ci(s, "max")
+  ascii_eq_ci(s, "max") ||
+  // R2.1:标签/引用/连续曲线内置入口
+  ascii_eq_ci(s, "label") ||
+  ascii_eq_ci(s, "ref") ||
+  ascii_eq_ci(s, "plot") ||
+  ascii_eq_ci(s, "curve")
 }
 
 ///|
@@ -1156,6 +1161,7 @@ fn parse_primary(p : PSt) -> Result[Expr, Diagnostic] {
   match t.tok {
     TInt(v, txt) => after_number(p, t, v.to_double(), txt, true)
     TReal(v, txt) => after_number(p, t, v, txt, false)
+    TString(s) => Ok(EString(s, tok_span(t)))
     TIdent(name, marker) => {
       if marker {
         return Err(
@@ -1943,6 +1949,7 @@ fn expr_to_src(e : Expr) -> String {
   match e {
     ELitInt(_, t, _) => t
     ELitReal(_, t, _) => t
+    EString(s, _) => "\"" + s + "\""
     EMeasure(_, sig, ct, st, atoms, _, _) => {
       let mut s = ct
       match sig {

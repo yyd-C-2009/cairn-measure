@@ -11,6 +11,7 @@
 priv enum Tok {
   TInt(Int64, String) // 值、原文
   TReal(Double, String) // 值、原文
+  TString(String) // R2.1 字符串字面量:仅用于 label["名", …] / ref["名"] 的标签名
   TIdent(String, Bool) // 名称(形参标记已剥离)、是否形参标记
   TPlus
   TMinus
@@ -299,6 +300,23 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
       match lex_ident(st, cell, tl, tc, gap, us) {
         Err(d) => return Err(d)
         Ok(tk) => toks.push(tk)
+      }
+      continue
+    }
+    if cp == 0x22 {
+      // R2.1 字符串字面量(双引号;支持 \" \\ \n \t \r 转义)
+      match lex_string(st, cell, tl, tc) {
+        Err(d) => return Err(d)
+        Ok(s) =>
+          toks.push({
+            tok: TString(s),
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
       }
       continue
     }
@@ -775,6 +793,104 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
     }
   }
   Ok(toks)
+}
+
+///|
+/// R2.1 字符串字面量:双引号包裹;标签名/引用名不允许跨行。
+/// 支持 \" \\ \n \t \r;其它转义报语法错误。列按码点计。
+fn lex_string(
+  st : LexSt,
+  cell : String,
+  tl : Int32,
+  tc : Int32,
+) -> Result[String, Diagnostic] {
+  // 调用时 st.pos 指向开引号
+  st.pos += 1
+  st.col += 1
+  let b = StringBuilder()
+  while true {
+    let cp = lex_peek_cp(st)
+    if cp < 0 {
+      return Err(
+        lex_diag(
+          cell,
+          "syntax",
+          tl,
+          tc,
+          st.col,
+          "字符串缺少结束引号",
+          "标签名写在双引号里,如 label[\"obs\", 表达式] 或 ref[\"obs\"]",
+        ),
+      )
+    }
+    if cp == 0x22 {
+      st.pos += 1
+      st.col += 1
+      return Ok(b.to_string())
+    }
+    if cp == 0x0A || cp == 0x0D {
+      return Err(
+        lex_diag(
+          cell,
+          "syntax",
+          tl,
+          tc,
+          st.col,
+          "字符串不能跨行",
+          "标签名不能包含换行;请把名称写在一行内",
+        ),
+      )
+    }
+    if cp == 0x5C {
+      // 反斜杠转义
+      st.pos += 1
+      st.col += 1
+      let esc = lex_peek_cp(st)
+      if esc < 0 {
+        return Err(
+          lex_diag(
+            cell,
+            "syntax",
+            tl,
+            tc,
+            st.col,
+            "字符串缺少结束引号",
+            "",
+          ),
+        )
+      }
+      let ch = match esc {
+        0x22 => "\""
+        0x5C => "\\"
+        0x6E => "\n"
+        0x74 => "\t"
+        0x72 => "\r"
+        _ =>
+          return Err(
+            lex_diag(
+              cell,
+              "syntax",
+              tl,
+              tc,
+              st.col + 1,
+              "不支持的字符串转义:\"\\" +
+              st.src[st.pos:st.pos + lex_cp_width(esc)].to_owned() +
+              "\"",
+              "可用转义:\\\" \\\\ \\n \\t \\r;标签名通常不需要转义",
+            ),
+          )
+      }
+      b.write_string(ch)
+      st.pos += lex_cp_width(esc)
+      st.col += 1
+      continue
+    }
+    let w = lex_cp_width(cp)
+    b.write_string(st.src[st.pos:st.pos + w].to_owned())
+    st.pos += w
+    st.col += 1
+  }
+  Ok("")
 }
 
 ///|
