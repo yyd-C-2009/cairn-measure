@@ -724,6 +724,18 @@ try {
   });
   ok("源码注释失效 chip 重绑 → 源文/textarea 改写为 观测表、chip 图 1 有效(新标签目标是 c_fit 图表)、绑定新 id(运行成功)", reSrcIdle && rebind2.src.includes('ref["观测表"]') && rebind2.ta === rebind2.src && rebind2.chips[0].ok === "1" && rebind2.chips[0].text === "图 1" && rebind2.bind[0].labelId === newObsId, JSON.stringify({ src: rebind2.src.slice(0, 70), chips: rebind2.chips.slice(0, 2), bind: rebind2.bind.slice(0, 2) }));
 
+  // 其余两个图注(c_model/c_poles)里的旧 观测表 引用也重绑到新标签,确保整篇导出/重开全部可解析
+  for (const capCell of ["c_model", "c_poles"]) {
+    await page.locator(`section.cell[data-cell-id="${capCell}"] .r2-caption-preview .r2-ref-chip.invalid`).first().click();
+    await page.waitForTimeout(250);
+    await page.locator(".r2-rebind-select").selectOption(newObsId);
+    await page.locator(".r2-rebind-ok").click();
+    await page.waitForTimeout(600);
+    await waitIdle();
+  }
+  const allChipsAfterRebind = await page.evaluate(() => Array.from(document.querySelectorAll(".r2-caption-preview .r2-ref-chip, .r2-comment-refs .r2-ref-chip")).map((c) => ({ ok: c.getAttribute("data-ref-ok"), text: c.textContent, name: c.getAttribute("data-ref-name") })));
+  ok("重绑 c_model/c_poles 图注旧引用后:所有图注/正文/注释 chip 均有效(观测表→图 1)", allChipsAfterRebind.length >= 20 && allChipsAfterRebind.every((c) => c.ok === "1"), JSON.stringify(allChipsAfterRebind.filter((c) => c.ok !== "1")));
+
   // 孤儿(失效)标签:给图表新增一个临时 UI 图层并加图层标签,再移除该图层 → 标签目标失效(孤立)
   await openDetails("c_fit");
   await fitCell.locator(".r2-curve-add-expr").fill("0.25*t");
@@ -797,10 +809,15 @@ try {
    * 7. 重排单元格 → 编号随文档顺序变化(图 1/图 2 互换),标签 ID 不变
    * ===================================================================== */
   console.log("\n[7] 重排编号");
-  const fitCell2 = page.locator('section.cell[data-cell-id="c_fit"]');
-  await fitCell2.scrollIntoViewIfNeeded();
-  await fitCell2.hover();
-  await fitCell2.locator(".cell-actions button", { hasText: "↓" }).click();
+  // 把独立的 c_plot(图 1 · wave)上移三行到最前 → 图表顺序 c_plot(图 1)、c_fit(图 2)、c_model(图 3)、c_poles(图 4)。
+  // (不能把 c_model 移到 c_fit 前:c_model 的 curve[ref["fit"]] 是前向计算引用,会报错——这是内核正确行为。)
+  const plotCellR = page.locator('section.cell[data-cell-id="c_plot"]');
+  await plotCellR.scrollIntoViewIfNeeded();
+  for (let k = 0; k < 3; k++) {
+    await plotCellR.hover();
+    await plotCellR.locator(".cell-actions button", { hasText: "↑" }).click();
+    await page.waitForTimeout(420);
+  }
   const reordOk = await until(async () => {
     try {
       const t = (await import("/js/page.mjs")).__test;
@@ -808,9 +825,9 @@ try {
       const n = t.state.projectLabels;
       const num = t.computeRefNumbering();
       const g = (id) => (num && typeof num.get === "function" ? num.get(id) : num[id]);
-      return t.state.running === null && t.state.lastRunOk === true && ids.indexOf("c_fit") > ids.indexOf("c_fitline") && g("lbl_fit") && g("lbl_fit").text === "图 2" && g("lbl_model") && g("lbl_model").text === "图 1" && g("lbl_layer_fit") && g("lbl_layer_fit").text === "图 2 · 拟合主曲线";
+      return t.state.running === null && t.state.lastRunOk === true && ids.indexOf("c_plot") < ids.indexOf("c_fit") && g("lbl_wave") && g("lbl_wave").text === "图 1" && g("lbl_fit") && g("lbl_fit").text === "图 2" && g("lbl_model") && g("lbl_model").text === "图 3" && g("lbl_layer_fit") && g("lbl_layer_fit").text === "图 2 · 拟合主曲线";
     } catch (e) { return false; }
-  }, 40000, "reorder down");
+  }, 40000, "reorder up");
   await page.waitForTimeout(700);
   const reord = await page.evaluate(() => ({
     order: Array.from(document.querySelectorAll("section.cell")).map((s) => s.getAttribute("data-cell-id")),
@@ -819,24 +836,28 @@ try {
     fitCap: Array.from(document.querySelectorAll('section.cell[data-cell-id="c_fit"] .r2-caption-preview .r2-ref-chip')).map((c) => c.textContent),
     note: Array.from(document.querySelectorAll('section.cell[data-cell-id="c_note_data"] .r2-ref-chip')).map((c) => c.textContent),
   }));
-  ok("把 c_fit 下移一行:图序号互换(fit→图 2,model→图 1),图层标签→图 2 · 拟合主曲线", reordOk && reord.order.indexOf("c_fit") > reord.order.indexOf("c_fitline"), JSON.stringify({ order: reord.order.slice(3, 9) }));
-  ok("重排后表注 chip 同步:[图 2, 图 1](fit 变图 2,model 变图 1)", eq(reord.obsChips, ["图 2", "图 1"]), JSON.stringify(reord.obsChips));
-  ok("c_model 图注 chips 变为 [表 1, 图 2, 图 3];c_fit 图层 chip 变为 图 2 · 拟合主曲线", eq(reord.modelCap, ["表 1", "图 2", "图 3"]) && eq(reord.fitCap, ["表 1", "公式 1", "图 2 · 拟合主曲线"]) && reord.note[0] === "表 1" && reord.note[1] === "图 2" && reord.note[2] === "图 1", JSON.stringify({ m: reord.modelCap, f: reord.fitCap, n: reord.note }));
+  // c_plot 变图 1、c_fit 变图 2、c_model 变图 3、c_poles 图 4;同一图上多个标签(观测表/fit/拟合结果)都显示新图号;表号不变(表 1)。
+  ok("把 c_plot 上移三行:图号 wave→图 1、fit→图 2、model→图 3,图层标签→图 2 · 拟合主曲线,标签 id 不变", reordOk && reord.order.indexOf("c_plot") < reord.order.indexOf("c_fit"), JSON.stringify({ order: reord.order.slice(3, 10) }));
+  ok("重排后表注 chip 同步:[图 2, 图 3](fit 变图 2,model 变图 3)", eq(reord.obsChips, ["图 2", "图 3"]), JSON.stringify(reord.obsChips));
+  ok("c_model 图注 chips 变 [图 2, 图 2, 图 1];c_fit 图注变 [图 2, 公式 1, 图 2 · 拟合主曲线, 图 2];正文 chips 变 [图 2, 图 2, 图 3, 图 2 · 拟合主曲线]", eq(reord.modelCap, ["图 2", "图 2", "图 1"]) && eq(reord.fitCap, ["图 2", "公式 1", "图 2 · 拟合主曲线", "图 2"]) && reord.note[0] === "图 2" && reord.note[1] === "图 2" && reord.note[2] === "图 3" && reord.note[3] === "图 2 · 拟合主曲线", JSON.stringify({ m: reord.modelCap, f: reord.fitCap, n: reord.note }));
   // 移回
-  await fitCell2.hover();
-  await fitCell2.locator(".cell-actions button", { hasText: "↑" }).click();
+  for (let k = 0; k < 3; k++) {
+    await plotCellR.hover();
+    await plotCellR.locator(".cell-actions button", { hasText: "↓" }).click();
+    await page.waitForTimeout(420);
+  }
   const backOk = await until(async () => {
     try {
       const t = (await import("/js/page.mjs")).__test;
       const ids = t.state.cells.map((c) => c.id);
       const num = t.computeRefNumbering();
       const g = (id) => (num && typeof num.get === "function" ? num.get(id) : num[id]);
-      return t.state.running === null && t.state.lastRunOk === true && ids.indexOf("c_fit") < ids.indexOf("c_fitline") && g("lbl_fit").text === "图 1" && g("lbl_model").text === "图 2";
+      return t.state.running === null && t.state.lastRunOk === true && ids.indexOf("c_plot") > ids.indexOf("c_model") && g("lbl_fit").text === "图 1" && g("lbl_model").text === "图 2" && g("lbl_wave").text === "图 3";
     } catch (e) { return false; }
-  }, 40000, "reorder up");
+  }, 40000, "reorder back");
   await page.waitForTimeout(600);
   const backChips = await page.evaluate(() => ({ obs: Array.from(document.querySelectorAll('section.cell[data-cell-id="c_obs"] .r2-caption-preview .r2-ref-chip')).map((c) => c.textContent), fit: Array.from(document.querySelectorAll('section.cell[data-cell-id="c_fit"] .r2-caption-preview .r2-ref-chip')).map((c) => c.textContent) }));
-  ok("移回原序:编号恢复(表注 [图 1, 图 2],c_fit 图层 图 1 · 拟合主曲线)", backOk && eq(backChips.obs, ["图 1", "图 2"]) && eq(backChips.fit, ["表 1", "公式 1", "图 1 · 拟合主曲线"]), JSON.stringify(backChips));
+  ok("移回原序:编号恢复(表注 [图 1, 图 2],c_fit 图注 [图 1, 公式 1, 图 1 · 拟合主曲线, 图 1])", backOk && eq(backChips.obs, ["图 1", "图 2"]) && eq(backChips.fit, ["图 1", "公式 1", "图 1 · 拟合主曲线", "图 1"]), JSON.stringify(backChips));
 
   /* =====================================================================
    * 8. 导出:TikZ 复制 / .tex 下载 / 整篇 LaTeX 复制 + 下载
@@ -876,7 +897,7 @@ try {
   const capFirst = wholeTex.indexOf("\\caption") >= 0 && wholeTex.indexOf("\\caption") < wholeTex.indexOf("\\label", wholeTex.indexOf("\\begin{figure}"));
   ok("caption 在 label 之前;正文/图注 ref 被替换为 \\ref/\\hyperref", capFirst && !/ref\[\\"/.test(wholeTex) && /\\ref\{/.test(wholeTex), JSON.stringify({ capFirst, hasRef: /\\ref\{/.test(wholeTex) }));
   ok("整篇正文含两个注释/正文块(数据见/公式定义见)与中文标题", wholeTex.includes("数据见") && wholeTex.includes("拟合主曲线") && wholeTex.includes("Cairn Measure R2.1"), "body");
-  ok("整篇无未解析占位 ?? 残留", !/\[\?\?\]|表~?\?\?|图~?\?\?/.test(wholeTex) && !/ref\[/.test(wholeTex));
+  ok("整篇无未解析占位 ?? 残留、无原始 ref[\"…\"] 文本(合法 \\hyperref[ 不算)", !/\?\?/.test(wholeTex) && !/ref\[\\?"/.test(wholeTex) && !/ref\['/.test(wholeTex));
 
   // c_model TikZ 复制 + .tex 下载 + C 面板 整篇 LaTeX
   const modelCell2 = page.locator('section.cell[data-cell-id="c_model"]');
@@ -943,18 +964,25 @@ try {
   await page.locator("#btnTasks").click();
   await page.waitForTimeout(200);
   const oldTaskId = preReload.taskId;
+  await page.evaluate((v) => { window.__preTaskId = v; }, oldTaskId);
   await page.locator('.menu-item', { hasText: "复制为新实验" }).click();
   const dupTaskOk = await until(async () => {
     try {
       const t = (await import("/js/page.mjs")).__test;
-      return !!t.state.taskId && t.state.taskId !== oldTaskId && t.state.running === null && t.state.cells.length === 10 && t.state.lastRunOk === true;
+      return !!t.state.taskId && t.state.taskId !== window.__preTaskId && t.state.cells.length === 10;
     } catch (e) { return false; }
   }, 45000, "duplicateTask");
   await page.waitForTimeout(1000);
-  await waitIdle();
+  const dupRunOk = await until(async () => {
+    try {
+      const t = (await import("/js/page.mjs")).__test;
+      const c = (id) => t.state.cells.find((x) => x.id === id);
+      return t.state.running === null && t.state.lastRunOk === true && c("c_fit").result && c("c_model").result && c("c_plot").result && c("c_fit").result.curves && c("c_fit").result.curves.length === 2;
+    } catch (e) { return false; }
+  }, 45000, "duplicate run");
   await page.waitForTimeout(700);
   const dupState = await stateSummary();
-  ok("复制任务:新 taskId、标题含「副本」", dupTaskOk && /副本/.test(dupState.title) && dupState.taskId !== oldTaskId, JSON.stringify({ t: dupState.title, id: dupState.taskId }));
+  ok("复制任务:新 taskId、标题含「副本」,新任务跑完且 c_fit 2 曲线", dupTaskOk && dupRunOk && /副本/.test(dupState.title) && dupState.taskId !== oldTaskId, JSON.stringify({ t: dupState.title, id: dupState.taskId }));
   ok("复制任务保留:D 标签(含 id/目标/来源)/图注/refBindings 全部一致", eq(dupState.labels, preReload.labels) && eq(dupState.captions, preReload.captions) && eq(dupState.bindings, preReload.bindings), JSON.stringify({ l: dupState.labels.length, c: Object.keys(dupState.captions).length }));
   ok("复制任务保留:图层 u_1," + keptLayerId + " 且 c_fit 曲线 2 条均 ok", await page.evaluate(async () => { const t = (await import("/js/page.mjs")).__test; const c = t.state.cells.find((x) => x.id === "c_fit"); return t.state.projectSettings.scatterUI.c_fit.layers.length === 2 && c.result.curves.length === 2 && c.result.curves.every((cv) => cv.state === "ok"); }));
   const dupChips = await page.evaluate(() => Array.from(document.querySelectorAll(".r2-caption-preview .r2-ref-chip")).map((c) => ({ cell: c.closest(".r2-caption")?.getAttribute("data-cell-id"), text: c.textContent, ok: c.getAttribute("data-ref-ok") })));
@@ -973,7 +1001,7 @@ try {
   await page.locator("#btnInsert").click();
   await page.waitForTimeout(200);
   const ins = await page.evaluate(() => Array.from(document.querySelectorAll("#menuLayer .menu-item")).map((b) => b.textContent));
-  ok("插入菜单含「插入 plot 连续曲线」(保留旧表格/散点入口)", ins.some((x) => /plot/.test(x)) && ins.some((x) => /表格/.test(x)) && ins.length >= 6, JSON.stringify(ins));
+  ok("插入菜单含「插入 plot 连续曲线」(保留旧表格/散点入口,共 5 项)", ins.some((x) => /plot/.test(x)) && ins.some((x) => /表格/.test(x)) && ins.some((x) => /手动逐点/.test(x)) && ins.some((x) => /公式模式/.test(x)) && ins.some((x) => /表格数据源/.test(x)) && ins.length === 5, JSON.stringify(ins));
   await page.locator("#menuLayer .menu-item", { hasText: "plot" }).click();
   const plotInsOk = await until(async () => {
     try {
