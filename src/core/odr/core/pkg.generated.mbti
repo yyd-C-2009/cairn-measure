@@ -1,0 +1,68 @@
+// Generated file, DON'T EDIT IT
+package "yangyiding/cairn-measure/src/core/odr/core"
+
+// Values
+pub fn dasum(Int32, FixedArray[Double], Int32, xoff? : Int32) -> Double
+
+pub fn daxpy(Int32, Double, FixedArray[Double], Int32, FixedArray[Double], Int32, xoff? : Int32, yoff? : Int32) -> Unit
+
+pub fn dchex(FixedArray[Double], Int32, Int32, Int32, Int32, FixedArray[Double], FixedArray[Double], Int32, z? : FixedArray[Double]?, ldz? : Int32, nz? : Int32) -> Unit
+
+pub fn dcopy(Int32, FixedArray[Double], Int32, FixedArray[Double], Int32, xoff? : Int32, yoff? : Int32) -> Unit
+
+pub fn ddot(Int32, FixedArray[Double], Int32, FixedArray[Double], Int32, xoff? : Int32, yoff? : Int32) -> Double
+
+pub fn dnrm2(Int32, FixedArray[Double], Int32, xoff? : Int32) -> Double
+
+pub fn dpodi(FixedArray[Double], Int32, Int32) -> Unit
+
+pub fn dqrdc(FixedArray[Double], Int32, Int32, Int32, FixedArray[Double], FixedArray[Int32], FixedArray[Double], Int32) -> Unit
+
+pub fn dqrsl(FixedArray[Double], Int32, Int32, Int32, FixedArray[Double], FixedArray[Double], FixedArray[Double], FixedArray[Double], FixedArray[Double], FixedArray[Double], FixedArray[Double], Int32) -> Int32
+
+pub fn drot(Int32, FixedArray[Double], Int32, FixedArray[Double], Int32, Double, Double, xoff? : Int32, yoff? : Int32) -> Unit
+
+pub fn drotg(Double, Double) -> Givens
+
+pub fn dscal(Int32, Double, FixedArray[Double], Int32, xoff? : Int32) -> Unit
+
+pub fn dswap(Int32, FixedArray[Double], Int32, FixedArray[Double], Int32, xoff? : Int32, yoff? : Int32) -> Unit
+
+pub fn dtrco(FixedArray[Double], Int32, Int32, lower? : Bool) -> CondEst
+
+pub fn dtrsl(FixedArray[Double], Int32, Int32, FixedArray[Double], lower? : Bool, trans? : Bool) -> Int32
+
+pub fn epsmac() -> Double
+
+pub fn qr_apply_q(FixedArray[Double], Int32, Int32, Int32, FixedArray[Double], FixedArray[Double]) -> FixedArray[Double]
+
+pub fn qr_apply_qt(FixedArray[Double], Int32, Int32, Int32, FixedArray[Double], FixedArray[Double]) -> FixedArray[Double]
+
+pub fn qr_lsq(FixedArray[Double], Int32, Int32, Int32, FixedArray[Double], FixedArray[Double]) -> (FixedArray[Double], FixedArray[Double], Int32)
+
+pub fn qr_rank_drop(FixedArray[Double], Int32, Int32, FixedArray[Int32], FixedArray[Double], FixedArray[Double], z? : FixedArray[Double]?, ldz? : Int32, nz? : Int32, epsfcn~ : Double) -> RankInfo
+
+// Errors
+
+// Types and methods
+pub(all) struct CondEst {
+  rcond : Double
+  z : FixedArray[Double]
+}
+
+pub(all) struct Givens {
+  r : Double
+  z : Double
+  c : Double
+  s : Double
+}
+
+pub(all) struct RankInfo {
+  kp : Int32
+  irank : Int32
+  rcond : Double
+}
+
+// Type aliases
+
+// Traits

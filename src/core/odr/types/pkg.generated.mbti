@@ -1,0 +1,151 @@
+// Generated file, DON'T EDIT IT
+package "yangyiding/cairn-measure/src/core/odr/types"
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) enum DiffMode {
+  Forward
+  Central
+}
+
+pub(all) enum FitError {
+  EmptyData
+  LengthMismatch(String)
+  InvalidWeights(String)
+  NonFiniteInput(String)
+  InvalidBounds(String)
+  InfeasibleBeta0(String)
+  InvalidOption(String)
+  InvalidMask(String)
+  ModelFailure(String)
+}
+pub fn FitError::message(Self) -> String
+
+pub(all) struct FitResult {
+  beta : Array[Double]
+  delta : Array[Double]
+  eps : Array[Double]
+  xplusd : Array[Double]
+  yest : Array[Double]
+  sum_square : Double
+  sum_square_delta : Double
+  sum_square_eps : Double
+  niter : Int32
+  nfev : Int32
+  njev : Int32
+  stop : StopReason
+  info : Int32
+  success : Bool
+  rank : Int32?
+  res_var : Double?
+  cov_beta : Array[Double]?
+  sd_beta : Array[Double]?
+  stats_note : String?
+  trace : Array[IterRecord]?
+}
+
+pub(all) struct IterRecord {
+  iter : Int32
+  sum_square : Double
+  snorm : Double?
+}
+
+pub(all) struct Options {
+  sstol : Double?
+  partol : Double?
+  maxit : Int32
+  taufac : Double
+  stpmin : Double
+  diff_mode : DiffMode
+  jac_beta : ((Double, FixedArray[Double], FixedArray[Double]) -> Unit)?
+  jac_x : ((Double, FixedArray[Double]) -> Double)?
+  delta0 : VecSpec?
+  fix_beta : FixedArray[Bool]?
+  fix_x : FixedArray[Bool]?
+  lower_beta : VecSpec?
+  upper_beta : VecSpec?
+  weight_x : VecSpec?
+  weight_y : VecSpec?
+  sigma_x : VecSpec?
+  sigma_y : VecSpec?
+  trace : Bool
+}
+pub fn Options::default_options() -> Self
+
+pub(all) struct Problem {
+  n : Int32
+  p : Int32
+  beta0 : FixedArray[Double]
+  x : FixedArray[Double]
+  y : FixedArray[Double]
+  wx : FixedArray[Double]
+  wy : FixedArray[Double]
+  model : (Double, FixedArray[Double]) -> Double
+  jacb : (FixedArray[Double], FixedArray[Double], FixedArray[Double]) -> Unit
+  jacd : (FixedArray[Double], FixedArray[Double], FixedArray[Double]) -> Unit
+  xfree : FixedArray[Bool]
+  bfree : FixedArray[Bool]
+  lower : FixedArray[Double]
+  upper : FixedArray[Double]
+  delta0 : FixedArray[Double]?
+  opts : Options
+}
+
+pub(all) struct SolverOutcome {
+  has_finite : Bool
+  beta : FixedArray[Double]
+  delta : FixedArray[Double]
+  eps : FixedArray[Double]
+  xplusd : FixedArray[Double]
+  yest : FixedArray[Double]
+  sum_square : Double
+  sum_square_delta : Double
+  sum_square_eps : Double
+  niter : Int32
+  nfev : Int32
+  njev : Int32
+  stop : StopReason
+  jacb_final : FixedArray[Double]?
+  jacd_final : FixedArray[Double]?
+  rank : Int32?
+  vcv_r : FixedArray[Double]?
+  vcv_jpvt : FixedArray[Int32]?
+  vcv_kp : Int32?
+  trace : Array[IterRecord]?
+}
+
+pub(all) enum StopCondition {
+  SumSquares
+  Parameters
+  SumSquaresAndParameters
+  IterationLimit
+}
+
+pub(all) struct StopReason {
+  condition : StopCondition
+  rank_deficient : Bool
+  model_rejected : Bool
+  derivatives_questionable : Bool
+  numerical_error : Bool
+}
+pub fn StopReason::message(Self) -> String
+pub fn StopReason::to_info(Self) -> Int32
+
+#alias(BoundsSpec)
+#alias(WeightSpec)
+pub(all) enum VecSpec {
+  Scalar(Double)
+  Vec(FixedArray[Double])
+}
+
+// Type aliases
+pub type JacBetaFn = (Double, FixedArray[Double], FixedArray[Double]) -> Unit
+
+pub type JacXFn = (Double, FixedArray[Double]) -> Double
+
+pub type ModelFn = (Double, FixedArray[Double]) -> Double
+
+// Traits

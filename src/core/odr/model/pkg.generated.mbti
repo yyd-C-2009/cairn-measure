@@ -1,0 +1,30 @@
+// Generated file, DON'T EDIT IT
+package "yangyiding/cairn-measure/src/core/odr/model"
+
+import {
+  "yangyiding/cairn-measure/src/core/odr/types",
+}
+
+// Values
+pub fn prepare_problem((Double, FixedArray[Double]) -> Double, Array[Double], Array[Double], Array[Double], @types.Options) -> Result[@types.Problem, @types.FitError]
+
+pub fn scale_beta(FixedArray[Double], FixedArray[Double]) -> Unit
+
+pub fn scale_delta(FixedArray[Double], FixedArray[Double]) -> Unit
+
+pub fn statistics(@types.Problem, @types.SolverOutcome) -> Stats
+
+// Errors
+
+// Types and methods
+pub(all) struct Stats {
+  rank : Int32?
+  res_var : Double?
+  cov_beta : FixedArray[Double]?
+  sd_beta : FixedArray[Double]?
+  note : String?
+}
+
+// Type aliases
+
+// Traits

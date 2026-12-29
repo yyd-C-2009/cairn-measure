@@ -158,6 +158,8 @@ pub fn r2c_linear_analyze(Array[Array[Double]], Array[Double], Int32, Int32, Dou
 
 pub fn r2c_lstsq_qr(Array[Array[Double]], Array[Double], Int32, Int32) -> Array[Double]?
 
+pub fn r2c_qr_pivoted_cov(Array[Array[Double]], Int32, Int32) -> (Int32, Array[Array[Double]]?)
+
 pub fn solve_real_roots(Array[Double]) -> SolveResult
 
 pub fn trig_cos(Double) -> Double

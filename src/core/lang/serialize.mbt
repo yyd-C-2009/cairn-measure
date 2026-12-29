@@ -299,6 +299,10 @@ pub fn value_to_json(v : Value) -> @json.Json {
         Some(v) => obj["sampledWindowHi"] = @json.Json::number(v)
         None => obj["sampledWindowHi"] = @json.Json::null()
       }
+      match c.fitnl {
+        Some(fi) => obj["fitnl"] = b_fitnl_json(fi)
+        None => obj["fitnl"] = @json.Json::null()
+      }
       match c.fit {
         Some(fi) => {
           let fo : Map[String, @json.Json] = Map([])
@@ -520,4 +524,98 @@ pub fn value_debug(v : Value) -> String {
     }
     VRef(h) => "ref[\"" + h.name + "\"]"
   }
+}
+
+///|
+fn b_fitnl_doubles(a : Array[Double]) -> @json.Json {
+  let arr : Array[@json.Json] = []
+  for x in a {
+    arr.push(@json.Json::number(x))
+  }
+  @json.Json::array(arr)
+}
+
+///|
+fn b_fitnl_doubles_opt(a : Array[Double]?) -> @json.Json {
+  match a {
+    Some(v) => b_fitnl_doubles(v)
+    None => @json.Json::null()
+  }
+}
+
+///|
+fn b_fitnl_num_opt(d : Double?) -> @json.Json {
+  match d {
+    Some(v) => @json.Json::number(v)
+    None => @json.Json::null()
+  }
+}
+
+///|
+fn b_fitnl_json(fi : FitNlInfo) -> @json.Json {
+  let obj : Map[String, @json.Json] = Map([])
+  obj["modelName"] = @json.Json::string(fi.model_name)
+  obj["modelFormula"] = @json.Json::string(fi.model_formula)
+  obj["xParam"] = @json.Json::string(fi.x_param)
+  obj["errorModel"] = @json.Json::string(fi.error_model)
+  obj["weightMode"] = @json.Json::string(fi.weight_mode)
+  obj["effectivePoints"] = @json.Json::number(
+    fi.effective_points.to_double(),
+  )
+  obj["skippedPoints"] = @json.Json::number(fi.skipped_points.to_double())
+  let skipped : Array[@json.Json] = []
+  for s in fi.skipped {
+    skipped.push(@json.Json::string(s))
+  }
+  obj["skipped"] = @json.Json::array(skipped)
+  obj["groupCount"] = @json.Json::number(fi.group_count.to_double())
+  let params : Array[@json.Json] = []
+  for p in fi.params {
+    let po : Map[String, @json.Json] = Map([])
+    po["name"] = @json.Json::string(p.name)
+    po["base"] = @json.Json::string(p.base)
+    po["group"] = @json.Json::number(p.group.to_double())
+    po["shared"] = @json.Json::boolean(p.shared)
+    po["fixed"] = @json.Json::boolean(p.fixed)
+    po["value"] = @json.Json::number(p.value)
+    po["unit"] = @json.Json::string(p.unit)
+    po["lower"] = b_fitnl_num_opt(p.lower)
+    po["upper"] = b_fitnl_num_opt(p.upper)
+    po["atBound"] = @json.Json::string(p.at_bound)
+    po["se"] = b_fitnl_num_opt(p.se)
+    params.push(@json.Json::object(po))
+  }
+  obj["params"] = @json.Json::array(params)
+  obj["predicted"] = b_fitnl_doubles(fi.predicted)
+  obj["residuals"] = b_fitnl_doubles(fi.residuals)
+  obj["weightedResiduals"] = b_fitnl_doubles(fi.weighted_residuals)
+  obj["xValues"] = b_fitnl_doubles(fi.x_values)
+  obj["yValues"] = b_fitnl_doubles(fi.y_values)
+  obj["xCorrected"] = b_fitnl_doubles_opt(fi.x_corrected)
+  obj["residualX"] = b_fitnl_doubles(fi.residual_x)
+  obj["residualY"] = b_fitnl_doubles(fi.residual_y)
+  obj["dof"] = @json.Json::number(fi.dof.to_double())
+  obj["chiSquare"] = @json.Json::number(fi.chi_square)
+  obj["reducedChiSquare"] = b_fitnl_num_opt(fi.reduced_chi_square)
+  obj["rss"] = @json.Json::number(fi.rss)
+  match fi.covariance {
+    Some(cov) => {
+      let rows : Array[@json.Json] = []
+      for row in cov {
+        rows.push(b_fitnl_doubles(row))
+      }
+      obj["covariance"] = @json.Json::array(rows)
+    }
+    None => obj["covariance"] = @json.Json::null()
+  }
+  obj["covarianceNote"] = @json.Json::string(fi.covariance_note)
+  obj["rank"] = @json.Json::number(fi.rank.to_double())
+  obj["status"] = @json.Json::string(fi.status)
+  obj["message"] = @json.Json::string(fi.message)
+  obj["iterations"] = @json.Json::number(fi.iterations.to_double())
+  obj["intervalLo"] = @json.Json::number(fi.interval_lo)
+  obj["intervalHi"] = @json.Json::number(fi.interval_hi)
+  obj["xUnit"] = @json.Json::string(fi.x_unit)
+  obj["yUnit"] = @json.Json::string(fi.y_unit)
+  @json.Json::object(obj)
 }

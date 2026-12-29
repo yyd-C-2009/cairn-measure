@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "yangyiding/cairn-measure/src/core/odr/api"
+
+import {
+  "yangyiding/cairn-measure/src/core/odr/types",
+}
+
+// Values
+pub fn fit((Double, FixedArray[Double]) -> Double, Array[Double], Array[Double], Array[Double], options? : @types.Options) -> Result[@types.FitResult, @types.FitError]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

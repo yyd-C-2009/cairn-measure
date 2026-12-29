@@ -1430,6 +1430,7 @@ fn fg_chart_with(
     sampled_window_lo,
     sampled_window_hi,
    fit: chart.fit,
+   fitnl: chart.fitnl,
   }
 }
 
@@ -1583,6 +1584,7 @@ fn r2_eval_plot(
       sampled_window_lo: win_lo,
       sampled_window_hi: win_hi,
       fit: None,
+      fitnl: None,
     }),
   )
 }
@@ -1764,6 +1766,7 @@ fn r2_eval_curve_chart(
       sampled_window_lo: win_lo,
       sampled_window_hi: win_hi,
       fit: None,
+      fitnl: None,
     }),
   )
 }

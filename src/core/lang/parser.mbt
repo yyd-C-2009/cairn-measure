@@ -124,7 +124,9 @@ fn is_builtin_func_name(s : String) -> Bool {
   ascii_eq_ci(s, "label") ||
   ascii_eq_ci(s, "ref") ||
   ascii_eq_ci(s, "plot") ||
-  ascii_eq_ci(s, "curve")
+  ascii_eq_ci(s, "curve") ||
+  ascii_eq_ci(s, "fitnl") ||
+  ascii_eq_ci(s, "fitpred")
 }
 
 ///|

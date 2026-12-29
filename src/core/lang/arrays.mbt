@@ -924,7 +924,16 @@ fn r2_eval_property(
                   "",
                 ),
               )
-            _ => r2_prop_unknown(ctx, property, span)
+            _ =>
+              match v {
+                VChart(ch) =>
+                  match fitnl_property_opt(ctx, ch, property, span) {
+                    Ok(Some(val)) => Ok(val)
+                    Ok(None) => r2_prop_unknown(ctx, property, span)
+                    Err(d) => Err(d)
+                  }
+                _ => r2_prop_unknown(ctx, property, span)
+              }
           }
         None =>
           match ctx.env.get(name) {
@@ -960,12 +969,11 @@ fn r2_eval_property(
               "先把数组赋给变量,如 a = {…} 后写 a.clear",
             ),
           )
-        "len" | "shape" =>
+        _ =>
           match eval_expr(ctx, base, scope) {
             Err(d) => Err(d)
             Ok(v) => r2_property_read(ctx, v, property, span)
           }
-        _ => r2_prop_unknown(ctx, property, span)
       }
   }
 }
@@ -982,7 +990,16 @@ fn r2_property_on(
     "len" => r2_prop_len(ctx, v, name, span)
     "shape" => r2_prop_shape(ctx, v, name, span)
     "clear" => r2_prop_clear(ctx, name, v, span)
-    _ => r2_prop_unknown(ctx, property, span)
+    _ =>
+      match v {
+        VChart(ch) =>
+          match fitnl_property_opt(ctx, ch, property, span) {
+            Ok(Some(val)) => Ok(val)
+            Ok(None) => r2_prop_unknown(ctx, property, span)
+            Err(d) => Err(d)
+          }
+        _ => r2_prop_unknown(ctx, property, span)
+      }
   }
 }
 
@@ -996,7 +1013,16 @@ fn r2_property_read(
   match property {
     "len" => r2_prop_len(ctx, v, "该值", span)
     "shape" => r2_prop_shape(ctx, v, "该值", span)
-    _ => r2_prop_unknown(ctx, property, span)
+    _ =>
+      match v {
+        VChart(ch) =>
+          match fitnl_property_opt(ctx, ch, property, span) {
+            Ok(Some(val)) => Ok(val)
+            Ok(None) => r2_prop_unknown(ctx, property, span)
+            Err(d) => Err(d)
+          }
+        _ => r2_prop_unknown(ctx, property, span)
+      }
   }
 }
 

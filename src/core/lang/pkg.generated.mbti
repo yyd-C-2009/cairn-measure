@@ -172,6 +172,8 @@ pub fn r2c_linear_analyze(Array[Array[Double]], Array[Double], Int32, Int32, Dou
 
 pub fn r2c_lstsq_qr(Array[Array[Double]], Array[Double], Int32, Int32) -> Array[Double]?
 
+pub fn r2c_qr_pivoted_cov(Array[Array[Double]], Int32, Int32) -> (Int32, Array[Array[Double]]?)
+
 pub fn run_cells(Array[CellInput]) -> RunOutcome
 
 pub fn run_cells_ext(Array[CellInput], RunOptions) -> RunOutcome
@@ -263,6 +265,7 @@ pub(all) struct ChartData {
   sampled_window_lo : Double?
   sampled_window_hi : Double?
   fit : FitInfo?
+  fitnl : FitNlInfo?
 }
 
 pub(all) struct ChartPoint {
@@ -338,6 +341,58 @@ pub(all) struct FitInfo {
   interval_hi : Double
   x_unit : String
   y_unit : String
+}
+
+pub(all) struct FitNlInfo {
+  model_name : String
+  model_formula : String
+  x_param : String
+  error_model : String
+  weight_mode : String
+  effective_points : Int32
+  skipped_points : Int32
+  skipped : Array[String]
+  group_count : Int32
+  params : Array[FitParamInfo]
+  predicted : Array[Double]
+  residuals : Array[Double]
+  weighted_residuals : Array[Double]
+  x_values : Array[Double]
+  y_values : Array[Double]
+  x_corrected : Array[Double]?
+  residual_x : Array[Double]
+  residual_y : Array[Double]
+  x_atoms : Array[@numeric.UnitAtom]
+  y_atoms : Array[@numeric.UnitAtom]
+  dof : Int32
+  chi_square : Double
+  reduced_chi_square : Double?
+  rss : Double
+  covariance : Array[Array[Double]]?
+  covariance_note : String
+  rank : Int32
+  status : String
+  message : String
+  iterations : Int32
+  interval_lo : Double
+  interval_hi : Double
+  x_unit : String
+  y_unit : String
+}
+
+pub(all) struct FitParamInfo {
+  name : String
+  base : String
+  group : Int32
+  shared : Bool
+  fixed : Bool
+  value : Double
+  unit : String
+  unit_atoms : Array[@numeric.UnitAtom]
+  lower : Double?
+  upper : Double?
+  at_bound : String
+  se : Double?
 }
 
 pub(all) struct FormulaSig {

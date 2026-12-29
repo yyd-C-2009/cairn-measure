@@ -123,6 +123,10 @@ pub using @lang {type DisplayState}
 
 pub using @lang {type FitInfo}
 
+pub using @lang {type FitNlInfo}
+
+pub using @lang {type FitParamInfo}
+
 pub using @lang {type FormulaSig}
 
 pub using @lang {type IterItem}

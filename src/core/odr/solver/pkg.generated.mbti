@@ -1,0 +1,17 @@
+// Generated file, DON'T EDIT IT
+package "yangyiding/cairn-measure/src/core/odr/solver"
+
+import {
+  "yangyiding/cairn-measure/src/core/odr/types",
+}
+
+// Values
+pub fn solve(@types.Problem) -> @types.SolverOutcome
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

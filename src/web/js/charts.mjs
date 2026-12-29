@@ -665,6 +665,7 @@ export function computeScatterModel(data, rawUI, tableResults) {
 
   // ---- R2.1:散点样式 / 曲线合并 / 参数域 / 图例 / 警告 ----
   model.fit = d.fit && typeof d.fit === "object" ? d.fit : null;
+  model.fitnl = d.fitnl && typeof d.fitnl === "object" ? d.fitnl : null;
   model.scatterLegend = typeof ui.legend === "string" && ui.legend.trim() !== "" ? ui.legend.trim() : SCATTER_DEFAULT_LEGEND;
   model.scatterColor = sanitizeColor(ui.scatterColor, SCATTER_DEFAULT_COLOR);
   model.scatterMarker = sanitizeMarker(ui.scatterMarker, SCATTER_DEFAULT_MARKER);
@@ -1168,7 +1169,7 @@ export function renderScatter(host, opts) {
 
   /** R2.1 曲线面板:曲线列表 + “添加函数” + 域/采样窗口提示 + 散点图例/颜色/标记 + 禁用原因。 */
   function buildCurvePanel(m) {
-    if (!m.curveUI && m.curves.length === 0) return null;
+    if (!m.curveUI && m.curves.length === 0 && !m.fitnl) return null;
     const panel = el("div", "r2-curve-panel");
     panel.setAttribute("data-can-curve", m.canCurve ? "1" : "0");
     panel.setAttribute("data-curve-count", String(m.curves.length));
@@ -1186,7 +1187,39 @@ export function renderScatter(host, opts) {
       head.appendChild(dEl);
     }
    // ---- R2.2 OLS 拟合结果与操作(等价代码 fit[ref["标签"], 次数]) ----
-   if (m.fit) {
+   if (m.fitnl) {
+    const f = m.fitnl;
+    const ps = Array.isArray(f.params) ? f.params : [];
+    const terms = ps.map((p) => {
+      let s = String(p.name || p.base || "?") + "=" + fmtCurveNum(Number(p.value));
+      if (p.unit) s += " " + p.unit;
+      if (p.fixed) s += " [固定]";
+      else if (p.se !== null && p.se !== undefined) s += " ± " + fmtCurveNum(Number(p.se));
+      if (p.atBound) s += " [触界:" + String(p.atBound) + "]";
+      return s;
+    });
+    const wm = String(f.weightMode || "");
+    const wmText = wm === "absolute" ? "已知绝对噪声" : (wm === "relative" ? "相对权重" : (wm === "equal" ? "等权(相对)" : wm));
+    const em = f.errorModel === "xy" ? "双轴 ODR" : "仅 y 误差";
+    const parts = [
+      "非线性加权拟合(" + em + " · " + wmText + "): " + terms.join(", "),
+      "有效点 " + String(f.effectivePoints == null ? "?" : f.effectivePoints) +
+        " · 跳过 " + String(f.skippedPoints == null ? "0" : f.skippedPoints) +
+        " · 自由度 " + String(f.dof == null ? "?" : f.dof) +
+        " · 卡方=" + fmtCurveNum(Number(f.chiSquare)) +
+        (f.reducedChiSquare !== null && f.reducedChiSquare !== undefined ? " · 约化卡方=" + fmtCurveNum(Number(f.reducedChiSquare)) : ""),
+    ];
+    if (f.covarianceNote) parts.push(String(f.covarianceNote));
+    if (f.message) parts.push(String(f.message));
+    if (f.status && f.status !== "ok") parts.push("状态:" + String(f.status));
+    const fbox = el("div", "r2-fitnl-summary", parts.join(" · "));
+    fbox.dataset.fitnlStatus = String(f.status || "");
+    fbox.dataset.fitnlWeight = wm;
+    fbox.dataset.fitnlDof = String(f.dof == null ? "" : f.dof);
+    fbox.dataset.fitnlChi2 = String(f.chiSquare == null ? "" : f.chiSquare);
+    panel.appendChild(fbox);
+  }
+  if (m.fit) {
      const f = m.fit;
      const coef = Array.isArray(f.coefficients) ? f.coefficients : [];
      const units = Array.isArray(f.coefficientUnits) ? f.coefficientUnits : [];
@@ -1498,6 +1531,52 @@ export function renderScatter(host, opts) {
     }
     panel.appendChild(list);
     return panel;
+  }
+
+  function buildFitnlResidualPlot(m) {
+    const f = m.fitnl;
+    const xs = Array.isArray(f.residualX) ? f.residualX.map(Number) : [];
+    const ys = Array.isArray(f.residualY) ? f.residualY.map(Number) : [];
+    const n = Math.min(xs.length, ys.length);
+    const wrap = el("div", "r2-fitnl-residual");
+    wrap.setAttribute("data-residual-count", String(n));
+    wrap.appendChild(el("div", "r2-fitnl-residual-title",
+      "残差子图(观测 − 拟合)" + (m.yUnit ? " · 单位 " + m.yUnit : "")));
+    if (!n) return wrap;
+    let xmin = xs[0], xmax = xs[0];
+    let ymin = 0, ymax = 0;
+    for (let i = 0; i < n; i++) {
+      if (isFinite(xs[i])) { if (xs[i] < xmin) xmin = xs[i]; if (xs[i] > xmax) xmax = xs[i]; }
+      if (isFinite(ys[i])) { if (ys[i] < ymin) ymin = ys[i]; if (ys[i] > ymax) ymax = ys[i]; }
+    }
+    if (ymin > 0) ymin = 0;
+    if (ymax < 0) ymax = 0;
+    if (ymax === ymin) { ymax += 1; ymin -= 1; }
+    const w = 700, h = 180, pl = 56, pr = 16, pt = 12, pb = 30;
+    const pw = w - pl - pr, ph = h - pt - pb;
+    const sx = (x) => pl + (xmax === xmin ? 0.5 : (x - xmin) / (xmax - xmin)) * pw;
+    const sy = (y) => pt + (1 - (y - ymin) / (ymax - ymin)) * ph;
+    const svg = svgEl("svg", {
+      class: "r2-fitnl-residual-svg",
+      viewBox: "0 0 " + w + " " + h,
+      width: w,
+      height: h,
+      role: "img",
+      "aria-label": "拟合残差子图,共 " + n + " 点",
+    });
+    svg.appendChild(svgEl("rect", { x: pl, y: pt, width: pw, height: ph, fill: "#fbfcfe", stroke: "#c9d3df", "stroke-width": 1 }));
+    const y0 = sy(0);
+    svg.appendChild(svgEl("line", { x1: pl, y1: y0, x2: pl + pw, y2: y0, stroke: "#94a3b8", "stroke-width": 1, "stroke-dasharray": "4 3" }));
+    svg.appendChild(svgEl("text", { x: pl - 4, y: pt + 9, "text-anchor": "end", "font-size": "10", fill: "#64748b" }, fmtCurveNum(ymax)));
+    svg.appendChild(svgEl("text", { x: pl - 4, y: pt + ph, "text-anchor": "end", "font-size": "10", fill: "#64748b" }, fmtCurveNum(ymin)));
+    svg.appendChild(svgEl("text", { x: pl, y: h - 8, "font-size": "10", fill: "#64748b" }, fmtCurveNum(xmin)));
+    svg.appendChild(svgEl("text", { x: pl + pw, y: h - 8, "text-anchor": "end", "font-size": "10", fill: "#64748b" }, fmtCurveNum(xmax)));
+    for (let i = 0; i < n; i++) {
+      if (!isFinite(xs[i]) || !isFinite(ys[i])) continue;
+      svg.appendChild(svgEl("circle", { cx: sx(xs[i]), cy: sy(ys[i]), r: 3, fill: "#dc2626", class: "r2-fitnl-resid-point" }));
+    }
+    wrap.appendChild(svg);
+    return wrap;
   }
 
   function build() {
@@ -1821,6 +1900,7 @@ export function renderScatter(host, opts) {
     const svg = buildSvg(model);
     plotHost.appendChild(svg);
     root.appendChild(plotHost);
+   if (model.fitnl) root.appendChild(buildFitnlResidualPlot(model));
 
     // ---------- 悬停信息 ----------
     const info = el("div", "r2-scatter-info");

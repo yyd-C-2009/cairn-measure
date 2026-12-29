@@ -98,4 +98,5 @@ pub using @numeric {
   r2c_gauss_solve_square,
   r2c_cond_estimate,
   r2c_lstsq_qr,
+  r2c_qr_pivoted_cov,
 }

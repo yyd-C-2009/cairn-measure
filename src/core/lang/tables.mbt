@@ -1741,6 +1741,7 @@ fn r2_build_manual_chart(
       sampled_window_lo: None,
       sampled_window_hi: None,
       fit: None,
+      fitnl: None,
     }),
   )
 }
@@ -2111,6 +2112,7 @@ fn r2_eval_formula_scatter(
       sampled_window_lo: None,
       sampled_window_hi: None,
       fit: None,
+      fitnl: None,
     }),
   )
 }

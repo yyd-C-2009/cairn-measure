@@ -468,3 +468,186 @@ pub fn r2c_lstsq_qr(
   }
   Some(x)
 }
+
+///|
+/// 列主元 Householder QR(列均衡)用于拟合协方差与秩诊断。
+/// 返回 (秩, 协方差?)：秩满且 m>=n 时协方差为 (AᵀA)⁻¹(原始列顺序)；
+/// 秩亏、m<n 或数值失败时协方差为 None。不形成法方程，不显式求逆 A，
+/// 只回代上三角 R 后按 R⁻¹R⁻ᵀ 计算。
+pub fn r2c_qr_pivoted_cov(
+  a_in : Array[Array[Double]],
+  m : Int,
+  n : Int,
+) -> (Int, Array[Array[Double]]?) {
+  if n == 0 {
+    return (0, Some([]))
+  }
+  let r : Array[Array[Double]] = []
+  for i in 0..<m {
+    r.push(a_in[i].copy())
+  }
+  let scale : Array[Double] = Array::make(n, 1.0)
+  for j in 0..<n {
+    let mut s = 0.0
+    for i in 0..<m {
+      s = s + r[i][j] * r[i][j]
+    }
+    let nm = s.sqrt()
+    if !d_finite(nm) {
+      return (0, None)
+    }
+    if nm > 0.0 {
+      scale[j] = 1.0 / nm
+    } else {
+      scale[j] = 0.0
+    }
+  }
+  for j in 0..<n {
+    for i in 0..<m {
+      r[i][j] = r[i][j] * scale[j]
+    }
+  }
+  let perm : Array[Int] = Array::make(n, 0)
+  for j in 0..<n {
+    perm[j] = j
+  }
+  let kk = if m < n { m } else { n }
+  for k in 0..<kk {
+    let mut p = k
+    let mut maxn2 = 0.0
+    for j in k..<n {
+      let c = perm[j]
+      let mut s = 0.0
+      for i in k..<m {
+        s = s + r[i][c] * r[i][c]
+      }
+      if s > maxn2 {
+        maxn2 = s
+        p = j
+      }
+    }
+    if !(maxn2 > 0.0) {
+      break
+    }
+    if p != k {
+      let tp = perm[k]
+      perm[k] = perm[p]
+      perm[p] = tp
+    }
+    let c = perm[k]
+    let mut norm2 = 0.0
+    for i in k..<m {
+      norm2 = norm2 + r[i][c] * r[i][c]
+    }
+    let s = norm2.sqrt()
+    if !d_finite(s) || s == 0.0 {
+      break
+    }
+    let alpha = if r[k][c] >= 0.0 { -s } else { s }
+    let v : Array[Double] = Array::make(m, 0.0)
+    v[k] = r[k][c] - alpha
+    for i in (k + 1)..<m {
+      v[i] = r[i][c]
+    }
+    let mut vn2 = 0.0
+    for i in k..<m {
+      vn2 = vn2 + v[i] * v[i]
+    }
+    if vn2 == 0.0 {
+      continue
+    }
+    let beta = 2.0 / vn2
+    for j in k..<n {
+      let cj = perm[j]
+      let mut dot = 0.0
+      for i in k..<m {
+        dot = dot + v[i] * r[i][cj]
+      }
+      let f = beta * dot
+      for i in k..<m {
+        r[i][cj] = r[i][cj] - f * v[i]
+      }
+    }
+    r[k][c] = alpha
+    for i in (k + 1)..<m {
+      r[i][c] = 0.0
+    }
+  }
+  let mut maxdiag = 0.0
+  for k in 0..<kk {
+    let d = d_abs(r[k][perm[k]])
+    if d > maxdiag {
+      maxdiag = d
+    }
+  }
+  if !(maxdiag > 0.0) {
+    return (0, None)
+  }
+  let tol = 1.0e-10 * maxdiag
+  let mut rank = 0
+  for k in 0..<kk {
+    if d_abs(r[k][perm[k]]) > tol {
+      rank = rank + 1
+    }
+  }
+  if rank < n {
+    return (rank, None)
+  }
+  // 上三角 R(按主元列顺序)的逆 R⁻¹
+  let rinv : Array[Array[Double]] = []
+  for i in 0..<n {
+    rinv.push(Array::make(n, 0.0))
+  }
+  for j in 0..<n {
+    let x : Array[Double] = Array::make(n, 0.0)
+    let mut i = n - 1
+    while i >= 0 {
+      let mut sum = if i == j { 1.0 } else { 0.0 }
+      for l in (i + 1)..<n {
+        sum = sum - r[i][perm[l]] * x[l]
+      }
+      let diag = r[i][perm[i]]
+      if !(d_abs(diag) > 1.0e-300) {
+        return (rank, None)
+      }
+      let v = sum / diag
+      if !d_finite(v) {
+        return (rank, None)
+      }
+      x[i] = v
+      i = i - 1
+    }
+    for i in 0..<n {
+      rinv[i][j] = x[i]
+    }
+  }
+  let covp : Array[Array[Double]] = []
+  for i in 0..<n {
+    covp.push(Array::make(n, 0.0))
+  }
+  for i in 0..<n {
+    for j in 0..<n {
+      let mut s = 0.0
+      for k in 0..<n {
+        s = s + rinv[i][k] * rinv[j][k]
+      }
+      covp[i][j] = s
+    }
+  }
+  let cov : Array[Array[Double]] = []
+  for i in 0..<n {
+    cov.push(Array::make(n, 0.0))
+  }
+  for i in 0..<n {
+    for j in 0..<n {
+      let oi = perm[i]
+      let oj = perm[j]
+      let v = covp[i][j] * scale[oi] * scale[oj]
+      if !d_finite(v) {
+        return (rank, None)
+      }
+      cov[oi][oj] = v
+    }
+  }
+  (rank, Some(cov))
+}

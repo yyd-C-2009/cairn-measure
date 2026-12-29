@@ -1355,3 +1355,32 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
   .context-input { width: 68px; }
   .context-input.wide { width: 110px; }
 }
+
+/* R3.0 fitnl 摘要与残差子图 */
+.r2-fitnl-summary {
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 1px solid #d7e0ea;
+  border-radius: 6px;
+  background: #f7fbff;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #1e293b;
+}
+.r2-fitnl-residual {
+  margin: 6px 0 2px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 4px 6px;
+}
+.r2-fitnl-residual-title {
+  font-size: 12px;
+  color: #475569;
+  margin-bottom: 2px;
+}
+.r2-fitnl-residual-svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}

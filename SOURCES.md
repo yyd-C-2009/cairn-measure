@@ -21,3 +21,14 @@
 - MoonBit 工具链(moon/moonc,0.1.20261218)与标准库 moonbitlang/core:构建与运行环境,
   随内核以 Apache-2.0 发布其许可文本由上游维护;本仓库不内嵌其源码副本。
 - Web 页面仅使用原生 HTML/CSS/JS,不引入第三方运行时依赖。
+
+## R3.0 引入的第三方源码
+
+- **MoonODR 0.1**(本地 `C:\workspace\Projects\moonodr`,MIT License,Copyright (c) 2026 MoonODR contributors):
+  复制其非测试源码到 `src/core/odr/`(types/core/model/solver/api 五个包),并按本仓库模块名
+  `yangyiding/cairn-measure/src/core/odr/...` 改写 `moon.pkg` 依赖;不保留对本地路径的构建依赖。
+  保留 MIT 许可全文于 `src/core/odr/LICENSE`,上游声明于 `src/core/odr/THIRD_PARTY_NOTICES.md`。
+  它是对 ODRPACK95 v3.5.1(tag `v3.5.1`,commit `68dbeffff4275bd7b9053c504a7d53bf4f9a5cb9`)
+  显式加权正交距离回归核心的 MoonBit 子集翻译;原版 ODRPACK95 公有领域,Hugo Vale 的现代化
+  修改为 MIT。本仓库仅用其 `@api.fit` 处理双轴误差 ODR;仅 y 误差的加权 LM 由本项目自行实现,
+  未复制其测试、样例或上游 Fortran/BLAS 源文本。

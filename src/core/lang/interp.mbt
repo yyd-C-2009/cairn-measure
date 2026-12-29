@@ -886,6 +886,12 @@ fn eval_call(
       Err(d) => Err(d)
     }
   }
+  if ascii_eq_ci(name, "fitnl") {
+    return fit_eval_fitnl(ctx, args, span, scope)
+  }
+  if ascii_eq_ci(name, "fitpred") {
+    return fit_eval_fitpred(ctx, args, span, scope)
+  }
   if ascii_eq_ci(name, "fit") {
     if args.length() != 2 {
       return Err(

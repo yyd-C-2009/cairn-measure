@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "language": "0.1",
+  "id": "fitnl",
+  "title": "R3.0 非线性加权拟合 · 指数衰减模型",
+  "revision": 1,
+  "cells": [
+    { "id": "c_model", "source": "F[t] := A*exp[-k*t]+B" },
+    { "id": "c_t", "source": "t = {0 s, 1 s, 2 s, 3 s, 4 s, 5 s, 6 s, 7 s, 8 s, 9 s, 10 s}" },
+    { "id": "c_kt", "source": "kt = 0.4 s^-1" },
+    { "id": "c_y", "source": "y = 3*exp[-kt*t]+2" },
+    { "id": "c_fit", "source": "r = fitnl[F, t, y, {2, 0.2, 1}, \"params=A,k,B\"]" },
+    { "id": "c_pred", "source": "fitpred[ref[\"fitnl\"], 11 s]" },
+    { "id": "c_predarr", "source": "fitpred[r, {0 s, 5 s, 10 s}]" },
+    { "id": "c_A", "source": "r.A" },
+    { "id": "c_k", "source": "r.k" },
+    { "id": "c_B", "source": "r.B" },
+    { "id": "c_dof", "source": "r.dof" },
+    { "id": "c_chi2", "source": "r.chi2" },
+    { "id": "c_se", "source": "r.se" },
+    { "id": "c_cov", "source": "r.cov" },
+    { "id": "c_resid", "source": "r.resid" },
+    { "id": "c_note", "source": "# 拟合结果见 ref[\"fitnl\"]；参数 A、k、B 已写回环境可直接引用。" }
+  ],
+  "settings": { "uncertaintyDigits": 2, "notation": "auto", "docModelVersion": 2 },
+  "labels": [
+    { "id": "lbl_fitnl", "name": "fitnl", "target": { "cellId": "c_fit", "kind": "chart" }, "origin": "editor" }
+  ],
+  "captions": {
+    "c_fit": "图注：指数衰减模型 A*exp[-k t]+B 的加权非线性最小二乘拟合；下方为残差子图，参数与卡方见后续单元格。"
+  },
+  "refBindings": {
+    "src:c_note": [{ "name": "fitnl", "labelId": "lbl_fitnl" }],
+    "caption:c_fit": [{ "name": "fitnl", "labelId": "lbl_fitnl" }]
+  },
+  "view": { "cell": null, "cursor": 0, "scroll": 0 }
+}

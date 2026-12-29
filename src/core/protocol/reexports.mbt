@@ -22,6 +22,8 @@ pub using @lang {
   type TableData,
   type ChartPoint,
   type FitInfo,
+  type FitParamInfo,
+  type FitNlInfo,
   type ChartData,
   type TableLatexOptions,
   type CurvePoint,

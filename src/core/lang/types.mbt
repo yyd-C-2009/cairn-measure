@@ -288,6 +288,7 @@ pub(all) struct ChartData {
   sampled_window_lo : Double?
   sampled_window_hi : Double?
   fit : FitInfo? // R2.2:OLS 拟合元数据(非拟合图为 None)
+  fitnl : FitNlInfo? // R3.0:非线性加权拟合 / 双轴 ODR 元数据
 }
 
 ///|
@@ -462,4 +463,62 @@ pub(all) struct SolutionData {
   residual : Double?
   iterations : Int32
   message : String
+}
+
+///|
+/// R3.0 非线性加权拟合的单个参数(可带组/共享/固定/上下界)。
+/// value、lower、upper、se 均以规范单位存储;unit 为显示单位串。
+pub(all) struct FitParamInfo {
+  name : String
+  base : String
+  group : Int32
+  shared : Bool
+  fixed : Bool
+  value : Double
+  unit : String
+  unit_atoms : Array[UnitAtom]
+  lower : Double?
+  upper : Double?
+  at_bound : String
+  se : Double?
+}
+
+///|
+/// R3.0 非线性加权最小二乘 / 双轴 ODR 结果元数据(与 ChartData.fitnl 一同序列化)。
+/// 数组使用规范单位;residual_x/residual_y 为残差子图坐标(轴显示单位)。
+pub(all) struct FitNlInfo {
+  model_name : String
+  model_formula : String
+  x_param : String
+  error_model : String // "y" | "xy"
+  weight_mode : String // "absolute" | "relative" | "equal"
+  effective_points : Int32
+  skipped_points : Int32
+  skipped : Array[String]
+  group_count : Int32
+  params : Array[FitParamInfo]
+  predicted : Array[Double]
+  residuals : Array[Double]
+  weighted_residuals : Array[Double]
+  x_values : Array[Double]
+  y_values : Array[Double]
+  x_corrected : Array[Double]?
+  residual_x : Array[Double]
+  residual_y : Array[Double]
+  x_atoms : Array[UnitAtom]
+  y_atoms : Array[UnitAtom]
+  dof : Int32
+  chi_square : Double
+  reduced_chi_square : Double?
+  rss : Double
+  covariance : Array[Array[Double]]?
+  covariance_note : String
+  rank : Int32
+  status : String
+  message : String
+  iterations : Int32
+  interval_lo : Double
+  interval_hi : Double
+  x_unit : String
+  y_unit : String
 }
