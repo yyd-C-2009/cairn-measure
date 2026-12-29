@@ -228,6 +228,22 @@ pub(all) struct ChartPoint {
 }
 
 ///|
+/// R2.2 OLS 拟合结果元数据(与 ChartData.fit 一同序列化)。
+/// coefficients 为 [c0, c1, ...](y = c0 + c1*x + c2*x^2),单位为轴显示单位。
+pub(all) struct FitInfo {
+  degree : Int32
+  coefficients : Array[Double]
+  coefficient_units : Array[String]
+  effective_points : Int32
+  skipped_points : Int32
+  residual_sum_squares : Double
+  interval_lo : Double
+  interval_hi : Double
+  x_unit : String
+  y_unit : String
+}
+
+///|
 /// 散点图结果。mode = "formula" | "manual"。
 /// 追加字段:
 ///   x_unit/y_unit  首有效点的显示单位(无量纲为 "")
@@ -271,6 +287,7 @@ pub(all) struct ChartData {
   auto_y_max : Double?
   sampled_window_lo : Double?
   sampled_window_hi : Double?
+  fit : FitInfo? // R2.2:OLS 拟合元数据(非拟合图为 None)
 }
 
 ///|

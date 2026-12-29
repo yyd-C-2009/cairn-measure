@@ -40,6 +40,7 @@ import {
 import { axisTicks, fmtTick, toAxisCoord, unitFactor } from "./shared/units.mjs";
 import { downloadBlob } from "./shared/io.mjs";
 import { el } from "./shared/dom.mjs";
+import { patchScatterSource } from "./r22-model.mjs";
 
 // 公开 API 保持:原图表组件导出的单位/轴函数继续从 charts.mjs 可取。
 export { unitFactor, toAxisCoord, axisTicks };
@@ -420,7 +421,7 @@ function buildDomain(d, coreCurves, xParam, chartKind) {
     }
   }
   const hasAny = lo !== null || hi !== null || param !== "" || text !== "" ||
-    chartKind === "plot" || chartKind === "curve";
+    chartKind === "plot" || chartKind === "curve" || chartKind === "fit";
   if (!hasAny) return null;
   let valid = false;
   let reason = "";
@@ -481,10 +482,11 @@ export function computeScatterModel(data, rawUI, tableResults) {
   // R2.1:chartKind 由内核给出("scatter"|"plot"|"curve";旧数据缺省 scatter)。
   let chartKind = "scatter";
   const rawKind = pickField(d, "chartKind", "chart_kind");
-  if (rawKind === "plot" || rawKind === "curve" || rawKind === "scatter") chartKind = rawKind;
+  if (rawKind === "plot" || rawKind === "curve" || rawKind === "fit" || rawKind === "scatter") chartKind = rawKind;
   else if (d.mode === "plot") chartKind = "plot";
   let mode;
   if (chartKind === "plot") mode = "plot";
+  else if (chartKind === "fit") mode = "formula";
   else if (ui.mode === "manual" || ui.mode === "table" || ui.mode === "formula") mode = ui.mode;
   else if (d.mode === "formula" || d.mode === "curve" || chartKind === "curve") mode = "formula";
   else mode = "manual";
@@ -605,7 +607,7 @@ export function computeScatterModel(data, rawUI, tableResults) {
     const yName = dy || d.yLabel || "";
     const xName = dx || d.xLabel || xp || "";
     model.autoTitle = d.title || (yName && xName ? yName + " 对 " + xName : (chartKind === "curve" ? "函数图" : "散点图"));
-    if (d.mode !== "formula" && d.mode !== "curve" && chartKind !== "curve") {
+    if (d.mode !== "formula" && d.mode !== "curve" && chartKind !== "curve" && chartKind !== "fit") {
       model.error = "当前单元格不是公式散点。请把源码写成 scatter[横轴表达式, 纵轴表达式, 变量 in 选集],或切换数据来源。";
     } else {
       const pts = [];
@@ -662,6 +664,7 @@ export function computeScatterModel(data, rawUI, tableResults) {
   }
 
   // ---- R2.1:散点样式 / 曲线合并 / 参数域 / 图例 / 警告 ----
+  model.fit = d.fit && typeof d.fit === "object" ? d.fit : null;
   model.scatterLegend = typeof ui.legend === "string" && ui.legend.trim() !== "" ? ui.legend.trim() : SCATTER_DEFAULT_LEGEND;
   model.scatterColor = sanitizeColor(ui.scatterColor, SCATTER_DEFAULT_COLOR);
   model.scatterMarker = sanitizeMarker(ui.scatterMarker, SCATTER_DEFAULT_MARKER);
@@ -954,6 +957,7 @@ export function renderScatter(host, opts) {
   const toast = typeof o.toast === "function" ? o.toast : () => {};
   const onLayerChange = typeof o.onLayerChange === "function" ? o.onLayerChange : () => {};
   const onZoomRefine = typeof o.onZoomRefine === "function" ? o.onZoomRefine : null;
+  const onSeriesSelect = typeof o.onSeriesSelect === "function" ? o.onSeriesSelect : () => {};
   // 导出元数据:页面可在渲染后通过 handle.setMeta({caption,labelId,labelName,number,refs}) 更新。
   const meta = {
     cellId,
@@ -966,10 +970,22 @@ export function renderScatter(host, opts) {
   };
   let model = null;
   let selectedIndex = -1;
+  let selectedSeriesId = null;
   let dragging = false;
   let hoverCurves = [];
 
   function persist() { onChange(ui); }
+
+  /** R2.2 手动点变化 → 最小改写真实 DSL 中 scatter[...] 的点集(保留 label 包装/注释)。 */
+  function syncManualPointsToSource() {
+    if (typeof o.onSourceChange !== "function" || !model || model.mode !== "manual") return;
+    const pts = livePoints().map((p) => ({ x: Number(p.x), y: Number(p.y) })).filter((p) => isFinite(p.x) && isFinite(p.y));
+    const base = String(o.source || data.source || "");
+    const patched = patchScatterSource(base, { points: pts });
+    if (patched && patched.ok && patched.changed) {
+      try { onSourceChange(patched.source); } catch (e) { /* 忽略 */ }
+    }
+  }
 
   /** 当前预览模型 → figure export model(每次都取最新 model 与 meta)。 */
   function buildExportModelNow(extra) {
@@ -1169,6 +1185,50 @@ export function renderScatter(host, opts) {
       dEl.setAttribute("data-domain-valid", m.domain.valid ? "1" : "0");
       head.appendChild(dEl);
     }
+   // ---- R2.2 OLS 拟合结果与操作(等价代码 fit[ref["标签"], 次数]) ----
+   if (m.fit) {
+     const f = m.fit;
+     const coef = Array.isArray(f.coefficients) ? f.coefficients : [];
+     const units = Array.isArray(f.coefficientUnits) ? f.coefficientUnits : [];
+     const terms = coef.map((v, i) => "c" + i + "=" + fmtCurveNum(Number(v)) + (units[i] ? " " + units[i] : ""));
+     const degText = Number(f.degree) === 1 ? "直线" : "二次多项式";
+     const fbox = el("div", "r2-fit-summary",
+       "OLS " + degText + " 拟合: " + terms.join(", ") +
+       " · 有效点 " + String(f.effectivePoints == null ? "?" : f.effectivePoints) +
+       " · 跳过 " + String(f.skippedPoints == null ? "?" : f.skippedPoints) +
+       " · RSS=" + fmtCurveNum(Number(f.residualSumSquares)) +
+       " · 区间 [" + fmtCurveNum(Number(f.intervalLo)) + ", " + fmtCurveNum(Number(f.intervalHi)) + "]" +
+       (f.xUnit ? " · x 单位 " + f.xUnit : "") + (f.yUnit ? " · y 单位 " + f.yUnit : ""));
+     fbox.dataset.fitDegree = String(f.degree == null ? "" : f.degree);
+     fbox.dataset.fitEffective = String(f.effectivePoints == null ? "" : f.effectivePoints);
+     fbox.dataset.fitSkipped = String(f.skippedPoints == null ? "" : f.skippedPoints);
+     panel.appendChild(fbox);
+   }
+   if (m.chartKind !== "fit" && m.points.length > 0 && typeof o.onAddFit === "function") {
+     const fw = el("div", "r2-fit-add");
+     fw.appendChild(el("span", "r2-field-label", "OLS 拟合"));
+     const degSel = document.createElement("select");
+     degSel.className = "r2-fit-degree";
+     degSel.setAttribute("aria-label", "拟合次数");
+     const o1 = document.createElement("option"); o1.value = "1"; o1.textContent = "直线(1 次)"; degSel.appendChild(o1);
+     const o2 = document.createElement("option"); o2.value = "2"; o2.textContent = "二次多项式"; degSel.appendChild(o2);
+     fw.appendChild(degSel);
+     const fitBtn = document.createElement("button");
+     fitBtn.type = "button";
+     fitBtn.className = "mini-btn primary r2-fit-run";
+     fitBtn.textContent = "拟合";
+     const labelName = String(o.fitLabelName || "");
+     if (!labelName) {
+       fitBtn.disabled = true;
+       fitBtn.title = "先给图形添加标签,才能生成 fit[ref[\"标签\"], 次数] 代码单元格";
+     } else {
+       fitBtn.title = "新增等价代码 fit[ref[\"" + labelName + "\"], n] 并重算(OLS,不标 ODR)";
+       fitBtn.addEventListener("click", () => o.onAddFit(parseInt(degSel.value, 10) || 1));
+     }
+     fw.appendChild(fitBtn);
+     if (!labelName) fw.appendChild(el("span", "r2-fit-hint", "先添加图形标签后拟合"));
+     panel.appendChild(fw);
+   }
     panel.appendChild(head);
     if (m.sampledWindow) {
       // 只作信息展示:采样窗口不改变 domain,也不参与自动范围。
@@ -1221,12 +1281,6 @@ export function renderScatter(host, opts) {
     addWrap.appendChild(ta);
     addWrap.appendChild(addBtn);
     panel.appendChild(addWrap);
-    if (!m.canCurve) {
-      const why = el("div", "r2-curve-disabled-reason", whyText);
-      why.setAttribute("role", "note");
-      why.setAttribute("title", whyText);
-      panel.appendChild(why);
-    }
 
     // ---- 散点图例/颜色/标记(仅在有点时;写入 ui.legend / scatterColor / scatterMarker) ----
     if (m.points.length > 0 && m.chartKind !== "plot") {
@@ -1460,7 +1514,7 @@ export function renderScatter(host, opts) {
     // ---------- 顶栏:数据来源 / 标题 / 视图范围 / 导出 ----------
     const bar = el("div", "r2-scatter-bar");
     // plot[...] 图没有手动/表格/公式数据来源切换:只保留标题/视图/导出。
-    if (model.chartKind !== "plot") {
+    if (model.chartKind !== "plot" && model.chartKind !== "fit") {
       const srcWrap = el("label", "r2-scatter-field");
       srcWrap.appendChild(el("span", "r2-field-label", "数据来源"));
       const srcSel = document.createElement("select");
@@ -1563,9 +1617,6 @@ export function renderScatter(host, opts) {
     if (typeof o.onDownloadTex === "function") {
       viewBar.appendChild(mkBtn("下载 .tex", "下载 .tex", () => { invokeExport("tex"); }, "r2-export-btn r2-export-tex"));
     }
-    if (typeof o.onExportLatex === "function") {
-      viewBar.appendChild(mkBtn("整篇 LaTeX", "整篇 LaTeX", () => { invokeExport("latex"); }, "r2-export-btn r2-export-latex"));
-    }
     root.appendChild(viewBar);
     if (model.rangeError) {
       const warn = el("div", "r2-scatter-warn", model.rangeError);
@@ -1596,10 +1647,10 @@ export function renderScatter(host, opts) {
       const apply = el("button", "mini-btn primary", "应用公式");
       apply.type = "button";
       apply.setAttribute("aria-label", "应用公式");
-      if (model.chartKind === "curve") {
+      if (model.chartKind === "curve" || model.chartKind === "fit") {
         // curve[...] 单元格的源文不是 scatter[...],不能用三字段重写;表达式在源码/曲线面板编辑。
         apply.disabled = true;
-        apply.title = "curve[...] 图继承目标参数与散点;请直接编辑源码,或在下方“添加函数”叠加图层。";
+        apply.title = model.chartKind === "fit" ? "fit[...] 拟合图由目标散点与 OLS 结果生成;请编辑源码中的 fit[ref[\"标签\"], 次数]。" : "curve[...] 图继承目标参数与散点;请直接编辑源码,或在下方“添加函数”叠加图层。";
       } else {
         apply.title = "用这三个字段重写单元格源码 scatter[横轴, 纵轴, 选集] 并重算";
         apply.addEventListener("click", () => {
@@ -1609,9 +1660,11 @@ export function renderScatter(host, opts) {
         });
       }
       fields.appendChild(apply);
-      const hintText = model.chartKind === "curve"
-        ? "curve[...] 图继承目标的参数域、单位与散点;要改横/纵表达式请编辑源码,叠加连续函数用下方“添加函数”。"
-        : "文本等价:scatter[横轴表达式, 纵轴表达式, 变量 in 选集];按同一行键成对求值,缺测/未选中整点跳过。";
+      const hintText = model.chartKind === "fit"
+        ? "fit[ref[\"标签\"], 次数] 从目标图实际散点做 OLS 拟合(不声称 ODR);即使横轴为 x[n] 也可拟合。"
+        : (model.chartKind === "curve"
+          ? "curve[...] 图继承目标的参数域、单位与散点;要改横/纵表达式请编辑源码,叠加连续函数用下方“添加函数”。"
+          : "文本等价:scatter[横轴表达式, 纵轴表达式, 变量 in 选集];按同一行键成对求值,缺测/未选中整点跳过。");
       const hint = el("div", "r2-scatter-hint", hintText);
       root.appendChild(fields);
       root.appendChild(hint);
@@ -1633,6 +1686,7 @@ export function renderScatter(host, opts) {
         if (data.mode === "manual") ui.manualSource = data.source || "";
         if (ui.mode !== "manual") ui.mode = "manual";
         persist();
+        syncManualPointsToSource();
         build();
       }));
       ctr.appendChild(mkBtn("撤销", "撤销上一步", () => {
@@ -1643,6 +1697,7 @@ export function renderScatter(host, opts) {
         ui.points = prev.map((p) => ({ x: p.x, y: p.y }));
         if (ui.mode !== "manual") ui.mode = "manual";
         persist();
+        syncManualPointsToSource();
         build();
         toast("已撤销上一步散点编辑");
       }));
@@ -1654,6 +1709,7 @@ export function renderScatter(host, opts) {
         if (data.mode === "manual") ui.manualSource = data.source || "";
         if (ui.mode !== "manual") ui.mode = "manual";
         persist();
+        syncManualPointsToSource();
         build();
       }));
       root.appendChild(ctr);
@@ -1759,8 +1815,6 @@ export function renderScatter(host, opts) {
     // ---------- R2.1 曲线面板 + 警告 ----------
     const curvePanel = buildCurvePanel(model);
     if (curvePanel) root.appendChild(curvePanel);
-    const curveWarn = buildCurveWarnArea(model);
-    if (curveWarn) root.appendChild(curveWarn);
 
     // ---------- SVG 图 ----------
     const plotHost = el("div", "r2-plot-host");
@@ -1794,6 +1848,13 @@ export function renderScatter(host, opts) {
         item.setAttribute("data-color", ent.color);
         item.setAttribute("data-style", ent.style || "");
         item.setAttribute("data-marker", ent.marker || "");
+        item.setAttribute("data-series-id", String(ent.id));
+        item.classList.toggle("selected", selectedSeriesId === ent.id);
+        item.addEventListener("click", () => {
+          selectedSeriesId = selectedSeriesId === ent.id ? null : ent.id;
+          build();
+          try { onSeriesSelect(selectedSeriesId); } catch (e) { /* 忽略 */ }
+        });
         const sw = el("span", "r2-legend-swatch " + ent.kind);
         sw.setAttribute("data-color", ent.color);
         sw.setAttribute("data-style", ent.style || "");
@@ -1860,7 +1921,8 @@ export function renderScatter(host, opts) {
             if (data.mode === "manual") ui.manualSource = data.source || "";
             ui.points[i][axis] = v;
             persist();
-            build();
+            syncManualPointsToSource();
+           build();
           });
           return inp;
         };
@@ -1873,7 +1935,8 @@ export function renderScatter(host, opts) {
           if (ui.mode !== "manual") ui.mode = "manual";
           if (data.mode === "manual") ui.manualSource = data.source || "";
           persist();
-          build();
+          syncManualPointsToSource();
+         build();
         }, "r2-point-del");
         row.appendChild(del);
         list.appendChild(row);
@@ -1981,7 +2044,8 @@ export function renderScatter(host, opts) {
       if (data.mode === "manual") ui.manualSource = data.source || "";
       ui.points.push({ x: roundCoord(d.x), y: roundCoord(d.y) });
       persist();
-      build();
+      syncManualPointsToSource();
+     build();
     });
 
     svg.addEventListener("keydown", (ev) => {
@@ -1994,7 +2058,8 @@ export function renderScatter(host, opts) {
         if (ui.mode !== "manual") ui.mode = "manual";
         if (data.mode === "manual") ui.manualSource = data.source || "";
         persist();
-        build();
+        syncManualPointsToSource();
+       build();
       }
     });
 
@@ -2042,7 +2107,8 @@ export function renderScatter(host, opts) {
         ui.points = startPts;
         if (data.mode === "manual") ui.manualSource = data.source || "";
         persist();
-        build();
+        syncManualPointsToSource();
+       build();
       };
       window.addEventListener("pointermove", consume);
       window.addEventListener("pointerup", finish);
@@ -2244,9 +2310,62 @@ export function renderScatter(host, opts) {
     return svg;
   }
 
+  function setSeriesStyle(id, patch) {
+    if (!id || !patch || typeof patch !== "object") return;
+    if (id === "scatter") {
+      if (typeof patch.legend === "string") ui.legend = patch.legend.trim();
+      if (typeof patch.color === "string") ui.scatterColor = sanitizeColor(patch.color, SCATTER_DEFAULT_COLOR);
+      if (typeof patch.marker === "string") ui.scatterMarker = sanitizeMarker(patch.marker, SCATTER_DEFAULT_MARKER);
+      persist();
+      build();
+      return;
+    }
+    const c = (model && Array.isArray(model.curves)) ? model.curves.find((x) => x.id === id) : null;
+    if (!c) return;
+    const isUi = /^u_\d+$/.test(id);
+    if (isUi) {
+      const arr = uiLayersNow();
+      const row = arr.find((l) => l && l.id === id);
+      if (!row) return;
+      if (typeof patch.color === "string") row.color = sanitizeColor(patch.color, row.color || CURVE_PALETTE[0]);
+      if (typeof patch.style === "string") row.style = sanitizeStyle(patch.style, "solid");
+      if (typeof patch.hidden === "boolean") row.hidden = patch.hidden;
+      commitLayerChange({ kind: "style", id, core: false });
+    } else {
+      const ovs = uiOverridesNow();
+      const ov = Object.assign({}, ovs[id] || {});
+      if (typeof patch.color === "string") ov.color = sanitizeColor(patch.color, c.color || CURVE_PALETTE[0]);
+      if (typeof patch.style === "string") ov.style = sanitizeStyle(patch.style, "solid");
+      if (typeof patch.hidden === "boolean") ov.hidden = patch.hidden;
+      if (Object.keys(ov).length) ovs[id] = ov; else delete ovs[id];
+      commitLayerChange({ kind: "style", id, core: true });
+    }
+  }
+
   build();
   return {
     getModel: () => model,
+    getSelectedSeriesId: () => selectedSeriesId,
+    selectSeries: (id) => { selectedSeriesId = id || null; build(); },
+    setTitle: (v) => { ui.title = String(v == null ? "" : v).trim(); persist(); build(); },
+    setRange: (key, val) => {
+      if (["xMin", "xMax", "yMin", "yMax"].indexOf(key) < 0) return;
+      const raw = val == null ? "" : String(val).trim();
+      ui[key] = raw === "" ? null : (isFinite(Number(raw)) ? Number(raw) : null);
+      applyUserZoomChange();
+    },
+    zoomBy: (factor) => { ui.zoom = Math.max(0.1, Math.min(100, (Number(ui.zoom) || 1) * Number(factor || 1))); applyUserZoomChange(); },
+    zoomReset: () => { ui.zoom = 1; applyUserZoomChange(); },
+    setMode: (mode) => {
+      if (mode === "formula") { ui.mode = "formula"; persist(); build(); return true; }
+      if (mode === "manual") {
+        ui.mode = "manual";
+        if (!Array.isArray(ui.points)) { ui.points = []; pushUndo(cellId, []); ui.manualSource = data.mode === "manual" ? (data.source || "") : ""; }
+        persist(); build(); return true;
+      }
+      return false;
+    },
+    setSeriesStyle,
     getSvg: () => host.querySelector("svg.r2-scatter-svg"),
     refresh: () => { build(); },
     /** 当前 figure export model(§7);extra 可临时覆盖 meta(如 {caption})。 */

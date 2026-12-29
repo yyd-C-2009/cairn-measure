@@ -1429,6 +1429,7 @@ fn fg_chart_with(
     auto_y_max,
     sampled_window_lo,
     sampled_window_hi,
+   fit: chart.fit,
   }
 }
 
@@ -1581,6 +1582,7 @@ fn r2_eval_plot(
       auto_y_max: r2_range_max(ys),
       sampled_window_lo: win_lo,
       sampled_window_hi: win_hi,
+      fit: None,
     }),
   )
 }
@@ -1761,6 +1763,7 @@ fn r2_eval_curve_chart(
       auto_y_max: r2_range_max(ys),
       sampled_window_lo: win_lo,
       sampled_window_hi: win_hi,
+      fit: None,
     }),
   )
 }

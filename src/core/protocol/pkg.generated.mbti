@@ -58,6 +58,8 @@ pub fn protocol_version() -> String
 
 pub fn r2_curve_palette() -> Array[String]
 
+pub fn r2_format_cell_source(String) -> (String, Bool)
+
 pub fn r2_handle_export_request(String) -> String?
 
 pub fn r2_latex_options_default() -> @lang.TableLatexOptions
@@ -118,6 +120,8 @@ pub using @lang {type CurveSpec}
 pub using @lang {type Diagnostic}
 
 pub using @lang {type DisplayState}
+
+pub using @lang {type FitInfo}
 
 pub using @lang {type FormulaSig}
 

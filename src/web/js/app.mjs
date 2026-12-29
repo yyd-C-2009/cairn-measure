@@ -46,6 +46,19 @@ import { clampInt, fmtReal, fmtMeasure } from "./shared/format.mjs";
 import { normalizeUnit } from "./shared/units.mjs";
 import { copyText, downloadText, safeFilename } from "./shared/io.mjs";
 import { el } from "./shared/dom.mjs";
+import {
+  DOC_MODEL_VERSION,
+  upgradeDocModel,
+  patchScatterSource,
+  patchTableColumnSource,
+  addTableColumnSource,
+  deleteTableColumnSource,
+  patchTableDomainSource,
+  addTableRowSource,
+  deleteTableRowSource,
+  tableColumnRange,
+  findFitCellLabel,
+} from "./r22-model.mjs";
 
 /* ================= 小工具 ================= */
 
@@ -309,7 +322,7 @@ async function kernelRequest(op, payloadObj) {
   if (state.kernel.mode === "direct") {
     const k = window.CairnMeasure;
     if (!k) return { ok: false, error: "kernel-missing" };
-    const fn = op === "latex" ? k.latexCells : op === "convert" ? k.convertMeasure : k.runCells;
+    const fn = op === "latex" ? k.latexCells : op === "convert" ? k.convertMeasure : op === "format" ? k.formatSource : k.runCells;
     if (typeof fn !== "function") return { ok: false, error: "kernel api 缺失:" + op };
     try {
       const out = await Promise.resolve().then(() => fn.call(k, payload));
@@ -328,6 +341,188 @@ function scheduleRun(explicit) {
     return;
   }
   state.runTimer();
+}
+
+/* ================= R2.2 列表赋值布局 / 焦点域格式化 ================= */
+
+/** 仅用于界面布局分类:合法列表赋值行隐藏重复行内结果;真正格式化由内核 token/AST 完成。 */
+function isListAssignmentSource(source) {
+  const raw = String(source == null ? "" : source);
+  // 去掉行注释(保留字符串内的 #),再匹配顶层 `name = {…}`。
+  let noComment = "";
+  let inStr = false, esc = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inStr) {
+      noComment += ch;
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === "\"") inStr = false;
+    } else if (ch === "\"") {
+      inStr = true;
+      noComment += ch;
+    } else if (ch === "#") {
+      while (i < raw.length && raw[i] !== "\n") i++;
+      if (i < raw.length) noComment += "\n";
+    } else {
+      noComment += ch;
+    }
+  }
+  const s = noComment.trim();
+  if (!s.endsWith("}")) return false;
+  const m = /^([A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*)\s*=\s*\{/.exec(s);
+  if (!m) return false;
+  // 通过括号配对确认首尾是同一个列表字面量(不按逗号切分)。
+  let depth = 0, str = false, escd = false;
+  for (let i = m[1].length; i < s.length; i++) {
+    const ch = s[i];
+    if (str) {
+      if (escd) escd = false;
+      else if (ch === "\\") escd = true;
+      else if (ch === "\"") str = false;
+    } else if (ch === "\"") str = true;
+    else if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return i === s.length - 1;
+    }
+  }
+  return false;
+}
+
+function cellFocusDomainContains(root, node) {
+  if (!root || !node) return false;
+  if (root.contains(node)) return true;
+  const pop = $("completionPopup");
+  return !!(pop && (pop === node || pop.contains(node)));
+}
+
+async function commitFormattedSource(beforeSnapshot) {
+  // 格式化是一次纯源码提交:保留格式化前快照,一次撤销即可恢复原文。
+  state.dirty = false;
+  if (state.storeAvailable) {
+    if (!state.taskId) await createTaskIfNeeded();
+    if (state.taskId) {
+      setSaveStatus("saving");
+      const doc = buildDoc();
+      const r = await storeCallAsync("commitRevision", state.taskId, state.revision, doc);
+      if (r && r.ok) {
+        pushUndo(beforeSnapshot);
+        state.lastCommitted = doc;
+        state.revision = (r.revision !== undefined) ? r.revision : state.revision;
+        setSaveStatus("saved");
+        autoTitle();
+        return { ok: true };
+      }
+      if (r && r.conflict) {
+        setSaveStatus("error", "保存冲突");
+        showConflictBanner(r);
+        return { ok: false };
+      }
+    }
+  }
+  pushUndo(beforeSnapshot);
+  state.lastCommitted = buildDoc();
+  return { ok: true };
+}
+
+async function formatCellIfEligible(cell) {
+  if (!cell) return { changed: false };
+  if (cell._formatPromise) return cell._formatPromise;
+  const objs = state.cellEls.get(cell.id);
+  if (objs && objs.source && objs.source.dataset.composing === "1") return { changed: false };
+  if (!isListAssignmentSource(cell.source)) return { changed: false };
+  const oldSource = cell.source;
+  const run = (async () => {
+    let res;
+    try {
+      res = await kernelRequest("format", { op: "format", language: "0.1", source: oldSource });
+    } catch (e) { return { changed: false }; }
+    if (!res || !res.ok || typeof res.response !== "string") return { changed: false };
+    let data = null;
+    try { data = JSON.parse(res.response); } catch (e) { data = null; }
+    if (!data || data.ok !== true || data.changed !== true) return { changed: false };
+    const formatted = String(data.source == null ? "" : data.source);
+    if (!formatted || formatted === oldSource) return { changed: false };
+    // 异步等待期间用户又编辑或进入 IME:绝不覆盖。
+    if (cell.source !== oldSource) return { changed: false };
+    const nowObjs = state.cellEls.get(cell.id);
+    if (nowObjs && nowObjs.source && nowObjs.source.dataset.composing === "1") return { changed: false };
+    const before = docSnapshot();
+    cell.source = formatted;
+    try { syncSourceRefs(cell); } catch (e) { /* 忽略 */ }
+    if (nowObjs && nowObjs.source) {
+      nowObjs.source.value = formatted;
+      autoResize(nowObjs.source);
+    }
+    if (nowObjs) nowObjs.root.classList.toggle("is-list-assignment", isListAssignmentSource(formatted));
+    await commitFormattedSource(before);
+    scheduleRun(false);
+    scheduleDraft();
+    return { changed: true };
+  })();
+  cell._formatPromise = run;
+  try { return await run; } finally { cell._formatPromise = null; }
+}
+
+async function formatActiveCellBeforeLeave() {
+  let cell = null;
+  const active = document.activeElement;
+  if (active && active.classList && active.classList.contains("cell-source")) {
+    cell = state.cells.find((c) => c.id === active.getAttribute("data-cell-id"));
+  }
+  if (!cell && state.lastFocusedCell) cell = state.cells.find((c) => c.id === state.lastFocusedCell);
+  if (!cell) return;
+  const objs = state.cellEls.get(cell.id);
+  if (objs && objs.source && objs.source.dataset.composing === "1") return;
+  await formatCellIfEligible(cell);
+}
+
+/** R2.2 唯一执行命令按活动单元 ID 分发;核心整页重放保证计算/表格/图形/求解同入口。 */
+function resolveActiveCellForCommand() {
+  const a = document.activeElement;
+  if (a && a.classList && a.classList.contains("cell-source")) {
+    const id = a.getAttribute("data-cell-id");
+    const c = state.cells.find((x) => x.id === id);
+    if (c) return c;
+  }
+  if (a && a.closest) {
+    const sec = a.closest("section.cell[data-cell-id]");
+    if (sec) {
+      const id = sec.getAttribute("data-cell-id");
+      const c = state.cells.find((x) => x.id === id);
+      if (c) return c;
+    }
+  }
+  if (state.lastFocusedCell) {
+    const c = state.cells.find((x) => x.id === state.lastFocusedCell);
+    if (c) return c;
+  }
+  return null;
+}
+
+function syncCellEditorValue(cell) {
+  if (!cell) return;
+  const objs = state.cellEls.get(cell.id);
+  if (objs && objs.source && typeof objs.source.value === "string" && objs.source.value !== cell.source) {
+    cell.source = objs.source.value;
+    try { syncSourceRefs(cell); } catch (e) { /* 忽略 */ }
+  }
+}
+
+/** 顶栏运行按钮、Ctrl/Cmd+Enter 与各编辑入口共用的唯一执行命令。 */
+function executeCellById(cellId) {
+  let cell = cellId ? state.cells.find((c) => c.id === cellId) : null;
+  if (!cell) cell = resolveActiveCellForCommand();
+  if (cell) syncCellEditorValue(cell);
+  state.lastExecutedCellId = cell ? cell.id : null;
+  state.runTimer.cancel();
+  performRun(true);
+  return cell ? cell.id : null;
+}
+
+function executeActiveCell() {
+  return executeCellById(null);
 }
 
 function currentRunPayload() {
@@ -503,7 +698,15 @@ function handleRunResponse(res, explicit, payload) {
     if (r) { c.result = r; c.stale = false; c._executedSource = payloadSrc.has(c.id) ? payloadSrc.get(c.id) : c.source; }
     else if (empty) { c.result = null; c.stale = false; c._executedSource = undefined; }
     else if (ok) { c.result = null; c.stale = false; c._executedSource = undefined; } // 注释行等无输出
-    else if (hadOld) { c.stale = true; c._executedSource = undefined; }               // 保留旧显示并标注“旧值”
+    else if (hadOld) {
+      // R2.2:拟合单元报错(样本不足/秩亏/非有限)时不保留误导性旧曲线;
+      // 普通单元仍保留旧值并显式标注“旧值”。
+      const wasFit = !!(c.result && (c.result.fit || c.result.chartKind === "fit")) ||
+        /^\s*fit\s*\[/.test(String(c._executedSource || ""));
+      if (wasFit && c.errors.length > 0) { c.result = null; c.stale = false; }
+      else c.stale = true;
+      c._executedSource = undefined;
+    }
     else { c.result = null; c.stale = false; c._executedSource = undefined; }         // 从未有结果(如出错行本身):只显示错误
   }
   if (stray.length) {
@@ -581,6 +784,7 @@ function buildDoc() {
 
 function cleanSettings(s) {
   const out = {};
+  out.docModelVersion = DOC_MODEL_VERSION;
   if (!s || typeof s !== "object") return out;
   if (s.uncertaintyDigits !== undefined) out.uncertaintyDigits = clampInt(s.uncertaintyDigits, 1, 3, 2);
   if (s.notation && ["auto", "plain", "sci"].indexOf(s.notation) >= 0) out.notation = s.notation;
@@ -786,6 +990,7 @@ function clearCellEls() {
 }
 
 async function openTask(id) {
+  await formatActiveCellBeforeLeave();
   const loaded = await storeCallAsync("loadTask", id);
   if (!loaded || !loaded.doc) { toast("任务读取失败"); return; }
   const doc = loaded.doc;
@@ -810,7 +1015,7 @@ function applyDocData(doc, opts) {
   opts = opts || {};
   resetInteractionState();
   clearCellEls();
-  doc = doc || {};
+  doc = upgradeDocModel(doc || {});
   const cellsIn = Array.isArray(doc.cells) ? doc.cells : [];
   state.cells = []; // 先清空:makeCell 的 id 去重基于当前 cells,保留文档原 id
   state.cells = cellsIn
@@ -862,7 +1067,8 @@ async function checkDraftAfterOpen(id) {
   showBanner("draft", b);
 }
 
-function newTask() {
+async function newTask() {
+  await formatActiveCellBeforeLeave();
   if (state.storeAvailable && state.taskId) saveDraftNow();
   resetInteractionState();
   state.taskId = null;
@@ -1245,6 +1451,14 @@ function buildShell() {
   run.id = "runStatus";
   bar.appendChild(run);
 
+  // R2.2 顶栏运行按钮与 Ctrl/Cmd+Enter 同一唯一执行命令。
+  const runBtn = el("button", "menu-btn primary", "运行");
+  runBtn.id = "btnRun";
+  runBtn.type = "button";
+  runBtn.title = "运行当前活动单元(Ctrl+Enter / macOS Cmd+Enter);先提交当前编辑再执行一次";
+  runBtn.addEventListener("click", () => executeActiveCell());
+  bar.appendChild(runBtn);
+
   const actions = el("div", "top-actions");
   const undoBtn = el("button", "icon-btn", "⟲");
   undoBtn.id = "btnUndo";
@@ -1299,6 +1513,16 @@ function buildShell() {
   document.addEventListener("mousemove", onPointerMove, { passive: true });
   document.addEventListener("mousedown", onDocMouseDown);
   document.addEventListener("keydown", globalKeydown);
+  document.addEventListener("focusin", () => {
+    const a = document.activeElement;
+    if (!a) return;
+    if (a.closest && a.closest("#contextbar")) return;
+    let id = null;
+    if (a.classList && a.classList.contains("cell-source")) id = a.getAttribute("data-cell-id");
+    else if (a.closest) { const sec = a.closest("section.cell[data-cell-id]"); if (sec) id = sec.getAttribute("data-cell-id"); }
+    if (id) state.lastFocusedCell = id;
+    try { refreshContextBar(); } catch (e) { /* 忽略 */ }
+  });
   window.addEventListener("pagehide", () => { saveDraftNow(); });
   window.addEventListener("beforeunload", () => { saveDraftNow(); });
 }
@@ -1436,6 +1660,17 @@ function buildCellEls(cell) {
     getContext: (taNow, caret) => getCompletionContext(cell, taNow, caret),
     onEdit: () => { onSourceInput(cell, ta); },
   });
+  // R2.2:焦点真正离开“编辑器 + 补全弹层 + 本行工具”焦点域时才格式化列表赋值。
+  // 监听挂在已组装的 root 上(renderCells 之前也能拿到真实节点)。
+  root.addEventListener("focusout", (ev) => {
+    if (cellFocusDomainContains(root, ev.relatedTarget)) return;
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (cellFocusDomainContains(root, a)) return;
+      if (ta.dataset.composing === "1" || ev.isComposing) return;
+      formatCellIfEligible(cell).catch(() => {});
+    }, 0);
+  });
   autoResize(ta);
   return objs;
 }
@@ -1466,6 +1701,19 @@ function wireCellEvents(cell, ta) {
     const objs = state.cellEls.get(cell.id);
     if (objs && objs.completion) objs.completion.handleInput();
   });
+  // R2.2:焦点真正离开“编辑器 + 补全弹层 + 本行工具”焦点域时才格式化列表赋值。
+  const rootForFocus = state.cellEls.get(cell.id) && state.cellEls.get(cell.id).root;
+  if (rootForFocus) {
+    rootForFocus.addEventListener("focusout", (ev) => {
+      if (cellFocusDomainContains(rootForFocus, ev.relatedTarget)) return;
+      setTimeout(() => {
+        const a = document.activeElement;
+        if (cellFocusDomainContains(rootForFocus, a)) return;
+        if (ta.dataset.composing === "1" || ev.isComposing) return;
+        formatCellIfEligible(cell).catch(() => {});
+      }, 0);
+    });
+  }
   ta.addEventListener("keydown", (e) => {
     // R2-E:输入法组合期间一律不拦截(确认键/Tab/Esc/方向键交给 IME 与浏览器);
     // 不提交当前格(否则中文确认回车会误把未完成输入提交)。
@@ -1482,6 +1730,15 @@ function wireCellEvents(cell, ta) {
         if (r === "dismissed") e.__cmCompletionClosed = true;
         return;
       }
+    }
+    if (e.key === "Enter" && !e.shiftKey && (e.ctrlKey || e.metaKey)) {
+      if (e.repeat) { e.preventDefault(); return; }
+      e.preventDefault();
+      e.stopPropagation();
+      if (ta.dataset.composing === "1") return;
+      syncCellEditorValue(cell);
+      executeCellById(cell.id);
+      return;
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -1505,6 +1762,8 @@ function wireCellEvents(cell, ta) {
 
 function onSourceInput(cell, ta) {
   cell.source = ta.value;
+  const objsClass = state.cellEls.get(cell.id);
+  if (objsClass) objsClass.root.classList.toggle("is-list-assignment", isListAssignmentSource(cell.source));
   // R2.1:按源码中全部 ref["…"] 出现顺序同步 refBindings["src:<id>"](保留同位置/同名绑定)。
   syncSourceRefs(cell);
   state.lastCaret = {
@@ -1632,12 +1891,14 @@ function updateAllResults() {
   // R2.1:标签按钮(失效计数)与已打开的标签管理弹层随编号/失效状态刷新
   try { refreshLabelsButton(); } catch (e) { /* 忽略 */ }
   try { refreshLabelsManager(); } catch (e) { /* 忽略 */ }
+  try { refreshContextBar(); } catch (e) { /* 忽略 */ }
 }
 
 function updateCellResult(cell) {
   const objs = state.cellEls.get(cell.id);
   if (!objs) return;
   const box = objs.result;
+  objs.root.classList.toggle("is-list-assignment", isListAssignmentSource(cell.source));
   box.textContent = "";
   box.classList.remove("is-stale", "has-solution");
   // R2.1:图注/表注输入框若正被编辑,重建结果区后恢复焦点与光标(运行响应/标签变化可能到达)。
@@ -1871,6 +2132,31 @@ function currentTableResults() {
   return out;
 }
 
+/** 直接编辑/最小 DSL 改写统一入口:先更新源码并重跑;非法草稿保留源码与诊断,旧结果标旧值。 */
+function applyCellSourceEdit(cell, newSource) {
+  if (!cell || typeof newSource !== "string" || newSource === cell.source) return false;
+  cell.source = newSource;
+  try { syncSourceRefs(cell); } catch (e) { /* 忽略 */ }
+  const objs = state.cellEls.get(cell.id);
+  if (objs) {
+    if (objs.source) { objs.source.value = newSource; try { autoResize(objs.source); } catch (e) { /* 忽略 */ } }
+    objs.root.classList.toggle("is-list-assignment", isListAssignmentSource(newSource));
+  }
+  scheduleRun(true);
+  scheduleDraft();
+  return true;
+}
+
+function locateTableColumnSource(cell, colIndex) {
+  const objs = state.cellEls.get(cell.id);
+  if (!objs) return;
+  const range = tableColumnRange(cell.source, colIndex);
+  if (!range) { toast("无法在源文中定位该列表达式"); return; }
+  const ta = objs.source;
+  try { ta.focus(); ta.setSelectionRange(range.start, range.end); } catch (e) { /* 忽略 */ }
+  ta.scrollIntoView({ block: "nearest" });
+}
+
 function renderTableResult(box, cell, r, eff) {
   const ui = tableUiOf(cell.id);
   const host = el("div", "r2-host r2-host-table");
@@ -1881,6 +2167,34 @@ function renderTableResult(box, cell, r, eff) {
       ui,
       cellId: cell.id,
       eff,
+      onEditColumn: (colIndex, newExpr) => {
+        const p = colIndex === 0
+          ? patchTableDomainSource(cell.source, newExpr)
+          : patchTableColumnSource(cell.source, colIndex, newExpr);
+        if (!p.ok) { toast(p.error || "表格源码改写失败"); return; }
+        if (p.changed) applyCellSourceEdit(cell, p.source);
+      },
+      onLocateColumn: (colIndex) => locateTableColumnSource(cell, colIndex),
+      onAddColumn: () => {
+        const p = addTableColumnSource(cell.source, "0");
+        if (!p.ok) { toast(p.error || "新增列失败"); return; }
+        applyCellSourceEdit(cell, p.source);
+      },
+      onDeleteColumn: (colIndex) => {
+        const p = deleteTableColumnSource(cell.source, colIndex);
+        if (!p.ok) { toast(p.error || "删除列失败"); return; }
+        applyCellSourceEdit(cell, p.source);
+      },
+      onAddRow: () => {
+        const p = addTableRowSource(cell.source, r);
+        if (!p.ok) { toast(p.error || "新增行失败"); return; }
+        applyCellSourceEdit(cell, p.source);
+      },
+      onDeleteRow: (rowKey) => {
+        const p = deleteTableRowSource(cell.source, r, rowKey);
+        if (!p.ok) { toast(p.error || "删除行失败"); return; }
+        applyCellSourceEdit(cell, p.source);
+      },
       requestLatex: async (uiNow) => {
         // 每次都把当前整页 cells 交给内核重放,再导出该 table 的 LaTeX;
         // options 带隐藏列/标题/格式/对齐/误差位数 → 核心纯函数 r2_table_latex 处理转义与等量单元格。
@@ -1909,18 +2223,37 @@ function renderTableResult(box, cell, r, eff) {
   }
 }
 
+function addFitCellForChart(cell, degree) {
+  const lab = findFitCellLabel(state.projectLabels || [], cell.id);
+  if (!lab) { toast("先给图形添加标签,再运行 OLS 拟合"); return null; }
+  const deg = Number(degree) === 2 ? 2 : 1;
+  const source = "fit[ref[" + JSON.stringify(String(lab.name)) + "], " + deg + "]";
+  const nc = insertCellAfter(cell, source);
+  renderCells();
+  focusCell(nc, nc.source.length);
+  scheduleRun(true);
+  scheduleDraft();
+  toast("已新增等价代码单元格:" + source);
+  return nc;
+}
+
 function renderScatterResult(box, cell, r, eff) {
   const ui = scatterUiOf(cell.id);
   const host = el("div", "r2-host r2-host-scatter");
   box.appendChild(host);
+  const fitLabel = findFitCellLabel(state.projectLabels || [], cell.id);
   try {
     cell._r2Scatter = renderScatter(host, {
       data: r,
       ui,
       cellId: cell.id,
       eff,
+      source: cell.source,
+      fitLabelName: fitLabel ? fitLabel.name : "",
       tableResults: currentTableResults(),
       onChange: () => { scheduleDraft(); commitCurrent({}); },
+      onAddFit: (degree) => addFitCellForChart(cell, degree),
+      onSeriesSelect: () => { try { refreshContextBar(); } catch (e) { /* 忽略 */ } },
       // R2.1:图层增删/恢复/改名等 → 先持久化 ui;新增/移除 UI 图层后需要内核重新采样 overlays。
       // 注:C 在 onLayerChange 之前已调用 onChange(持久化+提交),这里不重复 commit。
       onLayerChange: (uiNow, change) => {
@@ -1934,13 +2267,8 @@ function renderScatterResult(box, cell, r, eff) {
       onDownloadTex: (model) => { return exportFigureTikz(cell, model, "standalone"); },
       onExportLatex: (mode) => { return exportWholeLatex(mode === "download" ? "download" : "copy"); },
       onSourceChange: (source) => {
-        // 界面字段与文本等价:应用公式即重写单元格源码,随后整页重放。
-        cell.source = source;
-        syncSourceRefs(cell);
-        const objs = state.cellEls.get(cell.id);
-        if (objs && objs.source) { objs.source.value = source; autoResize(objs.source); }
-        scheduleDraft();
-        scheduleRun(true);
+        // 界面字段与文本等价:应用公式/手动点即最小改写单元格源码,随后整页重放。
+        applyCellSourceEdit(cell, source);
       },
       toast,
     });
@@ -1951,6 +2279,257 @@ function renderScatterResult(box, cell, r, eff) {
   if (hasCaptionEntry(cell.id)) {
     try { buildCaptionWidget(box, cell, "chart"); } catch (e) { /* 图注失败不阻塞图形 */ }
   }
+}
+
+/* ================= R2.2 上下文工具与状态区 ================= */
+
+function cellKindLabel(cell) {
+  const r = cell && cell.result;
+  if (r && r.kind === "table") return "表格";
+  if (r && r.kind === "scatter") {
+    let m = null;
+    try { m = cell._r2Scatter && cell._r2Scatter.getModel ? cell._r2Scatter.getModel() : null; } catch (e) { m = null; }
+    if (m && m.chartKind === "fit") return "OLS 拟合图";
+    if (m && m.chartKind === "plot") return "连续曲线图";
+    if (m && m.chartKind === "curve") return "派生曲线图";
+    return "图形";
+  }
+  if (r && r.kind === "solution") return "求解";
+  if (r && (r.kind === "measure" || r.kind === "int" || r.kind === "real" || r.kind === "sequence" || r.kind === "bool" || r.kind === "missing")) return "计算";
+  if (r && r.kind === "formula") return "公式";
+  return "单元";
+}
+
+function collectCellNotices(cell) {
+  const out = [];
+  const seen = new Set();
+  const add = (code, reason) => {
+    const text = String(reason == null ? "" : reason).trim();
+    if (!text) return;
+    const key = String(cell.id) + "|" + String(code || "") + "|" + text;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ code: String(code || ""), reason: text, key });
+  };
+  for (const e of (cell.errors || [])) add(e && e.code, e && e.message);
+  try {
+    const m = cell._r2Scatter && cell._r2Scatter.getModel ? cell._r2Scatter.getModel() : null;
+    if (m && Array.isArray(m.warnings)) {
+      for (const w of m.warnings) add("chart-warning", w);
+    }
+  } catch (e) { /* 忽略 */ }
+  return out;
+}
+
+function refreshContextBar(force) {
+  const bar = $("contextbar");
+  if (!bar) return;
+  const active = document.activeElement;
+  if (!force && active && bar.contains(active)) return;
+  const cell = resolveActiveCellForCommand();
+  bar.textContent = "";
+  bar.classList.remove("show-secondary");
+  if (!cell) {
+    bar.appendChild(el("span", "context-note", "选择计算行 / 表格 / 图形查看上下文工具与状态"));
+    return;
+  }
+  const mkGroup = (cls) => {
+    const g = el("div", "context-group" + (cls ? " " + cls : ""));
+    bar.appendChild(g);
+    return g;
+  };
+  const gid = mkGroup("");
+  gid.appendChild(el("span", "context-object", "行 " + cell.id));
+  gid.appendChild(el("span", "context-label", cellKindLabel(cell)));
+  const runBtn = el("button", "mini-btn primary", "运行");
+  runBtn.type = "button";
+  runBtn.title = "运行当前活动对象(Ctrl/Cmd+Enter)";
+  runBtn.addEventListener("click", () => executeCellById(cell.id));
+  gid.appendChild(runBtn);
+
+  // 统一告警区:按对象 ID + 诊断码 + 原因去重;原因消失即因每次重建而清除。
+  const notices = collectCellNotices(cell);
+  if (notices.length) {
+    const gn = mkGroup("context-notices");
+    for (const n of notices) {
+      const chip = el("span", "context-notice", (n.code ? "[" + n.code + "] " : "") + n.reason);
+      chip.title = n.reason;
+      chip.setAttribute("data-notice-key", n.key);
+      gn.appendChild(chip);
+    }
+  } else {
+    const gh = mkGroup("context-help");
+    gh.appendChild(el("span", "context-note", "告警/帮助:无告警"));
+  }
+
+  const r = cell.result;
+  if (r && r.kind === "table") {
+    const gt = mkGroup("");
+    const rows = Array.isArray(r.rowKeys) ? r.rowKeys.length : 0;
+    const cols = Array.isArray(r.columns) ? r.columns.length : 0;
+    gt.appendChild(el("span", "context-label", rows + " 行 × " + cols + " 列"));
+    const addRow = el("button", "mini-btn", "＋行");
+    addRow.type = "button";
+    addRow.title = "新增一行(改写 table 定义域)";
+    addRow.addEventListener("click", () => {
+      const p = addTableRowSource(cell.source, r);
+      if (!p.ok) { toast(p.error || "新增行失败"); return; }
+      applyCellSourceEdit(cell, p.source);
+    });
+    gt.appendChild(addRow);
+    const addCol = el("button", "mini-btn", "＋列");
+    addCol.type = "button";
+    addCol.title = "新增一列(table 末尾追加表达式 0)";
+    addCol.addEventListener("click", () => {
+      const p = addTableColumnSource(cell.source, "0");
+      if (!p.ok) { toast(p.error || "新增列失败"); return; }
+      applyCellSourceEdit(cell, p.source);
+    });
+    gt.appendChild(addCol);
+  } else if (r && r.kind === "scatter" && cell._r2Scatter) {
+    const chart = cell._r2Scatter;
+    let m = null;
+    try { m = chart.getModel(); } catch (e) { m = null; }
+    if (m) {
+      if (m.chartKind === "scatter") {
+        const gm = mkGroup("");
+        gm.appendChild(el("span", "context-label", "数据源"));
+        const modeSel = document.createElement("select");
+        modeSel.className = "context-select";
+        modeSel.setAttribute("aria-label", "数据源模式");
+        const opts = [["formula", "公式/数组"], ["manual", "手动坐标"]];
+        if (m.mode === "table") opts.push(["table", "表格 " + (m.table ? m.table.tableId : "")]);
+        for (const [v, t] of opts) {
+          const op = document.createElement("option");
+          op.value = v; op.textContent = t; modeSel.appendChild(op);
+        }
+        modeSel.value = m.mode;
+        modeSel.addEventListener("change", () => {
+          if (modeSel.value === "table") { refreshContextBar(true); return; }
+          chart.setMode(modeSel.value);
+          refreshContextBar(true);
+        });
+        gm.appendChild(modeSel);
+        if (m.mode === "formula") {
+          gm.appendChild(el("span", "context-label", "选集"));
+          const selIn = document.createElement("input");
+          selIn.type = "text";
+          selIn.className = "context-input wide";
+          selIn.value = String(r.selection || "");
+          selIn.placeholder = "n in 1..12";
+          selIn.setAttribute("aria-label", "数据选集");
+          selIn.addEventListener("change", () => {
+            const patched = patchScatterSource(cell.source, { selection: selIn.value.trim() });
+            if (!patched.ok) { toast(patched.error || "选集改写失败"); return; }
+            applyCellSourceEdit(cell, patched.source);
+          });
+          gm.appendChild(selIn);
+        }
+      }
+      const gt = mkGroup("context-secondary");
+      gt.appendChild(el("span", "context-label", "标题"));
+      const titleIn = document.createElement("input");
+      titleIn.type = "text";
+      titleIn.className = "context-input wide";
+      titleIn.value = String((((state.projectSettings && state.projectSettings.scatterUI && state.projectSettings.scatterUI[cell.id]) || {}).title) || "");
+      titleIn.placeholder = String(m.autoTitle || "自动标题");
+      titleIn.setAttribute("aria-label", "图表标题");
+      titleIn.addEventListener("change", () => { chart.setTitle(titleIn.value); refreshContextBar(true); });
+      gt.appendChild(titleIn);
+      const gs = mkGroup("context-secondary");
+      const ui = (state.projectSettings && state.projectSettings.scatterUI && state.projectSettings.scatterUI[cell.id]) || {};
+      for (const [key, label] of [["xMin", "x最小"], ["xMax", "x最大"], ["yMin", "y最小"], ["yMax", "y最大"]]) {
+        const w = el("label", "context-group");
+        w.appendChild(el("span", "context-label", label));
+        const inp = document.createElement("input");
+        inp.type = "number";
+        inp.step = "any";
+        inp.className = "context-input";
+        inp.value = ui[key] == null ? "" : String(ui[key]);
+        inp.placeholder = "自动";
+        inp.setAttribute("aria-label", "轴范围 " + label);
+        inp.addEventListener("change", () => { chart.setRange(key, inp.value); refreshContextBar(true); });
+        w.appendChild(inp);
+        gs.appendChild(w);
+      }
+      for (const [txt, fn, title] of [["＋", () => chart.zoomBy(1.5), "放大"], ["－", () => chart.zoomBy(1 / 1.5), "缩小"], ["重置", () => chart.zoomReset(), "重置缩放"]]) {
+        const b = el("button", "mini-btn", txt);
+        b.type = "button"; b.title = title;
+        b.addEventListener("click", () => { fn(); refreshContextBar(true); });
+        gs.appendChild(b);
+      }
+      const seriesSel = document.createElement("select");
+      seriesSel.className = "context-select";
+      seriesSel.setAttribute("aria-label", "选择系列");
+      const scatterOpt = document.createElement("option");
+      scatterOpt.value = "scatter"; scatterOpt.textContent = "散点/" + (m.scatterLegend || "数据"); seriesSel.appendChild(scatterOpt);
+      for (const c of (m.curves || [])) {
+        const op = document.createElement("option");
+        op.value = c.id; op.textContent = c.legend || c.name || c.id;
+        seriesSel.appendChild(op);
+      }
+      let selectedId = "scatter";
+      try { selectedId = chart.getSelectedSeriesId() || "scatter"; } catch (e) { selectedId = "scatter"; }
+      seriesSel.value = selectedId;
+      seriesSel.addEventListener("change", () => { chart.selectSeries(seriesSel.value); refreshContextBar(true); });
+      gs.appendChild(seriesSel);
+      const curCurve = (m.curves || []).find((c) => c.id === selectedId) || null;
+      const colorIn = document.createElement("input");
+      colorIn.type = "color";
+      colorIn.className = "context-color";
+      colorIn.setAttribute("aria-label", "系列颜色");
+      colorIn.value = selectedId === "scatter" ? (m.scatterColor || "#c0392b") : ((curCurve && curCurve.color) || "#1f6feb");
+      colorIn.addEventListener("change", () => { chart.setSeriesStyle(selectedId, { color: colorIn.value }); refreshContextBar(true); });
+      gs.appendChild(colorIn);
+      if (selectedId !== "scatter") {
+        const stSel = document.createElement("select");
+        stSel.className = "context-select";
+        stSel.setAttribute("aria-label", "系列线型");
+        for (const [v, t] of [["solid", "实线"], ["dashed", "虚线"], ["dotted", "点线"]]) {
+          const op = document.createElement("option"); op.value = v; op.textContent = t; stSel.appendChild(op);
+        }
+        stSel.value = (curCurve && curCurve.style) || "solid";
+        stSel.addEventListener("change", () => { chart.setSeriesStyle(selectedId, { style: stSel.value }); refreshContextBar(true); });
+        gs.appendChild(stSel);
+      }
+      if (m.chartKind !== "fit" && m.points.length > 0) {
+        const fitWrap = el("span", "context-group");
+        fitWrap.appendChild(el("span", "context-label", "OLS 拟合"));
+        const degSel = document.createElement("select");
+        degSel.className = "context-select";
+        degSel.setAttribute("aria-label", "拟合次数");
+        for (const [v, t] of [["1", "直线"], ["2", "二次"]]) {
+          const op = document.createElement("option"); op.value = v; op.textContent = t; degSel.appendChild(op);
+        }
+        fitWrap.appendChild(degSel);
+        const fb = el("button", "mini-btn r2-context-fit", "拟合");
+        fb.type = "button";
+        const lab = findFitCellLabel(state.projectLabels || [], cell.id);
+        if (!lab) { fb.disabled = true; fb.title = "先给图形添加标签,才能生成 fit[ref[\"标签\"], 次数]"; }
+        else {
+          fb.title = "生成 fit[ref[\"" + lab.name + "\"], n] 单元格并重算(OLS,不标 ODR)";
+          fb.addEventListener("click", () => { addFitCellForChart(cell, parseInt(degSel.value, 10) || 1); refreshContextBar(true); });
+        }
+        fitWrap.appendChild(fb);
+        gs.appendChild(fitWrap);
+      }
+      if (m.fit) {
+        const gf = mkGroup("context-secondary");
+        gf.appendChild(el("span", "context-note",
+          "OLS 有效点 " + String(m.fit.effectivePoints) + " · 跳过 " + String(m.fit.skippedPoints) +
+          " · RSS=" + String(m.fit.residualSumSquares)));
+      }
+    }
+  } else if (r && r.kind === "solution") {
+    const gs = mkGroup("context-help");
+    gs.appendChild(el("span", "context-note", "求解状态:" + String(r.status || "") + " · " + truncate(String(r.message || ""), 90)));
+  }
+
+  const more = el("button", "mini-btn context-more", "更多");
+  more.type = "button";
+  more.title = "窄屏展开/折叠次要上下文工具";
+  more.addEventListener("click", () => bar.classList.toggle("show-secondary"));
+  bar.appendChild(more);
 }
 
 /* "插入"菜单:R2 表格环境 / 两种散点入口(含表格数据源) */
@@ -2119,7 +2698,7 @@ function restoreCellFocus(cell) {
   if (!objs) return;
   const ta = objs.source;
   const origin = state.detailOrigins.get(cell.id);
-  ta.focus();
+  try { ta.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
   if (origin) {
     try {
       const s = Math.max(0, Math.min(ta.value.length, origin.start));
@@ -2131,12 +2710,51 @@ function restoreCellFocus(cell) {
   state.lastFocusedCell = cell.id;
 }
 
+function detailAnchorFor(cell, opts) {
+  const objs = state.cellEls.get(cell.id);
+  if (!objs) return null;
+  let el = opts && opts.anchor;
+  if (el && el.currentTarget) el = el.currentTarget;
+  if (!el && state.lastPointer) {
+    try {
+      const at = document.elementFromPoint(state.lastPointer.x, state.lastPointer.y);
+      if (at && objs.root.contains(at)) el = at;
+    } catch (e) { /* 忽略 */ }
+  }
+  if (!el && document.activeElement && objs.root.contains(document.activeElement)) el = document.activeElement;
+  if (!el || !el.getBoundingClientRect) el = objs.source;
+  if (!el || !el.getBoundingClientRect) return null;
+  return { el: el, top: el.getBoundingClientRect().top, scrollY: window.scrollY };
+}
+
+function scheduleDetailAnchorCompensation(anchor) {
+  if (!anchor) return;
+  let ownScrollY = anchor.scrollY;
+  let first = true;
+  const apply = () => {
+    if (!anchor.el || !anchor.el.isConnected) return;
+    // 首次补偿允许纠正 preventScroll 聚焦/布局造成的偏移;
+    // 之后若用户滚动或显式跳转改变了滚动位置,不再干预。
+    if (!first && Math.abs(window.scrollY - ownScrollY) > 2) return;
+    const delta = anchor.el.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(delta) > 0.5) {
+      window.scrollBy(0, delta);
+      ownScrollY = window.scrollY;
+    }
+    first = false;
+  };
+  requestAnimationFrame(() => { requestAnimationFrame(apply); });
+  setTimeout(apply, 80);
+}
+
 function openCellDetails(cell, opts) {
   opts = opts || {};
   const objs = state.cellEls.get(cell.id);
   if (!objs) return;
   if (opts.origin) state.detailOrigins.set(cell.id, { start: opts.origin.start, end: opts.origin.end });
   else if (!cell.detailsOpen) saveOriginForCell(cell, objs);
+  // 记录展开前 viewport 锚点(触发按钮/源码行/鼠标命中元素),布局后只补偿该偏移。
+  const anchor = opts.skipAnchor ? null : detailAnchorFor(cell, opts);
   const line = Math.max(1, Math.floor(Number(opts.line || cell.detailsLine) || 1));
   cell.detailsOpen = true;
   cell.detailsLine = line;
@@ -2144,9 +2762,10 @@ function openCellDetails(cell, opts) {
   buildDetails(cell);
   updateDetailsToggleButtons(cell);
   if (opts.focus) {
-    try { objs.details.focus({ preventScroll: true }); } catch (e) { try { objs.details.focus(); } catch (e2) { /* 忽略 */ } }
-    try { objs.details.scrollIntoView({ block: "nearest" }); } catch (e3) { /* 忽略 */ }
+    // preventScroll 聚焦:焦点不触发隐式滚动。
+    try { objs.details.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
   }
+  scheduleDetailAnchorCompensation(anchor);
 }
 
 function closeCellDetails(cell, opts) {
@@ -2157,13 +2776,17 @@ function closeCellDetails(cell, opts) {
   if (!objs) return;
   objs.details.classList.add("hidden");
   updateDetailsToggleButtons(cell);
+  // 收起不做锚点纠正:文档变短时只允许浏览器在滚动边界自然夹限。
   if (opts.restoreFocus) restoreCellFocus(cell);
 }
 
-function toggleDetails(cell) {
+function toggleDetails(cell, anchor) {
   if (cell.detailsOpen) { closeCellDetails(cell, { restoreFocus: false }); return; }
   const line = state.lastCaret && state.lastCaret.cellId === cell.id ? state.lastCaret.line : undefined;
-  openCellDetails(cell, { line, focus: false });
+  let opts = {};
+  if (anchor && anchor.nodeType === 1) opts.anchor = anchor;
+  else if (anchor && typeof anchor === "object") opts = Object.assign({}, anchor);
+  openCellDetails(cell, Object.assign(opts, { line, focus: false }));
 }
 
 function effectiveDetailsLine(cell) {
@@ -2208,6 +2831,20 @@ function buildDetails(cell) {
  * 全部用 textContent 写入 → 注释里的 HTML 只作为文本显示,不解析。 */
 function appendSymbolCard(host, doc, opts) {
   opts = opts || {};
+  let stateLabel = doc.stateLabel;
+  let valueText = doc.valueText;
+  // R2.2 详情中“尚未执行”只显示一次(跨同一详情面板的符号卡片去重)。
+  if (valueText === "尚未执行" || stateLabel === "尚未执行") {
+    if (opts.pendingSeen) {
+      if (opts.pendingSeen.shown) {
+        if (valueText === "尚未执行") valueText = "";
+        if (stateLabel === "尚未执行") stateLabel = "";
+      } else {
+        opts.pendingSeen.shown = true;
+      }
+    }
+    if (stateLabel && valueText && stateLabel === valueText) stateLabel = "";
+  }
   const card = el("div", "r2-sym-card" + (opts.popup ? " sym-popup-card" : "") + (opts.compact ? " compact" : ""));
   card.dataset.symbol = doc.name || "";
   card.dataset.symbolKind = doc.kind || "";
@@ -2219,7 +2856,7 @@ function appendSymbolCard(host, doc, opts) {
   const head = el("div", "r2-sym-head");
   head.appendChild(el("span", "r2-sym-name", doc.name || "?"));
   head.appendChild(el("span", "r2-sym-kind", doc.kindLabel || doc.kind || ""));
-  if (doc.stateLabel) head.appendChild(el("span", "r2-sym-state", doc.stateLabel));
+  if (stateLabel) head.appendChild(el("span", "r2-sym-state", stateLabel));
   card.appendChild(head);
   if (doc.comment) {
     const cw = el("div", "r2-sym-comment");
@@ -2237,8 +2874,8 @@ function appendSymbolCard(host, doc, opts) {
   };
   if (doc.signature && !(doc.kind === "variable" && doc.signature === doc.name)) kv("签名", doc.signature, "sig");
   kv("类型", doc.typeLabel || "—");
-  if (doc.valueText) kv(doc.kind === "unit" ? "说明" : "值/状态", doc.valueText + (doc.stateLabel ? " · " + doc.stateLabel : ""), "value");
-  else if (doc.stateLabel) kv("状态", doc.stateLabel, "value");
+  if (valueText) kv(doc.kind === "unit" ? "说明" : "值/状态", valueText + (stateLabel ? " · " + stateLabel : ""), "value");
+  else if (stateLabel) kv("状态", stateLabel, "value");
   kv("量纲", doc.dim || "—");
   kv("形状", doc.shape || "—");
   if (doc.defLocation && doc.defLocation !== "—") kv("定义位置", doc.defLocation, "def");
@@ -2311,13 +2948,14 @@ function buildR2LineDetails(host, cell, line) {
   if (model.tableColumn) renderTableColumnInfo(host, model.tableColumn);
   const defs = model.symbols.filter((s) => s.isDefinition);
   const refs = model.symbols.filter((s) => !s.isDefinition);
+  const pendingSeen = { shown: false };
   if (defs.length) {
     host.appendChild(el("div", "det-sub", "本行定义"));
-    for (const e of defs) appendSymbolCard(host, e.doc, { full: true, onRewrite, onJump });
+    for (const e of defs) appendSymbolCard(host, e.doc, { full: true, onRewrite, onJump, pendingSeen });
   }
   if (refs.length) {
     host.appendChild(el("div", "det-sub", "本行涉及的名称"));
-    for (const e of refs) appendSymbolCard(host, e.doc, { compact: true, onRewrite, onJump });
+    for (const e of refs) appendSymbolCard(host, e.doc, { compact: true, onRewrite, onJump, pendingSeen });
   }
   if (!defs.length && !refs.length && !model.tableColumn) host.appendChild(el("div", "det-note", "本行没有可解析的定义、引用或注释。"));
   if (!defs.length && model.commentsAbove && model.commentsAbove.length) {
@@ -2444,6 +3082,40 @@ function buildLegacyDetails(box, cell) {
   } else if (r.kind === "real") {
     box.appendChild(el("div", "det-note", "双精度浮点实数;显示修约不改变底层值。"));
     box.appendChild(el("div", "det-kv", "底层值:" + String(r.value)));
+ } else if (r.kind === "scatter") {
+   // R2.2:散点详情列出有效/跳过点(长列表用于详情锚点验收);拟合图标明 OLS 与系数/量纲/RSS。
+   const pts = Array.isArray(r.points) ? r.points : [];
+   const skipped = Array.isArray(r.skipped) ? r.skipped : [];
+   box.appendChild(el("div", "det-note",
+     "散点图 · 有效点 " + pts.length + " · 跳过 " + skipped.length +
+     (r.xUnit || r.yUnit ? " · 单位 x=" + (r.xUnit || "无量纲") + " / y=" + (r.yUnit || "无量纲") : "")));
+   if (r.fit && typeof r.fit === "object") {
+     const f = r.fit;
+     const units = Array.isArray(f.coefficientUnits) ? f.coefficientUnits : [];
+     const terms = (Array.isArray(f.coefficients) ? f.coefficients : []).map((c, i) =>
+       "c" + i + "=" + fmtReal(Number(c), "auto") + (units[i] ? " " + units[i] : ""));
+     box.appendChild(el("div", "det-kv",
+       "OLS " + (Number(f.degree) === 1 ? "直线" : "二次") + " 拟合: " + terms.join(", ") +
+       " · 有效 " + String(f.effectivePoints) + " · 跳过 " + String(f.skippedPoints) +
+       " · RSS=" + fmtReal(Number(f.residualSumSquares), "auto") +
+       " · 区间 [" + fmtReal(Number(f.intervalLo), "auto") + ", " + fmtReal(Number(f.intervalHi), "auto") + "]"));
+   }
+   if (skipped.length) {
+     box.appendChild(el("div", "det-sub", "跳过点(" + skipped.length + "):"));
+     const listWrap = el("div", "seq-list");
+     skipped.slice(0, 200).forEach((s, i) => {
+       const row = el("div", "seq-item");
+       row.appendChild(el("span", "seq-idx", String(i + 1)));
+       row.appendChild(el("span", "seq-val", String(s)));
+       listWrap.appendChild(row);
+     });
+     if (skipped.length > 200) listWrap.appendChild(el("div", "det-note", "… 其余 " + (skipped.length - 200) + " 项省略"));
+     box.appendChild(listWrap);
+   }
+ } else if (r.kind === "table") {
+   const rows = Array.isArray(r.rowKeys) ? r.rowKeys.length : 0;
+   const cols = Array.isArray(r.columns) ? r.columns.length : 0;
+   box.appendChild(el("div", "det-note", "表格 · " + rows + " 行 × " + cols + " 列(含定义域列);双击单元格可编辑对应列源表达式。"));
   } else {
     box.appendChild(el("div", "det-kv", "原始响应:" + truncate(JSON.stringify(r), 200)));
   }
@@ -2678,6 +3350,7 @@ function openTaskMenu(anchor) {
   item("重命名", () => { const t = $("taskTitle"); if (t) startTitleEdit(t); });
   item("复制为新实验", async () => {
     if (!state.storeAvailable || !state.taskId) { toast("存储未接入,无法复制"); return; }
+    await formatActiveCellBeforeLeave();
     if (state.lastRunOk !== false) saveDraftNow();
     const newId = await storeCallAsync("duplicateTask", state.taskId);
     if (typeof newId === "string" && newId) { toast("已创建副本"); await openTask(newId); }
@@ -2690,10 +3363,11 @@ function openTaskMenu(anchor) {
     node.appendChild(el("div", "menu-note", "最近任务"));
     for (const t of list.slice(0, 10)) {
       const label = (t.id === state.taskId ? "● " : "○ ") + truncate(t.title || t.id, 22) + (t.revision !== undefined ? " · rev " + t.revision : "") + (t.savedAt ? " · " + fmtClock(t.savedAt) : "");
-      const b = item(label, () => {
+      const b = item(label, async () => {
         if (t.id === state.taskId) return;
+        await formatActiveCellBeforeLeave();
         if (state.storeAvailable && state.taskId) saveDraftNow();
-        openTask(t.id);
+        await openTask(t.id);
       });
       if (t.id === state.taskId) b.classList.add("current");
     }
@@ -2705,6 +3379,7 @@ function openTaskMenu(anchor) {
         node.appendChild(el("div", "menu-note", "历史修订(恢复将产生新修订)"));
         for (const rv of revs.slice(0, 8)) {
           item("rev " + rv.revision + (rv.savedAt ? " · " + fmtClock(rv.savedAt) : ""), async () => {
+            await formatActiveCellBeforeLeave();
             const r = await storeCallAsync("restoreRevision", state.taskId, rv.revision);
             if (r && r.ok) { toast("已恢复 rev " + rv.revision); await openTask(state.taskId); }
             else toast("恢复失败");
@@ -3209,12 +3884,17 @@ function openDetailsForCtrlD(cellId, line) {
   const nLines = maskSource(cell.source).lines.length;
   const targetLine = Math.max(1, Math.min(nLines, Math.floor(Number(line) || 1)));
   if (cell.detailsOpen && cell.detailsLine === targetLine) {
-    // 已打开 → 聚焦该面板(不重建、不收起)
-    try { objs.details.focus({ preventScroll: true }); } catch (e) { try { objs.details.focus(); } catch (e2) { /* 忽略 */ } }
-    try { objs.details.scrollIntoView({ block: "nearest" }); } catch (e3) { /* 忽略 */ }
+    // 同一目标再按 Ctrl/Cmd+D:开关语义 → 收起并保留来源行焦点/选区。
+    closeCellDetails(cell, { restoreFocus: true });
     return;
   }
-  openCellDetails(cell, { line: targetLine, focus: true, origin: state.detailOrigins.get(cellId) });
+  const anchor = (a && objs.root.contains(a)) ? a : objs.source;
+  openCellDetails(cell, {
+    line: targetLine,
+    focus: true,
+    origin: state.detailOrigins.get(cellId),
+    anchor,
+  });
 }
 
 function onPointerMove(ev) {
@@ -3222,6 +3902,14 @@ function onPointerMove(ev) {
 }
 
 function onDocMouseDown(ev) {
+  const t = ev && ev.target;
+  if (t && t.closest) {
+    const sec = t.closest("section.cell[data-cell-id]");
+    if (sec) {
+      state.lastFocusedCell = sec.getAttribute("data-cell-id");
+      setTimeout(() => { try { refreshContextBar(true); } catch (e) { /* 忽略 */ } }, 0);
+    }
+  }
   if (!state.f1) return;
   const popup = $("symbolPopup");
   if (popup && popup.contains(ev.target)) return;
@@ -3271,6 +3959,17 @@ function globalKeydown(e) {
   const labelsDlg = $("labelsDialog");
   if (labelsDlg && !labelsDlg.classList.contains("hidden")) {
     if (e.key === "Escape") { e.preventDefault(); closeLabelsManager(); return; }
+  }
+  // R2.2 Ctrl/Cmd+Enter:与顶栏运行按钮同一执行入口;无目标时不拦截浏览器行为。
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key === "Enter") {
+    const cell = resolveActiveCellForCommand();
+    if (!cell) return;
+    if (e.repeat) { e.preventDefault(); return; }
+    e.preventDefault();
+    e.stopPropagation();
+    syncCellEditorValue(cell);
+    executeCellById(cell.id);
+    return;
   }
   // F1:光标在标识符内 / 鼠标悬停标识符 → 符号说明;preventDefault 防浏览器帮助
   if (e.key === "F1") {
@@ -3809,7 +4508,7 @@ function maskedCodeOf(source) {
 
 function sourceLooksLikeChart(source) {
   const code = maskedCodeOf(source).trim();
-  return /^(label\s*\[[^\]]*,\s*)?(scatter|plot|curve)\s*\[/.test(code);
+  return /^(label\s*\[[^\]]*,\s*)?(scatter|plot|curve|fit)\s*\[/.test(code);
 }
 
 function sourceLooksLikeTable(source) {

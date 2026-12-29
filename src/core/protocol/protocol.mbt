@@ -764,6 +764,34 @@ fn handle_table_latex(req : Map[String, @json.Json]) -> String {
 }
 
 ///|
+/// op = "format":仅格式化合法的列表赋值源码;解析失败/非列表赋值原样返回。
+/// 请求:{"op":"format","language":"0.1","source":"d={1,2,3}"}
+/// 响应:{ok:true, source, changed}。
+fn handle_format(req : Map[String, @json.Json]) -> String {
+  match language_error(req, false) {
+    Some(d) => errors_only_response([d])
+    None =>
+      match req.get("source") {
+        Some(@json.Json::String(src)) => {
+          let (out, changed) = r2_format_cell_source(src)
+          jobj([
+            ("ok", jbool(true)),
+            ("source", jstr(out)),
+            ("changed", jbool(changed)),
+          ]).stringify()
+        }
+        _ =>
+          errors_only_response([
+            file_diag(
+              "format 请求缺少字符串字段 source",
+              "示例:{\"op\":\"format\",\"language\":\"0.1\",\"source\":\"d={1,2,3}\"}",
+            ),
+          ])
+      }
+  }
+}
+
+///|
 fn dispatch(req : Map[String, @json.Json]) -> String {
   match req.get("op") {
     Some(@json.Json::String(op)) =>
@@ -775,9 +803,11 @@ fn dispatch(req : Map[String, @json.Json]) -> String {
         handle_convert(req)
       } else if op == "table_latex" {
         handle_table_latex(req)
+      } else if op == "format" {
+        handle_format(req)
       } else {
         errors_only_response([
-          file_diag("不支持的 op:" + op, "支持 run、latex、convert、table_latex"),
+          file_diag("不支持的 op:" + op, "支持 run、latex、convert、table_latex、format"),
         ])
       }
     Some(_) =>

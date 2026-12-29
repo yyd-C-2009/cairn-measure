@@ -152,6 +152,8 @@ pub fn pi_value() -> Double
 
 pub fn r2_curve_palette() -> Array[String]
 
+pub fn r2_format_cell_source(String) -> (String, Bool)
+
 pub fn r2_latex_options_default() -> TableLatexOptions
 
 pub fn r2_run_options_default() -> RunOptions
@@ -260,6 +262,7 @@ pub(all) struct ChartData {
   auto_y_max : Double?
   sampled_window_lo : Double?
   sampled_window_hi : Double?
+  fit : FitInfo?
 }
 
 pub(all) struct ChartPoint {
@@ -322,6 +325,19 @@ pub(all) enum DisplayState {
   DSMissing
   DSUnselected
   DSHidden
+}
+
+pub(all) struct FitInfo {
+  degree : Int32
+  coefficients : Array[Double]
+  coefficient_units : Array[String]
+  effective_points : Int32
+  skipped_points : Int32
+  residual_sum_squares : Double
+  interval_lo : Double
+  interval_hi : Double
+  x_unit : String
+  y_unit : String
 }
 
 pub(all) struct FormulaSig {

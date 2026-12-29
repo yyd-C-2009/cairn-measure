@@ -395,5 +395,100 @@ console.log("\n== I. 导出协议(图模型/TikZ/LaTeX) ==");
   }
 }
 
+/* ============ §J R2.2 缺测谓词 / 列表格式化 / OLS 拟合 ============ */
+console.log("\n== J. R2.2 缺测谓词 / 格式化 / OLS 拟合 ==");
+{
+  // 六种运算 × 缺测在左右/双缺测均 false;逻辑 and/or/xor 同理,且不先替换成 false。
+  const missSrc = [];
+  for (const op of ["==", "!=", "<", "<=", ">", ">="]) {
+    missSrc.push("_ " + op + " 0", "0 " + op + " _", "_ " + op + " _");
+  }
+  missSrc.push("_ and true", "true and _", "_ or false", "false or _", "true or _", "_ or true", "_ xor true", "true xor _", "false && nope", "true || nope");
+  const miss = run(missSrc, "R2.2 缺测谓词");
+  okRun("R2.2 缺测谓词", miss);
+  let allFalse = miss.ok === true;
+  for (let i = 0; i < 18; i++) if (!(at(miss, i) && at(miss, i).value === false)) allFalse = false;
+  ok("R2.2 缺测:六种比较两侧/双缺测 + and/or/xor 直接缺测全为 false", allFalse, JSON.stringify(miss.results && miss.results.slice(0, 18).map((r) => r.value)));
+  let logFalse = true;
+  for (let i = 18; i <= 26; i++) if (!(at(miss, i) && at(miss, i).value === false)) logFalse = false;
+  ok("R2.2 缺测:and/or/xor 直接缺测全为 false,但 true || nope 仍保留短路屏蔽为 true",
+    logFalse && at(miss, 22) && at(miss, 22).value === false && at(miss, 27) && at(miss, 27).value === true,
+    JSON.stringify(miss.results && miss.results.slice(18).map((r) => r.value)));
+
+  const filt = run([
+    "x = {1, _, 3}",
+    "y = {10, 20, 30}",
+    "label[\"p\", scatter[x[i], y[i], i in (1..3)[i -> x[i] > 0]]]",
+  ], "R2.2 缺测筛选配对");
+  okRun("R2.2 缺测筛选配对", filt);
+  const fp = at(filt, 2) && at(filt, 2).points;
+  ok("R2.2 缺测筛选保留原行键 1、3 且 y 配对 10、30",
+    Array.isArray(fp) && fp.length === 2 && fp[0].key === "1" && fp[1].key === "3" &&
+    Number(fp[0].y.value != null ? fp[0].y.value : fp[0].y) === 10 &&
+    Number(fp[1].y.value != null ? fp[1].y.value : fp[1].y) === 30,
+    JSON.stringify(fp));
+
+  // 格式化协议:短列表规范化、长列表换行、幂等、解析失败原样;batch 与 JS 同响应。
+  const f1 = runReq({ op: "format", language: "0.1", source: "d={1,2,3}" }, "R2.2 format 短");
+  ok("R2.2 format 短列表 → d = {1, 2, 3},changed:true", f1.ok === true && f1.source === "d = {1, 2, 3}" && f1.changed === true, JSON.stringify(f1));
+  const f2 = runReq({ op: "format", language: "0.1", source: f1.source }, "R2.2 format 幂等");
+  ok("R2.2 format 幂等", f2.ok === true && f2.source === f1.source && f2.changed === false, JSON.stringify(f2));
+  const longSrc = "d = {2.41 ± 0.03 g/cm^3, 2.52 ± 0.04 g/cm^3, 2.63 ± 0.05 g/cm^3, 2.17 ± 0.02 g/cm^3, 2.71 ± 0.06 g/cm^3}";
+  const f3 = runReq({ op: "format", language: "0.1", source: longSrc }, "R2.2 format 长");
+  ok("R2.2 format 超过 88 列按完整元素换行且保留数字/单位",
+    f3.ok === true && f3.changed === true && f3.source.includes("\n  ") && f3.source.includes("2.41 ± 0.03 g/cm^3") && f3.source.split("\n").length === 7,
+    JSON.stringify(f3).slice(0, 500));
+  const f4 = runReq({ op: "format", language: "0.1", source: "d = {1, , 2}" }, "R2.2 format 失败保留");
+  ok("R2.2 format 解析失败原样返回 changed:false", f4.ok === true && f4.source === "d = {1, , 2}" && f4.changed === false, JSON.stringify(f4));
+
+  // OLS 直线(缺测成对跳过 + x[i] 非直接绑定)、二次、单位量纲。
+  const fitRes = run([
+    "x = {1, 2, 3, 4}",
+    "y = {3, _, 7, 9}",
+    "label[\"f\", scatter[x[i], y[i], i in 1..4]]",
+    "fit[ref[\"f\"], 1]",
+  ], "R2.2 OLS 直线");
+  okRun("R2.2 OLS 直线", fitRes);
+  const fch = at(fitRes, 3);
+  ok("R2.2 OLS 直线:斜率 2、截距 1、有效 3、跳过 1、RSS≈0、区间 [1,4]",
+    fch && fch.chartKind === "fit" && fch.fit && fch.fit.degree === 1 &&
+    near(fch.fit.coefficients[0], 1, 1e-8) && near(fch.fit.coefficients[1], 2, 1e-8) &&
+    fch.fit.effectivePoints === 3 && fch.fit.skippedPoints === 1 &&
+    near(fch.fit.residualSumSquares, 0, 1e-9) && near(fch.fit.intervalLo, 1, 1e-9) && near(fch.fit.intervalHi, 4, 1e-9),
+    JSON.stringify(fch && fch.fit));
+  ok("R2.2 OLS 曲线进入 curves/图例且标 OLS 不标 ODR;x[i] 绑定规则未放宽",
+    fch && curveOf(fch, 0) && String(curveOf(fch, 0).legend || "").includes("OLS") &&
+    !String(curveOf(fch, 0).legend || "").includes("ODR") && fch.canCurve === false,
+    JSON.stringify({ legend: curveOf(fch, 0) && curveOf(fch, 0).legend, can: fch && fch.canCurve }));
+
+  const quadRes = run([
+    "x = {1, 2, 3, 4, 5}",
+    "y = {2, 3, 6, 11, 18}",
+    "label[\"q\", scatter[x[i], y[i], i in 1..5]]",
+    "fit[ref[\"q\"], 2]",
+  ], "R2.2 OLS 二次");
+  const qch = at(quadRes, 3);
+  ok("R2.2 OLS 二次 y=x²−2x+3 系数 [3,-2,1]",
+    quadRes.ok === true && qch && qch.fit && qch.fit.degree === 2 &&
+    near(qch.fit.coefficients[0], 3, 1e-7) && near(qch.fit.coefficients[1], -2, 1e-7) && near(qch.fit.coefficients[2], 1, 1e-7),
+    JSON.stringify(qch && qch.fit));
+
+  const unitRes = run([
+    "x = {1 cm, 2 cm, 3 cm}",
+    "y = {2 m, 4 m, 6 m}",
+    "label[\"u\", scatter[x[i], y[i], i in 1..3]]",
+    "fit[ref[\"u\"], 1]",
+  ], "R2.2 OLS 单位");
+  const uch = at(unitRes, 3);
+  ok("R2.2 OLS 带单位:截距 m、斜率 m/cm",
+    unitRes.ok === true && uch && uch.fit && uch.fit.coefficientUnits[0] === "m" && uch.fit.coefficientUnits[1] === "m/cm",
+    JSON.stringify(uch && uch.fit));
+
+  const poor = run(["label[\"one\", scatter[{{1, 2}}]]", "fit[ref[\"one\"], 1]"], "R2.2 拟合样本不足");
+  ok("R2.2 拟合样本不足给单一诊断", poor.ok === false && poor.errors && poor.errors.length === 1 && String(poor.errors[0].message).includes("样本不足"), JSON.stringify(poor.errors));
+  const rank = run(["label[\"dup\", scatter[{{1, 1}, {1, 2}, {1, 3}}]]", "fit[ref[\"dup\"], 1]"], "R2.2 拟合秩亏");
+  ok("R2.2 拟合重复横坐标秩亏给单一诊断", rank.ok === false && rank.errors && rank.errors.length === 1 && String(rank.errors[0].message).includes("秩亏"), JSON.stringify(rank.errors));
+}
+
 console.log(`\n[core] passed ${passed}, failed ${failed}`);
 if (failed) { console.error("failures:\n - " + failures.join("\n - ")); process.exit(1); }

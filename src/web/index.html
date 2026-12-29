@@ -9,8 +9,12 @@
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <!-- 顶栏:标题(可重命名)/保存状态/运行状态/撤销重做/插入/任务/显示/收起全部详情(app.mjs 填充) -->
-  <header id="topbar" aria-label="工具栏"></header>
+  <div id="topSticky">
+    <!-- 顶栏:标题(可重命名)/保存状态/运行状态/撤销重做/插入/任务/显示/收起全部详情(app.mjs 填充) -->
+    <header id="topbar" aria-label="工具栏"></header>
+    <!-- R2.2 上下文工具与状态区:随活动对象切换;窄屏折叠次要工具,不覆盖正文 -->
+    <div id="contextbar" aria-label="上下文工具与状态"></div>
+  </div>
 
   <!-- 横幅区:草稿恢复/冲突/取消/导入错误等非模态提示 -->
   <main>

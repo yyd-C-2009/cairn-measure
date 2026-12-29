@@ -68,6 +68,7 @@ export const BUILTIN_DOCS = {
   ref: { name: "ref", kindLabel: "引用", typeLabel: "标签句柄", signature: "ref[\"名称\"]", params: null, func: true, desc: "计算引用:表达式位置求值为指向已求值目标的类型句柄(不复制数据、不重算、不是数值);curve 的目标须为图形。文字引用可写在注释/图注/表注/正文中,由前端按标签 ID 渲染为可点击的「表 1/图 1」等编号。" },
   plot: { name: "plot", kindLabel: "连续曲线图", typeLabel: "图形", signature: "plot[表达式 / {e1,e2,…}, 变量 in 集合]", params: null, func: true, desc: "连续曲线图:横轴直接是迭代参数本身,在参数域内按实数自适应采样(不只取离散参数点);支持范围/选集/筛选/单位;返回 VChart(chart_kind=plot),可导出 TikZ/LaTeX。" },
   curve: { name: "curve", kindLabel: "派生曲线图", typeLabel: "图形", signature: "curve[ref[\"图标签\"], 表达式 / {e1,e2,…}]", params: null, func: true, desc: "在已求值的图形上叠加连续曲线:目标必须 can_curve(横轴直接绑定当前参数);继承目标图的参数、定义域、单位、散点;返回派生的新图(不修改目标图);目标不合法报 params 诊断。" },
+  fit: { name: "fit", kindLabel: "OLS 拟合", typeLabel: "图形", signature: "fit[ref[\"图标签\"], 1 | 2]", params: null, func: true, desc: "从目标图实际散点做普通最小二乘(OLS):1=直线、2=二次多项式;按原行键成对使用有效点(散点阶段已跳过缺测),横轴为 x[n] 也可拟合;输出系数与量纲、有效/跳过点数、RSS、数据区间与拟合曲线;不把 OLS 标成 ODR。" },
 };
 export const BUILTIN_NAMES = Object.keys(BUILTIN_DOCS);
 

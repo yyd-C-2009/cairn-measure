@@ -299,6 +299,31 @@ pub fn value_to_json(v : Value) -> @json.Json {
         Some(v) => obj["sampledWindowHi"] = @json.Json::number(v)
         None => obj["sampledWindowHi"] = @json.Json::null()
       }
+      match c.fit {
+        Some(fi) => {
+          let fo : Map[String, @json.Json] = Map([])
+          fo["degree"] = @json.Json::number(fi.degree.to_double())
+          let coefs : Array[@json.Json] = []
+          for x in fi.coefficients {
+            coefs.push(@json.Json::number(x))
+          }
+          fo["coefficients"] = @json.Json::array(coefs)
+          let units : Array[@json.Json] = []
+          for u in fi.coefficient_units {
+            units.push(@json.Json::string(u))
+          }
+          fo["coefficientUnits"] = @json.Json::array(units)
+          fo["effectivePoints"] = @json.Json::number(fi.effective_points.to_double())
+          fo["skippedPoints"] = @json.Json::number(fi.skipped_points.to_double())
+          fo["residualSumSquares"] = @json.Json::number(fi.residual_sum_squares)
+          fo["intervalLo"] = @json.Json::number(fi.interval_lo)
+          fo["intervalHi"] = @json.Json::number(fi.interval_hi)
+          fo["xUnit"] = @json.Json::string(fi.x_unit)
+          fo["yUnit"] = @json.Json::string(fi.y_unit)
+          obj["fit"] = @json.Json::object(fo)
+        }
+        None => obj["fit"] = @json.Json::null()
+      }
       let pts : Array[@json.Json] = []
       for pt in c.points {
         let po : Map[String, @json.Json] = Map([])

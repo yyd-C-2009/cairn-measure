@@ -1740,6 +1740,7 @@ fn r2_build_manual_chart(
       auto_y_max: None,
       sampled_window_lo: None,
       sampled_window_hi: None,
+      fit: None,
     }),
   )
 }
@@ -2109,6 +2110,7 @@ fn r2_eval_formula_scatter(
       auto_y_max: None,
       sampled_window_lo: None,
       sampled_window_hi: None,
+      fit: None,
     }),
   )
 }

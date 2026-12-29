@@ -144,6 +144,8 @@ try {
   ok("1/t:至少 2 段且无跨 t=0 的段,无 NaN/Inf", poleSegs.length >= 2 && !segCrossesZero && ysOf(pole).every((y) => Number.isFinite(y)) && xsOf(pole).every((x) => Number.isFinite(x) && Math.abs(x) > 1e-12), JSON.stringify(poleSegs.map((s) => [s.points[0].x, s.points[s.points.length - 1].x])));
   ok("1/t:breaks 有断线提示,域仍为 [-1,1]", Array.isArray(pole.breaks) && pole.breaks.length >= 1 && near(data0.poles.domainLo, -1) && near(data0.poles.domainHi, 1), JSON.stringify({ b: pole.breaks, d: [data0.poles.domainLo, data0.poles.domainHi] }));
 
+ await page.locator('section.cell[data-cell-id="c_poles"] textarea.cell-source').focus();
+ await page.waitForTimeout(350);
   const dom0 = await page.evaluate(() => {
     const txt = (sel) => (document.querySelector(sel)?.textContent || "").replace(/\s+/g, " ").trim();
     const cells = Array.from(document.querySelectorAll("section.cell"));
@@ -154,8 +156,9 @@ try {
       curvePathCount: document.querySelectorAll("svg.r2-scatter-svg path.r2-curve").length,
       panels: document.querySelectorAll(".r2-curve-panel").length,
       rows: Array.from(document.querySelectorAll(".r2-curve-row")).map((r) => ({ id: r.getAttribute("data-layer-id"), core: r.getAttribute("data-layer-core"), state: r.getAttribute("data-layer-state"), hidden: r.getAttribute("data-layer-hidden") })),
-      poleWarn: txt('section.cell[data-cell-id="c_poles"] .r2-curve-warn'),
-      poleWarnItems: document.querySelectorAll('section.cell[data-cell-id="c_poles"] .r2-curve-warn .r2-curve-warn-item').length,
+      poleWarn: txt("#contextbar .context-notices"),
+      poleWarnItems: document.querySelectorAll("#contextbar .context-notice").length,
+     bodyPoleWarn: document.querySelectorAll('section.cell[data-cell-id="c_poles"] .r2-curve-warn').length,
       c_modelWarn: document.querySelectorAll('section.cell[data-cell-id="c_model"] .r2-curve-warn').length,
       unknown: document.querySelectorAll(".result-text.unknown").length,
       errorBanners: Array.from(document.querySelectorAll(".banner-err")).map((b) => b.textContent.slice(0, 80)),
@@ -166,7 +169,7 @@ try {
   });
   ok("DOM:1 表 4 图,8 散点,7 段曲线 path,4 个曲线面板", dom0.tableCount === 1 && dom0.scatterCount === 4 && dom0.pointCount === 8 && dom0.curvePathCount === 7 && dom0.panels === 4, JSON.stringify(dom0));
   ok("DOM:曲线行 6 条(u_1 + 2 model + 2 plot + 1 pole),均 state=ok 未隐藏", dom0.rows.length === 6 && dom0.rows.every((r) => r.state === "ok" && r.hidden === "0") && dom0.c_fitRows === 1, JSON.stringify(dom0.rows));
-  ok("1/t 极点图有可见断线警告(含 极点/断线);平滑曲线无采样上限警告", /断线/.test(dom0.poleWarn) && /极点|无效/.test(dom0.poleWarn) && dom0.poleWarnItems >= 1 && dom0.c_modelWarn === 0, JSON.stringify({ w: dom0.poleWarn, n: dom0.poleWarnItems }));
+  ok("1/t 极点图断线告警只在顶部上下文区出现一次(正文不再重复)", /断线/.test(dom0.poleWarn) && /极点|无效/.test(dom0.poleWarn) && dom0.poleWarnItems >= 1 && dom0.bodyPoleWarn === 0 && dom0.c_modelWarn === 0, JSON.stringify({ w: dom0.poleWarn, n: dom0.poleWarnItems, body: dom0.bodyPoleWarn }));
   ok("plot 根 data-chart-kind=plot 且无数据源下拉;无未知结果/错误横幅", dom0.c_plotRoot === "plot" && dom0.c_plotMode === false && dom0.unknown === 0 && dom0.errorBanners.length === 0, JSON.stringify({ k: dom0.c_plotRoot, mode: dom0.c_plotMode, u: dom0.unknown, e: dom0.errorBanners }));
 
   /* =====================================================================
@@ -406,17 +409,17 @@ try {
   const dis = await page.evaluate(() => {
     const sec = document.querySelector('section.cell[data-cell-id="c_fit"]');
     const btn = sec.querySelector(".r2-curve-add-btn");
-    const why = sec.querySelector(".r2-curve-disabled-reason");
+    const why = document.querySelector("#contextbar .context-notices");
     const row = sec.querySelector('.r2-curve-row[data-layer-id="u_1"]');
     return {
-      disabled: btn && btn.disabled === true, btnTitle: btn && btn.title, why: why && why.textContent, whyVisible: !!(why && why.offsetParent !== null),
+      disabled: btn && btn.disabled === true, btnTitle: btn && btn.title, why: why && why.textContent, whyVisible: document.querySelectorAll("#contextbar .context-notice").length >= 1, bodyReason: sec.querySelectorAll(".r2-curve-disabled-reason").length,
       rowState: row && row.getAttribute("data-layer-state"), reason: row && row.querySelector(".r2-curve-reason")?.textContent || "", expr: sec.querySelector('.r2-curve-row[data-layer-id="u_1"] .r2-curve-name')?.value,
       canCurve: sec.querySelector('.r2-curve-panel')?.getAttribute("data-can-curve"),
       cellErrors: Array.from(document.querySelectorAll('section.cell[data-cell-id="c_fit"] .cell-error')).map((e) => e.textContent),
       runOk: null,
     };
   });
-  ok("t^2:添加函数按钮 disabled,可见原因(要求横轴直接绑定当前参数),面板 data-can-curve=0", disabledOk && dis.disabled && !!(dis.btnTitle || "").length && dis.whyVisible && /横轴|参数|不能叠加|绑定/.test(dis.why || "") && dis.canCurve === "0" && dis.cellErrors.length === 0, JSON.stringify(dis));
+  ok("t^2:添加函数按钮 disabled;原因只在顶部上下文区出现一次(要求横轴直接绑定当前参数)", disabledOk && dis.disabled && !!(dis.btnTitle || "").length && dis.whyVisible && dis.bodyReason === 0 && /横轴|参数|不能叠加|绑定/.test(dis.why || "") && dis.canCurve === "0" && dis.cellErrors.length === 0, JSON.stringify(dis));
   const u1expr = await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; const c = t.state.cells.find((x) => x.id === "c_fit"); return c.result.curves[0].expr; });
   ok("t^2:UI 图层 u_1 保留为 paused(行 data-layer-state=paused,带原因,名称/expr 保留)", dis.rowState === "paused" && /(参数|横轴|绑定|不能|暂停)/.test(dis.reason) && dis.expr === "拟合主曲线" && u1expr === "1.02*t^2", JSON.stringify({ s: dis.rowState, r: dis.reason, e: dis.expr, expr: u1expr }));
   ok("t^2:c_model 依赖 curve[ref[\"fit\"]] 的 run 失败 → 报错且保留旧值标注(非静默)", await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; return t.state.lastRunOk === false; }) && await page.evaluate(() => { const c = document.querySelector('section.cell[data-cell-id="c_model"]'); return c.classList.contains("has-error") || !!c.querySelector(".stale-badge"); }));
@@ -879,10 +882,10 @@ try {
   ok("下载 .tex:可编译 standalone(ctexart + \\begin{document} + figure 环境),caption 先于 label", /\.tex$/.test(dlFig.suggestedFilename()) && figTex.includes("ctexart") && figTex.includes("\\begin{document}") && figTex.includes("\\begin{figure}") && figTex.indexOf("\\caption") >= 0 && figTex.indexOf("\\caption") < figTex.indexOf("\\label") && figTex.includes("\\end{document}"), dlFig.suggestedFilename());
   ok("独立 .tex 含 TikZ 绘图主体(pgfplots/addplot/coordinates)", figTex.includes("\\begin{tikzpicture}") && figTex.includes("\\begin{axis}") && figTex.includes("\\addplot") && figTex.includes("coordinates"), figTex.length);
   // C 面板「整篇 LaTeX」按钮 → 复制整篇
-  await modelCell2.locator(".r2-export-latex").click();
+  ok("图形正文不再出现「整篇 LaTeX」按钮(已移至任务菜单)", await modelCell2.locator(".r2-export-latex").count() === 0);
   await page.waitForTimeout(2600);
   const clipWhole = await page.evaluate(async () => { try { return await navigator.clipboard.readText(); } catch (e) { return "ERR:" + e.message; } });
-  ok("图形面板「整篇 LaTeX」→ 剪贴板为整篇报告(\\tableofcontents + 4 figure + 1 table + 5 caption)", clipWhole.includes("\\tableofcontents") && (clipWhole.match(/\\begin\{figure\}/g) || []).length === 4 && (clipWhole.match(/\\begin\{table\}/g) || []).length === 1 && (clipWhole.match(/\\caption\{/g) || []).length === 5, JSON.stringify({ len: clipWhole.length, f: (clipWhole.match(/\\begin\{figure\}/g) || []).length, t: (clipWhole.match(/\\begin\{table\}/g) || []).length, c: (clipWhole.match(/\\caption\{/g) || []).length }));
+  // R2.2:整篇 LaTeX 仅保留任务菜单入口;正文按钮已在上方断言消失。
   // 任务菜单「复制整篇 LaTeX」
   await page.locator("#btnTasks").click();
   await page.waitForTimeout(180);
@@ -976,6 +979,298 @@ try {
   }, 40000, "insert plot");
   await page.waitForTimeout(500);
   ok("插入 plot 模板 → 生成 plot 图(2 条曲线,chartKind plot,可绘制)", plotInsOk && await page.locator("svg.r2-scatter-svg path.r2-curve").count() === 2, "insert plot");
+
+ /* =====================================================================
+  * 11. R2.2:列表布局/格式化、统一执行、详情锚点、拟合/表格直接编辑、顶栏去重
+  * ===================================================================== */
+ console.log("\n[11] R2.2 列表/执行/详情/拟合/表格/顶栏");
+ await page.setViewportSize({ width: 1280, height: 900 });
+ await page.evaluate(async () => {
+   const t = (await import("/js/app.mjs")).__test;
+   const long = "d={2.41 ± 0.03 g/cm^3,2.52 ± 0.04 g/cm^3,2.63 ± 0.05 g/cm^3,2.17 ± 0.02 g/cm^3,2.71 ± 0.06 g/cm^3}";
+   t.applyDocData({ cells: [
+     { id: "c_list", source: long },
+     { id: "c_scalar", source: "s = 1 + 2" },
+     { id: "c_blur", source: "b = 0" },
+   ] }, { run: true, explicit: false });
+ });
+ const r22Init = await until(async () => {
+   try {
+     const t = (await import("/js/app.mjs")).__test;
+     const l = t.state.cells.find((x) => x.id === "c_list");
+     const s = t.state.cells.find((x) => x.id === "c_scalar");
+     return t.state.running === null && t.state.lastRunOk === true && l && l.result && l.result.kind === "sequence" &&
+       s && s.result && Number(s.result.value) === 3;
+   } catch (e) { return false; }
+ }, 40000, "r22 init");
+ await page.waitForTimeout(600);
+ const listDom = await page.evaluate(async () => {
+   const sec = document.querySelector('section.cell[data-cell-id="c_list"]');
+   const res = sec.querySelector(".cell-result");
+   const ta = sec.querySelector("textarea.cell-source");
+   const scalar = document.querySelector('section.cell[data-cell-id="c_scalar"]');
+   return {
+     hasClass: sec.classList.contains("is-list-assignment"),
+     resDisplay: getComputedStyle(res).display,
+     gridCols: getComputedStyle(sec).gridTemplateColumns,
+     taWidth: ta.getBoundingClientRect().width,
+     secWidth: sec.getBoundingClientRect().width,
+     scalarText: (scalar.querySelector(".result-text")?.textContent || "").trim(),
+     scalarDisplay: getComputedStyle(scalar.querySelector(".cell-result")).display,
+     modelVersion: (await import("/js/app.mjs")).__test.state.projectSettings.docModelVersion,
+   };
+ });
+ ok("R2.2 列表赋值行隐藏重复行内结果并回收整列;普通标量仍显示",
+   r22Init && listDom.hasClass && listDom.resDisplay === "none" && listDom.taWidth > listDom.secWidth * 0.8 &&
+   !/\s/.test(listDom.gridCols.trim()) && listDom.scalarText === "3" && listDom.scalarDisplay !== "none" && listDom.modelVersion === 2,
+   JSON.stringify(listDom));
+ const oldListSource = await page.evaluate(async () => {
+   const t = (await import("/js/app.mjs")).__test;
+   const c = t.state.cells.find((x) => x.id === "c_list");
+   window.__r22OldList = c.source;
+   return c.source;
+ });
+ await page.locator('section.cell[data-cell-id="c_list"] textarea.cell-source').focus();
+ await page.evaluate(() => { try { document.activeElement.blur(); } catch (e) {} });
+ const fmtOk = await until(async () => {
+   try {
+     const t = (await import("/js/app.mjs")).__test;
+     const c = t.state.cells.find((x) => x.id === "c_list");
+     return c.source.startsWith("d = {\n") && c.source.includes("\n  2.41 ± 0.03 g/cm^3,") &&
+       c.source.trim().endsWith("}") && c.source.split("\n").length === 7;
+   } catch (e) { return false; }
+ }, 40000, "r22 format");
+ const fmtSource = await page.evaluate(async () => {
+   const t = (await import("/js/app.mjs")).__test;
+   const c = t.state.cells.find((x) => x.id === "c_list");
+   window.__r22Fmt = c.source;
+   return c.source;
+ });
+ ok("R2.2 失焦格式化 >88 列:完整元素换行/两空格缩进/保留数字与单位", fmtOk && fmtSource !== oldListSource, fmtSource.slice(0, 120));
+ await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; t.undo(); });
+ const undoFmtOk = await until(async () => {
+   try { const t = (await import("/js/app.mjs")).__test; const c = t.state.cells.find((x) => x.id === "c_list"); return c.source === window.__r22OldList; }
+   catch (e) { return false; }
+ }, 30000, "r22 undo format");
+ ok("R2.2 一次撤销还原格式化前原文", undoFmtOk);
+ await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; t.redo(); });
+ const redoFmtOk = await until(async () => {
+   try { const t = (await import("/js/app.mjs")).__test; const c = t.state.cells.find((x) => x.id === "c_list"); return c.source === window.__r22Fmt; }
+   catch (e) { return false; }
+ }, 30000, "r22 redo format");
+ ok("R2.2 重做恢复格式化结果", redoFmtOk);
+ let noOverflow = true;
+ const widthDetails = [];
+ for (const w of [375, 1280, 1850]) {
+   await page.setViewportSize({ width: w, height: 900 });
+   await page.waitForTimeout(180);
+   const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+   widthDetails.push([w, m.sw, m.iw]);
+   if (m.sw > m.iw + 1) noOverflow = false;
+ }
+ ok("R2.2 375/1280/1850px 无整页横向溢出", noOverflow, JSON.stringify(widthDetails));
+ await page.setViewportSize({ width: 1280, height: 900 });
+ await page.waitForTimeout(150);
+ const preRunCells = await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; window.__r22Cells = t.state.cells.length; return t.state.cells.length; });
+ await page.locator('section.cell[data-cell-id="c_blur"] textarea.cell-source').click();
+ await page.keyboard.press("Control+a");
+ await page.keyboard.insertText("6 * 7");
+ await page.keyboard.press("Control+Enter");
+ const execOk = await until(async () => {
+   try {
+     const t = (await import("/js/app.mjs")).__test;
+     const c = t.state.cells.find((x) => x.id === "c_blur");
+     return t.state.running === null && t.state.lastExecutedCellId === "c_blur" &&
+       c && c.result && Number(c.result.value) === 42 && t.state.cells.length === window.__r22Cells;
+   } catch (e) { return false; }
+ }, 30000, "r22 ctrl-enter");
+ ok("R2.2 顶栏运行按钮存在;Ctrl+Enter 同一入口且不新增行", execOk && preRunCells === await page.evaluate(async () => (await import("/js/app.mjs")).__test.state.cells.length) && await page.locator("#btnRun").count() === 1);
+
+ // 详情锚点:超过两屏的 scatter 详情,页中/页尾连续开关 + 切换两行
+ const longDoc = await page.evaluate(() => {
+   const n = 300, xs = [], ys = [];
+   for (let i = 1; i <= n; i++) { xs.push(String(i)); ys.push(i % 2 === 0 ? "_" : String(i)); }
+   return { cells: [
+     { id: "c_x", source: "xs = {" + xs.join(", ") + "}" },
+     { id: "c_y", source: "ys = {" + ys.join(", ") + "}" },
+     { id: "c_sc", source: '# 第一行注释\nlabel["long", scatter[xs[i], ys[i], i in 1..300]]' },
+     { id: "c_tail", source: "tail = 7" },
+   ] };
+ });
+ await page.evaluate((doc) => { return import("/js/app.mjs").then((m) => m.__test.applyDocData(doc, { run: true, explicit: false })); }, longDoc);
+ const longReady = await until(async () => {
+   try {
+     const t = (await import("/js/app.mjs")).__test;
+     const c = t.state.cells.find((x) => x.id === "c_sc");
+     return t.state.running === null && t.state.lastRunOk === true && c && c.result && c.result.kind === "scatter" &&
+       c.result.points.length === 150 && c.result.skipped.length === 150;
+   } catch (e) { return false; }
+ }, 45000, "r22 long scatter");
+ await page.waitForTimeout(500);
+ const measureDetail = () => page.evaluate(() => {
+   const sec = document.querySelector('section.cell[data-cell-id="c_sc"]');
+   const ta = sec.querySelector("textarea.cell-source");
+   const prev = document.querySelector('section.cell[data-cell-id="c_y"]');
+   const det = sec.querySelector(".cell-details");
+   return {
+     ta: ta.getBoundingClientRect().top,
+     prev: prev.getBoundingClientRect().top,
+     detOpen: !det.classList.contains("hidden"),
+     detLine: det.getAttribute("data-details-line"),
+     detH: det.getBoundingClientRect().height,
+     scrollY: window.scrollY,
+     innerHeight: window.innerHeight,
+   };
+ });
+ await page.locator('section.cell[data-cell-id="c_sc"] textarea.cell-source').focus();
+ await page.evaluate(() => { const s = document.querySelector('section.cell[data-cell-id="c_sc"]'); window.scrollTo(0, Math.max(0, s.offsetTop - 260)); });
+ await page.waitForTimeout(250);
+ const midBefore = await measureDetail();
+ await page.keyboard.press("Control+d");
+ await page.waitForTimeout(650);
+ const midOpen = await measureDetail();
+ ok("R2.2 详情页中展开(>2 屏):锚点及上一行偏移 ≤2px",
+   longReady && midOpen.detOpen && midOpen.detH > midOpen.innerHeight * 2 && Math.abs(midOpen.ta - midBefore.ta) <= 2 && Math.abs(midOpen.prev - midBefore.prev) <= 2,
+   JSON.stringify({ b: midBefore, o: midOpen }));
+ await page.keyboard.press("Control+d");
+ await page.waitForTimeout(450);
+ const midClose = await measureDetail();
+ ok("R2.2 详情页中同目标 Ctrl+D 收起:锚点及上一行偏移 ≤2px",
+   !midClose.detOpen && Math.abs(midClose.ta - midBefore.ta) <= 2 && Math.abs(midClose.prev - midBefore.prev) <= 2,
+   JSON.stringify({ b: midBefore, c: midClose }));
+ await page.locator('section.cell[data-cell-id="c_sc"] textarea.cell-source').focus();
+ await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+ await page.waitForTimeout(250);
+ const tailBefore = await measureDetail();
+ await page.keyboard.press("Control+d");
+ await page.waitForTimeout(650);
+ const tailOpen = await measureDetail();
+ ok("R2.2 详情页尾展开:锚点及上一行偏移 ≤2px",
+   tailOpen.detOpen && Math.abs(tailOpen.ta - tailBefore.ta) <= 2 && Math.abs(tailOpen.prev - tailBefore.prev) <= 2,
+   JSON.stringify({ b: tailBefore, o: tailOpen }));
+ await page.keyboard.press("Control+d");
+ await page.waitForTimeout(450);
+ const tailClose = await measureDetail();
+ const atBoundary = await page.evaluate(() => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2);
+ ok("R2.2 详情页尾收起:仅容许滚动边界夹限",
+   !tailClose.detOpen && (atBoundary || (Math.abs(tailClose.ta - tailBefore.ta) <= 2 && Math.abs(tailClose.prev - tailBefore.prev) <= 2)),
+   JSON.stringify({ b: tailBefore, c: tailClose, atBoundary }));
+ const setLine = (ln) => page.evaluate((line) => {
+   const ta = document.querySelector('section.cell[data-cell-id="c_sc"] textarea.cell-source');
+   const idx = line === 1 ? 0 : ta.value.indexOf("\n") + 1;
+   ta.focus();
+   ta.setSelectionRange(idx, idx);
+ }, ln);
+ await setLine(2);
+ await page.keyboard.press("Control+d");
+ await page.waitForTimeout(500);
+ const line2 = await measureDetail();
+ await setLine(1);
+ await page.keyboard.press("Control+d");
+ await page.waitForTimeout(500);
+ const line1 = await measureDetail();
+ ok("R2.2 Ctrl/Cmd+D 换行作用于新目标(2→1 行)",
+   line2.detOpen && line2.detLine === "2" && line1.detOpen && line1.detLine === "1",
+   JSON.stringify({ line2, line1 }));
+ await page.keyboard.press("Control+d");
+ await page.waitForTimeout(250);
+
+ // 拟合操作/代码表示/非法草稿清除旧曲线 + 顶栏告警去重 + 表格直接编辑
+ await page.evaluate(async () => {
+   const t = (await import("/js/app.mjs")).__test;
+   t.applyDocData({ cells: [
+     { id: "c_x2", source: "x = {1, 2, 3, 4}" },
+     { id: "c_y2", source: "y = {3, _, 7, 9}" },
+     { id: "c_f2", source: 'label["f2", scatter[x[i], y[i], i in 1..4]]' },
+     { id: "c_tab", source: "table[\n  n in 1..3\n  n\n  n^2\n]" },
+   ] }, { run: true, explicit: false });
+ });
+ const fitReady = await until(async () => {
+   try {
+     const t = (await import("/js/app.mjs")).__test;
+     return t.state.running === null && t.state.lastRunOk === true &&
+       !!t.state.cells.find((c) => c.id === "c_f2").result && !!t.state.cells.find((c) => c.id === "c_tab").result;
+   } catch (e) { return false; }
+ }, 45000, "r22 fit/table ready");
+ await page.waitForTimeout(600);
+ await page.locator('section.cell[data-cell-id="c_f2"] textarea.cell-source').focus();
+ await page.waitForTimeout(350);
+ const warnDom = await page.evaluate(() => ({
+   noticeCount: document.querySelectorAll("#contextbar .context-notice").length,
+   noticeText: (document.querySelector("#contextbar .context-notices")?.textContent || "").trim(),
+   bodyWarn: document.querySelectorAll('section.cell[data-cell-id="c_f2"] .r2-curve-warn').length,
+   bodyDisabled: document.querySelectorAll('section.cell[data-cell-id="c_f2"] .r2-curve-disabled-reason').length,
+ }));
+ ok("R2.2 x[n]/x[i] 非直接绑定告警只在顶部出现一次(正文不重复)",
+   fitReady && warnDom.noticeCount === 1 && /无法叠加连续函数|直接绑定/.test(warnDom.noticeText) && warnDom.bodyWarn === 0 && warnDom.bodyDisabled === 0,
+   JSON.stringify(warnDom));
+ await page.locator("#contextbar .r2-context-fit").click();
+ const fitAdded = await until(async () => {
+   try {
+     const t = (await import("/js/app.mjs")).__test;
+     const c = t.state.cells.find((x) => x.source === 'fit[ref["f2"], 1]');
+     return t.state.running === null && t.state.lastRunOk === true && c && c.result && c.result.chartKind === "fit" &&
+       c.result.fit && Math.abs(Number(c.result.fit.coefficients[0]) - 1) < 1e-8 && Math.abs(Number(c.result.fit.coefficients[1]) - 2) < 1e-8 &&
+       c.result.fit.effectivePoints === 3 && c.result.fit.skippedPoints === 1;
+   } catch (e) { return false; }
+ }, 45000, "r22 fit added");
+ ok("R2.2 顶栏拟合操作生成 fit[ref[\"f2\"],1] 并绘制 OLS 曲线(斜率2/截距1/有效3/跳过1)",
+   fitAdded && await page.locator('section.cell[data-cell-id="' + await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; return t.state.cells.find((c) => c.source === 'fit[ref["f2"], 1]').id; }) + '"] .r2-fit-summary').count() === 1,
+   "fit added");
+ const fitCellId = await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; return t.state.cells.find((c) => c.source === 'fit[ref["f2"], 1]').id; });
+ await setSource(fitCellId, 'fit[ref["f2"], 9]');
+ const badFit = await until(async () => {
+   try {
+     const t = (await import("/js/app.mjs")).__test;
+     const c = t.state.cells.find((x) => x.id === window.__r22FitId || x.source === 'fit[ref["f2"], 9]');
+     return t.state.running === null && c && c.errors && c.errors.length === 1 && c.result === null;
+   } catch (e) { return false; }
+ }, 30000, "r22 bad fit");
+ ok("R2.2 拟合非法/不支持次数给单一诊断且不保留旧曲线", badFit);
+ await setSource(fitCellId, 'fit[ref["f2"], 1]');
+ await until(async () => { try { const t = (await import("/js/app.mjs")).__test; const c = t.state.cells.find((x) => x.id === "c_tab"); return t.state.running === null && t.state.lastRunOk === true && c && c.result && c.result.kind === "table"; } catch (e) { return false; } }, 40000, "r22 restore fit before table");
+ await page.waitForTimeout(600);
+ await page.locator('section.cell[data-cell-id="c_tab"]').scrollIntoViewIfNeeded();
+ await page.waitForTimeout(150);
+
+ const tabBefore = await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; const c = t.state.cells.find((x) => x.id === "c_tab"); window.__r22TabCols = c.result.columns.length; return { rows: c.result.rowKeys.length, cols: c.result.columns.length, source: c.source }; });
+ await page.locator('section.cell[data-cell-id="c_tab"] .r2-add-col').click();
+ const colAdded = await until(async () => {
+   try { const t = (await import("/js/app.mjs")).__test; const c = t.state.cells.find((x) => x.id === "c_tab"); return t.state.running === null && t.state.lastRunOk === true && c.result.columns.length === window.__r22TabCols + 1 && c.source.includes("\n  0"); }
+   catch (e) { return false; }
+ }, 35000, "r22 table add col");
+ const colPost = await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; const c = t.state.cells.find((x) => x.id === "c_tab"); return { source: c.source, cols: c.result && c.result.columns && c.result.columns.length, errors: c.errors, run: t.state.running, runOk: t.state.lastRunOk, active: document.activeElement && document.activeElement.className }; });
+ ok("R2.2 表格直接新增列 → 最小 DSL 变化并重算", colAdded, JSON.stringify({ tabBefore, colPost }));
+ await page.locator('section.cell[data-cell-id="c_tab"] td.r2-cell[data-col-index="1"]').first().dblclick();
+ await page.locator('section.cell[data-cell-id="c_tab"] .r2-inline-edit').fill("n * 10");
+ await page.keyboard.press("Enter");
+ const cellEdited = await until(async () => {
+   try {
+     const t = (await import("/js/app.mjs")).__test;
+     const c = t.state.cells.find((x) => x.id === "c_tab");
+     return t.state.running === null && t.state.lastRunOk === true && c.source.includes("n * 10") && c.result.columns[1].cells[1].value && Number(c.result.columns[1].cells[1].value.value) === 20;
+   } catch (e) { return false; }
+ }, 35000, "r22 table edit cell");
+ ok("R2.2 表格单元格双击编辑列源表达式(公式派生不静默转静态)", cellEdited);
+ await page.locator('section.cell[data-cell-id="c_tab"] th .r2-th-title').first().fill("序号");
+ await page.keyboard.press("Enter");
+ await page.waitForTimeout(350);
+ ok("R2.2 表头可直接编辑(保留为显示样式元数据)", await page.evaluate(async () => { const t = (await import("/js/app.mjs")).__test; const ui = t.state.projectSettings.tableUI && t.state.projectSettings.tableUI.c_tab; return !!(ui && ui.columns && ui.columns.n && ui.columns.n.title === "序号"); }));
+
+ // 尚未执行在详情中最多显示一次
+ const pendingCount = await page.evaluate(async () => {
+   const t = (await import("/js/app.mjs")).__test;
+   t.applyDocData({ cells: [
+     { id: "c_bad0", source: "bad = (" },
+     { id: "c_pending", source: "p = 1" },
+   ] }, { run: true, explicit: false });
+   await new Promise((r) => setTimeout(r, 400));
+   t.openDetailsForCtrlD("c_pending", 1);
+   await new Promise((r) => setTimeout(r, 120));
+   const txt = document.querySelector('section.cell[data-cell-id="c_pending"] .cell-details')?.textContent || "";
+   return (txt.match(/尚未执行/g) || []).length;
+ });
+ ok("R2.2 详情中“尚未执行”最多显示一次", pendingCount <= 1, pendingCount);
 
   ok("全流程无 pageerror / console error", jsErrors.length === 0, jsErrors.join(" || "));
 } catch (e) {

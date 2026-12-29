@@ -113,6 +113,7 @@ fn td_chart_val(v : Value) -> ChartData raise {
         auto_y_max: None,
         sampled_window_lo: None,
         sampled_window_hi: None,
+        fit: None,
       }
     }
   }

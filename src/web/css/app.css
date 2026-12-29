@@ -58,10 +58,15 @@ input, select, textarea {
 
 /* ================= 顶栏 ================= */
 
-#topbar {
+#topSticky {
   position: sticky;
   top: 0;
   z-index: 40;
+}
+
+#topbar {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -163,6 +168,14 @@ input, select, textarea {
 .cell:hover, .cell:focus-within, .cell.has-error { background: var(--panel); background: color-mix(in srgb, var(--panel) 55%, transparent); }
 
 .cell-main { min-width: 0; }
+
+/* R2.2 列表赋值行:行内结果与源码重复,编辑/静止均隐藏并回收整列;详情仍可显式展开。 */
+.cell.is-list-assignment {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.cell.is-list-assignment > .cell-result { display: none; }
+.cell.is-list-assignment .cell-source { width: 100%; max-width: 100%; }
 
 /* 行内动作:悬停/聚焦显示 */
 .cell-actions {
@@ -364,7 +377,7 @@ input, select, textarea {
 .conv-row { font-family: var(--mono); font-size: 12.5px; display: flex; gap: 8px; align-items: center; }
 .conv-row.err { color: var(--err); }
 
-.seq-list { max-height: 260px; overflow: auto; margin-top: 4px; }
+.seq-list { margin-top: 4px; }
 .seq-item { display: flex; gap: 10px; font-family: var(--mono); font-size: 12.5px; padding: 1px 0; }
 .seq-idx { color: var(--ink-3); min-width: 34px; text-align: right; }
 
@@ -493,6 +506,7 @@ input, select, textarea {
 
 @media (max-width: 719px) {
   #topbar { padding: 8px 12px; gap: 8px; }
+  #contextbar { padding: 6px 10px; }
   .brand { display: none; }
   #taskTitle.title { max-width: 46vw; }
   #cells { margin-top: 10px; padding: 0 10px; }
@@ -1263,4 +1277,81 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
 @media (max-width: 719px) {
   .r2-curve-name { width: 100%; flex: 1 1 120px; }
   .r2-curve-row-main { gap: 4px; }
+}
+
+/* ================= R2.2 表格直接编辑 / 拟合 / 图例选择 ================= */
+.r2-th-title { outline: none; border-bottom: 1px dashed transparent; padding: 0 2px; }
+.r2-th-title:focus { border-bottom-color: var(--accent); background: var(--panel); }
+.r2-th-expr-btn, .r2-th-del-col, .r2-row-del, .r2-row-actions .mini-btn { min-height: 22px; padding: 1px 5px; font-size: 11px; }
+.r2-inline-edit {
+  width: 100%;
+  min-width: 80px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  padding: 2px 4px;
+}
+.r2-row-actions { text-align: center; min-width: 30px; }
+.r2-fit-summary {
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 12.5px;
+  font-family: var(--mono);
+}
+.r2-fit-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.r2-fit-hint { color: var(--ink-3); font-size: 12px; }
+.r2-legend-item { cursor: pointer; }
+.r2-legend-item.selected { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* ================= R2.2 固定顶栏下的上下文工具/状态区 ================= */
+#contextbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 6px 18px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  min-height: 38px;
+}
+.context-group { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.context-object { font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.context-label { color: var(--ink-3); white-space: nowrap; }
+.context-input {
+  width: 86px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 5px;
+  font-size: 12px;
+  background: var(--panel);
+}
+.context-input.wide { width: 150px; }
+.context-select { border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; font-size: 12px; background: var(--panel); }
+.context-note { color: var(--ink-3); font-size: 11.5px; }
+.context-notices { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.context-notice {
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
+  border-radius: 4px;
+  padding: 2px 6px;
+  color: var(--ink);
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.context-more { display: none; }
+@media (max-width: 719px) {
+  #contextbar { padding: 5px 10px; gap: 4px 8px; }
+  #contextbar .context-secondary { display: none; }
+  #contextbar.show-secondary .context-secondary { display: inline-flex; }
+  .context-more { display: inline-block; min-height: 32px; }
+  .context-input { width: 68px; }
+  .context-input.wide { width: 110px; }
 }

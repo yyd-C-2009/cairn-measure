@@ -312,6 +312,13 @@ export function renderTable(host, opts) {
   const toast = typeof o.onToast === "function" ? o.onToast : () => {};
   const requestLatex = typeof o.requestLatex === "function" ? o.requestLatex : async () => ({ ok: false, error: "LaTeX 预览不可用" });
   const onChange = typeof o.onChange === "function" ? o.onChange : () => {};
+  // R2.2 表格直接编辑回调(由 app 生成最小 DSL 源码变更并重跑内核)。
+  const onEditColumn = typeof o.onEditColumn === "function" ? o.onEditColumn : null;
+  const onLocateColumn = typeof o.onLocateColumn === "function" ? o.onLocateColumn : null;
+  const onAddColumn = typeof o.onAddColumn === "function" ? o.onAddColumn : null;
+  const onDeleteColumn = typeof o.onDeleteColumn === "function" ? o.onDeleteColumn : null;
+  const onAddRow = typeof o.onAddRow === "function" ? o.onAddRow : null;
+  const onDeleteRow = typeof o.onDeleteRow === "function" ? o.onDeleteRow : null;
   const rowKeys = Array.isArray(data.rowKeys) ? data.rowKeys : (Array.isArray(data.row_keys) ? data.row_keys : []);
 
   host.textContent = "";
@@ -420,6 +427,8 @@ export function renderTable(host, opts) {
     tools.appendChild(b);
     return b;
   };
+  if (onAddColumn) mkBtn("＋列", "r2-add-col", () => onAddColumn(), "新增计算列(写入 table[...] 源码)");
+  if (onAddRow) mkBtn("＋行", "r2-add-row", () => onAddRow(), "新增一行(扩展 table 定义域并重算)");
   let latexText = "";
   let latexStale = true;
   let latexError = "";
@@ -508,22 +517,101 @@ export function renderTable(host, opts) {
     table.setAttribute("data-row-count", String(rowKeys.length));
     table.setAttribute("data-visible-cols", String(visible.length));
     table.setAttribute("aria-label", "数据表格(" + rowKeys.length + " 行、" + visible.length + " 列)");
+   function beginColumnEdit(hostEl, colIndex, initial, restore) {
+     if (!onEditColumn || hostEl.querySelector(".r2-inline-edit")) return;
+     const inp = document.createElement("input");
+     inp.type = "text";
+     inp.className = "r2-inline-edit";
+     inp.value = initial || "";
+     inp.spellcheck = false;
+     inp.setAttribute("aria-label", "编辑列源表达式");
+     inp.title = "编辑该列源表达式(整列公式);Enter 应用,Esc 取消";
+     let done = false;
+     const finish = (apply) => {
+       if (done) return;
+       done = true;
+       const v = inp.value.trim();
+       if (apply && v && v !== String(initial || "").trim()) {
+         onEditColumn(colIndex, v);
+       } else if (typeof restore === "function") {
+         restore();
+       }
+     };
+     inp.addEventListener("keydown", (ev) => {
+       ev.stopPropagation();
+       if (ev.key === "Enter") { ev.preventDefault(); finish(true); }
+       else if (ev.key === "Escape") { ev.preventDefault(); finish(false); }
+     });
+     inp.addEventListener("blur", () => finish(true));
+     inp.addEventListener("click", (ev) => ev.stopPropagation());
+     hostEl.textContent = "";
+     hostEl.appendChild(inp);
+     try { inp.focus(); inp.select(); } catch (e) { /* 忽略 */ }
+   }
+
     const thead = document.createElement("thead");
     const trh = document.createElement("tr");
     for (const item of visible) {
       const col = item.col;
+      const colIndex = item.index;
       const th = document.createElement("th");
       th.scope = "col";
       th.setAttribute("data-col-key", col.key);
+      th.setAttribute("data-col-index", String(colIndex));
       th.className = "r2-th align-" + alignOf(item.ui, col);
-      th.textContent = displayColumnTitle(ui, col);
-      if (col.unit) {
-        const u = el("span", "r2-th-unit", " (" + col.unit + ")");
-        th.appendChild(u);
+      const titleSpan = el("span", "r2-th-title", displayColumnTitle(ui, col));
+      titleSpan.contentEditable = "true";
+      titleSpan.spellcheck = false;
+      titleSpan.title = "直接编辑表头显示标题(样式元数据,不改 DSL 计算)";
+      titleSpan.addEventListener("focus", () => { titleSpan.dataset.oldTitle = titleSpan.textContent || ""; });
+      titleSpan.addEventListener("keydown", (ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") { ev.preventDefault(); titleSpan.blur(); }
+        else if (ev.key === "Escape") { ev.preventDefault(); titleSpan.textContent = titleSpan.dataset.oldTitle || ""; titleSpan.blur(); }
+      });
+      titleSpan.addEventListener("blur", () => {
+        const v = String(titleSpan.textContent || "").trim();
+        const cur = Object.assign({}, ui.columns[col.key] || {});
+        if (v === "" || v === (col.name || col.key)) delete cur.title; else cur.title = v;
+        if (Object.keys(cur).length) ui.columns[col.key] = cur; else delete ui.columns[col.key];
+        onChange(ui);
+        markLatexStale();
+        refreshBody();
+      });
+      th.appendChild(titleSpan);
+      if (col.unit) th.appendChild(el("span", "r2-th-unit", " (" + col.unit + ")"));
+      if (onEditColumn && colIndex > 0) {
+        const fx = document.createElement("button");
+        fx.type = "button";
+        fx.className = "mini-btn r2-th-expr-btn";
+        fx.textContent = "ƒx";
+        fx.title = "编辑列源表达式(写入真实 DSL;不把公式静默转静态值)";
+        fx.addEventListener("mousedown", (ev) => ev.preventDefault());
+        fx.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          beginColumnEdit(th, colIndex, col.source || col.name || "0", () => refreshBody());
+        });
+        th.appendChild(fx);
+      }
+      if (onDeleteColumn && colIndex > 0) {
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "mini-btn r2-th-del-col";
+        del.textContent = "✕";
+        del.title = "删除该列(移除 table[...] 中对应列表达式并重算)";
+        del.addEventListener("mousedown", (ev) => ev.preventDefault());
+        del.addEventListener("click", (ev) => { ev.stopPropagation(); onDeleteColumn(colIndex); });
+        th.appendChild(del);
       }
       th.title = "列 " + (col.name || col.key) + (col.source ? ",源文 " + col.source : "") +
         (col.constraint ? ",约束 " + col.constraint : "");
       trh.appendChild(th);
+    }
+    if (onDeleteRow) {
+      const thAct = document.createElement("th");
+      thAct.className = "r2-th-actions";
+      thAct.textContent = "行";
+      trh.appendChild(thAct);
     }
     thead.appendChild(trh);
     table.appendChild(thead);
@@ -536,16 +624,46 @@ export function renderTable(host, opts) {
       for (let k = 0; k < visible.length; k++) {
         const item = visible[k];
         const col = item.col;
+        const colIndex = item.index;
         const cell = cellsByCol[k][r] || { state: "missing", reason: "该行无此列单元格" };
         const fmt = formatTableCell(cell, col, ui, eff);
         const td = document.createElement("td");
         td.setAttribute("data-col-key", col.key);
+        td.setAttribute("data-col-index", String(colIndex));
         td.setAttribute("data-state", fmt.state);
         td.className = "r2-cell state-" + fmt.state + " align-" + alignOf(item.ui, col);
         td.textContent = fmt.text;
         if (fmt.title) td.title = fmt.title;
         td.setAttribute("aria-label", "行 " + rowKeys[r] + "、" + displayColumnTitle(ui, col) + ":" + fmt.aria);
+        if (onEditColumn && colIndex > 0) {
+          td.title = (fmt.title ? fmt.title + " · " : "") + "双击编辑该列源表达式(整列公式);Ctrl/⌘+点击定位源表达式";
+          td.addEventListener("dblclick", (ev) => {
+            ev.preventDefault();
+            beginColumnEdit(td, colIndex, col.source || col.name || "0", () => refreshBody());
+          });
+        }
+        if (onLocateColumn) {
+          td.addEventListener("click", (ev) => {
+            if (ev.ctrlKey || ev.metaKey) {
+              ev.preventDefault();
+              onLocateColumn(colIndex);
+            }
+          });
+        }
         tr.appendChild(td);
+      }
+      if (onDeleteRow) {
+        const tdAct = document.createElement("td");
+        tdAct.className = "r2-cell r2-row-actions";
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "mini-btn r2-row-del";
+        del.textContent = "✕";
+        del.title = "删除该行(从 table 定义域移除行键并保持配对)";
+        del.addEventListener("mousedown", (ev) => ev.preventDefault());
+        del.addEventListener("click", () => onDeleteRow(rowKeys[r]));
+        tdAct.appendChild(del);
+        tr.appendChild(tdAct);
       }
       tbody.appendChild(tr);
     }

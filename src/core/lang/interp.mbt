@@ -143,6 +143,11 @@ fn compare_pair(
   b : Value,
   span : Span,
 ) -> Result[Bool, Diagnostic] {
+  // R2.2:任一直接操作数缺测时,所有比较(含 ==/!= 与双缺测)都为 false。
+  // 必须先于量纲/类型检查,不能把缺测折成 0 或 false 再比较。
+  if a is VMissing || b is VMissing {
+    return Ok(false)
+  }
   match (a, b) {
     (VBool(x), VBool(y)) =>
       if op == "==" {
@@ -661,13 +666,15 @@ fn eval_expr(
     }
     EBinop(op, l, r, span) =>
       if op == "&&" {
-        // 短路:左侧为假时右侧不求值
+        // R2.2:任一直接操作数缺测 → false;左侧 false 的短路仍屏蔽右侧无关错误。
         match eval_expr(ctx, l, scope) {
           Err(d) => Err(d)
+          Ok(VMissing) => Ok(VBool(false))
           Ok(VBool(false)) => Ok(VBool(false))
           Ok(VBool(true)) =>
             match eval_expr(ctx, r, scope) {
               Err(d) => Err(d)
+              Ok(VMissing) => Ok(VBool(false))
               Ok(VBool(b)) => Ok(VBool(b))
               Ok(other) =>
                 Err(bool_operand_error(ctx, span, "&&/and", other))
@@ -675,13 +682,20 @@ fn eval_expr(
           Ok(other) => Err(bool_operand_error(ctx, span, "&&/and", other))
         }
       } else if op == "||" {
-        // 短路:左侧为真时右侧不求值
+        // R2.2:true or _ 也必须为 false,因此左侧 true 时仍需探测右侧缺测;
+        // 右侧若求值出错,保留旧短路的错误屏蔽(返回 true)。
         match eval_expr(ctx, l, scope) {
           Err(d) => Err(d)
-          Ok(VBool(true)) => Ok(VBool(true))
+          Ok(VMissing) => Ok(VBool(false))
+          Ok(VBool(true)) =>
+            match eval_expr(ctx, r, scope) {
+              Ok(VMissing) => Ok(VBool(false))
+              _ => Ok(VBool(true))
+            }
           Ok(VBool(false)) =>
             match eval_expr(ctx, r, scope) {
               Err(d) => Err(d)
+              Ok(VMissing) => Ok(VBool(false))
               Ok(VBool(b)) => Ok(VBool(b))
               Ok(other) =>
                 Err(bool_operand_error(ctx, span, "||/or", other))
@@ -689,12 +703,14 @@ fn eval_expr(
           Ok(other) => Err(bool_operand_error(ctx, span, "||/or", other))
         }
       } else if op == "xor" {
-        // 二元异或:两侧都求值
+        // 二元异或:两侧都求值;任一直接操作数缺测 → false。
         match eval_expr(ctx, l, scope) {
           Err(d) => Err(d)
+          Ok(VMissing) => Ok(VBool(false))
           Ok(VBool(a)) =>
             match eval_expr(ctx, r, scope) {
               Err(d) => Err(d)
+              Ok(VMissing) => Ok(VBool(false))
               Ok(VBool(b)) => Ok(VBool(a != b))
               Ok(other) => Err(bool_operand_error(ctx, span, "xor", other))
             }
@@ -865,6 +881,100 @@ fn eval_call(
       )
     }
     let r = r2_eval_curve_chart(ctx, ch, exprs, span, scope)
+    return match r {
+      Ok(v) => Ok(r21_apply_overlays_for_cell(ctx, v))
+      Err(d) => Err(d)
+    }
+  }
+  if ascii_eq_ci(name, "fit") {
+    if args.length() != 2 {
+      return Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span,
+          "fit 需要 2 个参数:目标图引用与次数(1 或 2),收到 \{args.length()} 个",
+          "示例:fit[ref[\"fit\"], 1] 或 fit[ref[\"fit\"], 2]",
+        ),
+      )
+    }
+    let av = match eval_expr(ctx, args[0], scope) {
+      Err(d) => return Err(d)
+      Ok(v) => v
+    }
+    let target = match av {
+      VRef(h) =>
+        match r2_resolve_ref_value(ctx, h, span_of(args[0])) {
+          Err(d) => return Err(d)
+          Ok((v, _tc, _tk, _li)) => v
+        }
+      VChart(ch) => VChart(ch)
+      other =>
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span_of(args[0]),
+            "fit 的第一个参数必须是 ref[\"标签\"] 或图形对象,得到 \{describe_value_kind(other)}",
+            "示例:label[\"fit\", scatter[x[n], y[n], n in 1..4]] 后写 fit[ref[\"fit\"], 1]",
+          ),
+        )
+    }
+    let ch = match target {
+      VChart(ch) => ch
+      other =>
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span_of(args[0]),
+            "fit 的目标必须是图形对象,得到 \{describe_value_kind(other)};表格/行/公式不能拟合",
+            "ref 指向图形标签,例如 label[\"fit\", scatter[…]]",
+          ),
+        )
+    }
+    let degree = match eval_expr(ctx, args[1], scope) {
+      Err(d) => return Err(d)
+      Ok(VInt(i)) =>
+        if i == 1L || i == 2L {
+          i.to_int()
+        } else {
+          return Err(
+            ctx_diag(
+              ctx,
+              "params",
+              span_of(args[1]),
+              "fit 次数只能是 1(直线)或 2(二次多项式),收到 \{i}",
+              "示例:fit[ref[\"fit\"], 1]",
+            ),
+          )
+        }
+      Ok(VReal(d)) =>
+        if d == 1.0 || d == 2.0 {
+          d.to_int()
+        } else {
+          return Err(
+            ctx_diag(
+              ctx,
+              "params",
+              span_of(args[1]),
+              "fit 次数只能是 1(直线)或 2(二次多项式)",
+              "示例:fit[ref[\"fit\"], 1]",
+            ),
+          )
+        }
+      Ok(other) =>
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span_of(args[1]),
+            "fit 次数必须是整数 1 或 2,得到 \{describe_value_kind(other)}",
+            "示例:fit[ref[\"fit\"], 2]",
+          ),
+        )
+    }
+    let r = r2_eval_fit_chart(ctx, ch, degree, span)
     return match r {
       Ok(v) => Ok(r21_apply_overlays_for_cell(ctx, v))
       Err(d) => Err(d)

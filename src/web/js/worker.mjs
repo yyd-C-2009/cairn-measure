@@ -52,6 +52,7 @@ self.onmessage = function (ev) {
     let out;
     if (msg.op === "latex") out = kernel.latexCells(msg.payload);
     else if (msg.op === "convert") out = kernel.convertMeasure(msg.payload);
+    else if (msg.op === "format") out = kernel.formatSource(msg.payload);
     else out = kernel.runCells(msg.payload);
     self.postMessage({ seq: seq, ok: true, response: String(out) });
   } catch (e) {
