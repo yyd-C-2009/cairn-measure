@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "language": "0.1",
+  "id": "r31-data",
+  "title": "R3.1 数据导入/掩码/微分积分/拟合联动模板",
+  "revision": 1,
+  "cells": [
+    { "id": "c_ds", "source": "ds = dataset[\"sample\"]" },
+    { "id": "c_mask", "source": "m = mask[ds, \"time >= 0 and time <= 10\"]" },
+    { "id": "c_t", "source": "t = col[m, \"time\"]" },
+    { "id": "c_y", "source": "y = col[m, \"signal\"]" },
+    { "id": "c_model", "source": "F[t] := A*exp[-k*t]+B" },
+    { "id": "c_fit", "source": "r = fitnl[F, t, y, {3, 0.4, 2}, \"params=A,k,B\"]" },
+    { "id": "c_area", "source": "area = trapz[t, y]" },
+    { "id": "c_diff", "source": "dy = diff[t, y]" },
+    { "id": "c_interp", "source": "interp[t, y, 2.5 s]" },
+    { "id": "c_sort", "source": "sorted = sortby[ds, \"signal\", \"desc\"]" },
+    { "id": "c_chart", "source": "chart = label[\"sample-chart\", scatter[m, \"time\", \"signal\"]]" }
+  ],
+  "settings": {
+    "uncertaintyDigits": 2,
+    "notation": "auto",
+    "docModelVersion": 2,
+    "datasets": {
+      "sample": {
+        "format": "csv",
+        "delimiter": ",",
+        "hasHeader": true,
+        "missing": [],
+        "columns": [
+          { "source": "time [s]", "name": "time", "unit": "s", "errorOf": "", "ignore": false },
+          { "source": "signal", "name": "signal", "unit": "", "errorOf": "", "ignore": false },
+          { "source": "sigma", "name": "sigma", "unit": "", "errorOf": "signal", "ignore": false },
+          { "source": "note", "name": "note", "unit": "", "errorOf": "", "ignore": true }
+        ],
+        "text": "time [s],signal,sigma,note\n0,5,0.05,\"baseline, start\"\n1,4.011,0.05,\"decay, \"\"early\"\"\"\n2,3.348,0.05,\"decay\"\n3,2.904,0.05,\"decay\"\n4,2.606,0.05,\"decay\"\n5,NA,0.05,\"decay\"\n6,2.272,0.05,\"decay\"\n7,2.182,0.05,\"decay\"\n8,2.122,0.05,\"decay\"\n9,2.082,0.05,\"decay\"\n10,2.055,0.05,\"decay\"\n"
+      }
+    }
+  },
+  "labels": [
+    { "id": "lbl_chart", "name": "sample-chart", "target": { "cellId": "c_chart", "kind": "chart" }, "origin": "editor" }
+  ],
+  "captions": { "c_chart": "图注:数据集 sample 的散点(含误差棒);可用框选/区间生成 mask 表达式。" },
+  "refBindings": { "caption:c_chart": [{ "name": "sample-chart", "labelId": "lbl_chart" }] },
+  "view": { "cell": null, "cursor": 0, "scroll": 0 }
+}

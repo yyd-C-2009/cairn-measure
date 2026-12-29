@@ -406,6 +406,30 @@ pub(all) struct SamplingOptions {
 }
 
 ///|
+/// R3.1 数据集列映射:source 对应原始表头(或 "#序号");name 输出列名(也作表达式列标识);
+/// unit 显示单位串;error_of 表示该列是另一输出列的 1σ 误差列;ignore 跳过该列。
+pub(all) struct DatasetColumnSpec {
+  source : String
+  name : String
+  unit : String
+  error_of : String
+  ignore : Bool
+}
+
+///|
+/// R3.1 请求内提供的数据集(原始 CSV/TSV 文本 + 列映射)。由 app 随 run 请求发送,
+/// 文档保存到 settings.datasets 以保证重载一致;批处理/模板换数据只需替换 text。
+pub(all) struct DatasetSpec {
+  name : String
+  format : String // "csv" | "tsv" | "auto"
+  text : String
+  delimiter : String // "" 自动;"," / "\t" / ";"
+  has_header : Bool
+  missing : Array[String]
+  columns : Array[DatasetColumnSpec]
+}
+
+///|
 /// run_cells_ext 的可选扩展。overlays: 图 cellId → UI 图层;curve_zoom: 图 cellId → 视窗
 /// (横轴显示单位,只影响采样窗口/细化,不改变 domain_*);labels: 编辑器绑定清单(计算引用用)。
 pub(all) struct RunOptions {
@@ -413,6 +437,7 @@ pub(all) struct RunOptions {
   overlays : Map[String, Array[CurveSpec]]
   curve_zoom : Map[String, (Double, Double)]
   sampling : SamplingOptions
+  datasets : Array[DatasetSpec]
 }
 
 ///|
@@ -423,6 +448,7 @@ pub fn r2_run_options_default() -> RunOptions {
     overlays: Map([]),
     curve_zoom: Map([]),
     sampling: { tolerance: 0.000000001, max_samples: 4096 },
+    datasets: [],
   }
 }
 

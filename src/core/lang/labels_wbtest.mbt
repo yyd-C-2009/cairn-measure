@@ -99,6 +99,7 @@ test "R2.1 同名标签:不同目标诊断;同格(编辑器已登记)视为同�
     overlays: Map([]),
     curve_zoom: Map([]),
     sampling: r2_run_options_default().sampling,
+    datasets: [],
   }
   let out = run_cells_ext([{ id: "c1", source: "label[\"a\", 2]" }], opts)
   assert_eq(out.errors.length(), 0)
@@ -124,6 +125,7 @@ test "R2.1 ref 返回句柄:类型明确、不复制/不重算、指向 manifest
     overlays: Map([]),
     curve_zoom: Map([]),
     sampling: r2_run_options_default().sampling,
+    datasets: [],
   }
   let out = run_cells_ext([
     { id: "c1", source: "x = 2" },

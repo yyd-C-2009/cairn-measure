@@ -93,10 +93,8 @@
 
 ### 未完成项（如实记录，资源不足，未用占位冒充）
 
-- **R3.1–R3.2 数据与交互**:CSV/TSV 导入预览、列名/单位映射、缺测与原始行号、可撤销区间掩码、
-  插值/非均匀采样微分/梯形积分、游标/误差棒交互与交互式残差子图、框选/排除生成可编辑表达式
-  与图形联动、模板换数据自动重算与批处理隔离失败——**均未实现**。已有 `fitnl` 的缺测成对跳过、
-  行键保留、确定性重载与残差子图数据是 R3.0 范围内的基础，但未提供 R3.1 的导入与交互工作流。
+- **R3.1–R3.2 数据与交互**:已完成并通过验证,详见下方 `## R3.1–R3.2 数据与交互(已完成并验证)` 节。
+  (R3.0 收尾时的历史状态记录:当时尚未实现导入/掩码/交互工作流。)
 - **R3.3 光谱**:`moonspectralprep` 许可/功能核查、显著性寻峰、背景扣除、Gaussian/Lorentzian/Voigt
   多峰联合拟合与 FWHM/面积——**未开始**。当前 `fitnl` 的多参数模型引擎可作为后续基础。
 - **R3.4 MoonEIS**:尚未核对 `impedance.py` 具体版本/依赖许可、未实现复阻抗/串并联树/R-L-C/CPE/
@@ -108,5 +106,88 @@
 
 ### 下一步
 
-- R3.1–R3.2:CSV/TSV 导入预览与行号、列名/单位映射、可撤销掩码、插值/非均匀微分/梯形积分、
-  游标/误差棒/残差交互、框选生成可编辑表达式;当前未开始,见下方未完成项。
+- R3.3 光谱:先核查 `moonspectralprep` 功能与许可,再实现寻峰/背景扣除/Gaussian/Lorentzian/Voigt
+  多峰联合拟合与 FWHM/面积;当前未开始。
+- R3.4 MoonEIS、R3.5–R4:当前未开始(详见上方未完成项)。
+
+## R3.1–R3.2 数据与交互（已完成并验证）
+
+### 修改
+
+- `src/core/lang/r31_io.mbt`(新增):CSV/TSV 记录解析(引号/`""` 转义/内嵌分隔符与换行/
+  CRLF/BOM,原始物理行号)、`import_preview` 预览结构、`dataset["名"]` → `VTable`
+  (第一列 `row` 原始行号;缺测保留不压缩;列名/单位映射、重复表头去重、`errorOf` 误差列合并为
+  1σ 测量量、`ignore` 跳过)。
+- `src/core/lang/r31_mask.mbt`(新增):`mask[表,"条件"(,"keep"|"exclude")]` 条件词法/递归下降
+  解析与三值逻辑(缺测比较为 unknown:keep 不保留、exclude 不误排);`col[表,"列"]`;
+  `sortby[表,"列","asc"|"desc"]`(稳定排序、缺测末尾、保留原行键);`scatter[表,"x","y"]` /
+  `scatter[表]` 生成 `chart_kind="dataset"` 图(保留误差测量量供误差棒)。
+- `src/core/lang/r31_calc.mbt`(新增):`interp[x,y,xq]`(重复 x 取均值、线性、不外推返回缺测、
+  标量/数组查询、单位保留)、`diff[x,y]`(非均匀三点二阶/两端二阶、重复 x 合并、缺失位保留、
+  输出 y/x 单位)、`trapz[x,y]`(非均匀梯形、剔除缺失后连接有效点、输出 x·y 单位)。
+- `src/core/lang/types.mbt`:新增 `DatasetColumnSpec`/`DatasetSpec`;`RunOptions` 末尾追加
+  `datasets`(默认空,旧构造/旧请求不变)。
+- `src/core/lang/parser.mbt`/`interp.mbt`/`tables.mbt`:注册并分派 `dataset/mask/col/sortby/
+  interp/diff/trapz`;`scatter[表,"x","y"]` 分支;单/多参数表散点保持旧语法兼容。
+- `src/core/protocol/protocol.mbt`/`reexports.mbt`:run 请求解析 `datasets`;新增
+  `op="import_preview"`;新增 `op="run_batch"`(每项独立空环境,失败隔离,保留全部 items)与
+  `handle_batch_array`;导出新类型。
+- `src/batch/main.mbt`:新增 `batch --batch <file|->`(JSON 数组请求,隔离失败,退出码 0/1)。
+- `src/web/js/r31-data.mjs`(新增,纯函数):`settings.datasets` 规范化/白名单;预览→数据集规格与
+  映射;框选/区间条件生成;`mask[...]` 表达式解析/最小改写;`scatter` 数据表定位与改写。
+- `src/web/js/r31-ui.mjs`(新增):CSV/TSV 导入预览/列映射/缺测标记对话框(原始行号表、单位与
+  误差列选择、替换同名数据集时沿用旧映射、替换提示与按钮)。
+- `src/web/js/app.mjs`:导入/替换数据文件入口与任务菜单项;`settings.datasets` 持久化与 run 请求
+  `datasets`;确认导入创建数据集单元格(可选自动散点图);框选/区间掩码生成/更新可编辑表达式、
+  改表达式同步、会话内撤销栈;`sourceLooksLikeChart` 识别赋值形式;数据集图标签。
+- `src/web/js/charts.mjs`:误差棒 SVG(测量量不确定度换算轴单位,`data-errorbar-count`)、主图
+  十字游标与最近点读数(data-cursor-*)、残差子图游标(readout)、dataset 图模式与掩码栏
+  (区间选择/区间排除/框选排除/撤销掩码)。
+- `src/web/js/store.mjs`:导入重放请求携带 `settings.datasets`;导出/任务记录随 settings 保留。
+- `src/web/index.html`/`src/web/css/app.css`:数据文件选择器;导入对话框/掩码栏/游标/误差棒样式。
+- `examples/sample.csv`、`examples/sample2.csv`、`examples/r31-data.cmeasure`(新增中文模板:
+  数据集→掩码→拟合→积分/微分/插值→排序→带误差棒散点图)。
+- `docs/R31-DATA.md`(新增):R3.1–R3.2 语法、语义、批处理、限制。
+- `src/core/lang/r31_wbtest.mbt`(新增 5 组白盒);`tests/acceptance/r31.mjs`(新增 79 项协议+
+  批处理+store+Chrome 端到端)。
+- `src/core/lang/{curves,labels}_wbtest.mbt`:RunOptions 字面量补 `datasets: []`。
+- `moon` 生成的 `src/core/lang/pkg.generated.mbti` / `src/core/protocol/pkg.generated.mbti`
+  随公开符号更新(未手改)。
+
+### 关键实现决定与真实限制
+
+- 数据源统一为文档 `settings.datasets`(原始文本+映射)→ `dataset["名"]` 表;掩码/排序/列/散点/
+  拟合/积分都引用同一表达式单元格,修改掩码/排序表达式即整页重算同步图形;数据集原文随文档保存,
+  重载、导出再导入与 JS/原生 batch 响应逐字节一致。
+- 缺测语义:数据集缺测/非数值文本保留行并标记缺测;掩码比较三值逻辑;`exclude` 仅排除确定真值,
+  unknown 行保留。`interp` 不外推返回 `_`;`trapz` 剔除缺测后连接剩余有效点(非分段积分)。
+- 掩码表达式前端最小改写条件(保留赋值/注释外结构);同模式下 keep 替换条件、exclude 取并集,
+  模式不同时链式新建 `mask[上游掩码,...]` 插入图表前并改写 `scatter` 数据表;撤销栈仅会话内。
+- 限制:数据集仅数值列(文本按缺测);误差仅独立 1σ 列,不支持相关/非对称误差;条件不支持函数/
+  单位字面量(按列显示单位比较);`scatter[表,x,y]` 列名需字符串字面量;大文件表格一次渲染全部
+  行(预览最多 200 行);`mask` 撤销栈重载后清空;导出 TikZ/LaTeX 对 dataset 图沿用普通散点路径。
+- 未实现(R3.1–R3.2 范围外的已知缺口):多轴/非对角误差、分段积分、插入/删除数据集行的专用 UI
+  (可直接编辑 CSV 替换或表达式),非数值类别轴;R3.3+ 全部未开始。
+
+### 验证命令与真实结果（R3.1–R3.2 收尾）
+
+| 命令 | 真实结果 |
+|---|---|
+| `moon check` | exit 0, 0 errors, 136 warnings(现有 unused 类告警,无 error) |
+| `moon build --target native` | 通过(`_build/native/debug/build/src/batch/batch.exe`) |
+| `node scripts/build-kernel.mjs` | 通过(`src/web/js/kernel.js` 生成) |
+| `moon test --target native` | **85 passed, 0 failed**(原 80 + R3.1 5 组白盒) |
+| `moon test --target js src/core/{numeric,lang,export,protocol,text}` | **85 passed, 0 failed** |
+| `node tests/acceptance/r31.mjs` | **79 passed, 0 failed**(JS/batch 一致、引号 CSV/TSV、缺测/行号、掩码/排序后掩码、重复 x interp、diff/trapz、错误诊断、run_batch/CLI --batch 隔离失败、同名数据集/同名拟合隔离、store datasets 重放、真实 Chrome 导入/映射/光标/误差棒/残差游标/掩码生成-编辑-撤销-同步/重载/模板换数据) |
+| `node tests/acceptance/core.mjs` | 178 passed, 0 failed |
+| `node tests/acceptance/regression.mjs` | 189 passed, 0 failed |
+| `node tests/acceptance/r3.mjs` | 51 passed, 0 failed |
+| `node tests/acceptance/store.mjs` | 19 passed, 0 failed |
+| `node tests/acceptance/cli.mjs` | 37 passed, 0 failed, 0 skipped |
+| `node tests/acceptance/copy-group.mjs` | 31 passed, 0 failed |
+| `node tests/acceptance/ui.mjs` | 137 passed, 0 failed |
+| `node scripts/export-demo.mjs` | 34 passed, 0 failed |
+
+- 补测说明:同名拟合隔离在 `r31_wbtest.mbt`(r1/r2 参数/预测)与 `r31.mjs`(r1/r2 参数、预测、
+  残差、协方差互不覆盖)及 `run_batch` 同名数据集不同文本互不串用均有断言。
+- 未提交、未推送、未改 `LICENSE`;未覆盖其他工作;旧 `fit`/`deming`/文档兼容性由既有套件回归验证。

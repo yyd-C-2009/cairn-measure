@@ -126,7 +126,15 @@ fn is_builtin_func_name(s : String) -> Bool {
   ascii_eq_ci(s, "plot") ||
   ascii_eq_ci(s, "curve") ||
   ascii_eq_ci(s, "fitnl") ||
-  ascii_eq_ci(s, "fitpred")
+  ascii_eq_ci(s, "fitpred") ||
+  // R3.1–R3.2:数据集/掩码/列提取/排序/插值/微分/积分
+  ascii_eq_ci(s, "dataset") ||
+  ascii_eq_ci(s, "mask") ||
+  ascii_eq_ci(s, "col") ||
+  ascii_eq_ci(s, "sortby") ||
+  ascii_eq_ci(s, "interp") ||
+  ascii_eq_ci(s, "diff") ||
+  ascii_eq_ci(s, "trapz")
 }
 
 ///|

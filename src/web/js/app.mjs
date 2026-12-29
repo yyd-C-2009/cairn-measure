@@ -59,6 +59,8 @@ import {
   tableColumnRange,
   findFitCellLabel,
 } from "./r22-model.mjs";
+import * as R31 from "./r31-data.mjs";
+import { openImportDialog } from "./r31-ui.mjs";
 
 /* ================= 小工具 ================= */
 
@@ -202,6 +204,9 @@ const state = {
   refBindings: {},         // {"caption:<cellId>"/"src:<cellId>": [{name,labelId}]}
   refOrigin: null,         // 点击引用前 {blockKey, cellId, scrollY, index}
   curveZoom: {},           // chartCellId → [lo, hi](轴单位;仅 zoom 细化请求用)
+  // ---- R3.1 数据导入/掩码会话态 ----
+  importForceDataset: "",  // 从“替换数据”菜单进入时强制数据集名
+  maskHistory: [],         // 掩码撤销栈 [{chartId, chartSource, maskId, maskSource, created}]
 };
 
 /* ---------- 显示设置解析:行内 > 项目 > 个人 > 默认 ---------- */
@@ -591,6 +596,11 @@ function currentRunPayload() {
     }
     if (Object.keys(cz).length) payload.curveZoom = cz;
   } catch (e) { /* curveZoom 构建失败不影响运行 */ }
+  // R3.1:文档 settings.datasets → 请求 datasets(CSV/TSV 原文 + 列映射)
+  try {
+    const ds = R31.buildDatasetsPayload(state.projectSettings || {});
+    if (ds) payload.datasets = ds;
+  } catch (e) { /* datasets 构建失败不影响旧运行 */ }
   return payload;
 }
 
@@ -800,6 +810,11 @@ function cleanSettings(s) {
   if (s.scatterUI !== undefined) {
     const sc = normalizeScatterUISettings(s.scatterUI);
     if (Object.keys(sc).length) out.scatterUI = sc;
+  }
+  // R3.1:数据集(CSV/TSV 原文 + 列名/单位映射)随文档保存,重载/导出/模板换数据一致
+  if (s.datasets !== undefined) {
+    const ds = R31.normalizeDatasetsSettings(s.datasets);
+    if (Object.keys(ds).length) out.datasets = ds;
   }
   return out;
 }
@@ -1086,6 +1101,8 @@ async function newTask() {
   state.refBindings = {};
   state.curveZoom = {};
   state.refOrigin = null;
+  state.maskHistory = [];
+  state.importForceDataset = "";
   try { closeLabelsManager(); } catch (e) { /* 忽略 */ }
   state.cells = [makeCell("")];
   hideBanner("draft"); hideBanner("conflict"); hideBanner("cancelled"); hideBanner("stray"); hideBanner("runfatal");
@@ -1195,6 +1212,209 @@ function pickImportFile() {
   if (!input) return;
   input.value = "";
   input.click();
+}
+
+/* ================= R3.1 CSV/TSV 数据导入与模板换数据 ================= */
+
+function pickDataImportFile() {
+  const input = $("importDataFile");
+  if (!input) { toast("缺少数据文件选择器"); return; }
+  input.value = "";
+  input.click();
+}
+
+function safeLabelName(name) {
+  let s = String(name || "data").trim();
+  s = s.replace(/[^A-Za-z0-9_\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF-]/g, "-");
+  if (!s) s = "data";
+  return s.slice(0, 24) + "-chart";
+}
+
+function insertCellsAfterLastNonEmpty(newCells) {
+  if (!newCells.length) return;
+  // 保留末尾空白输入行,把新单元格插到它前面
+  let at = state.cells.length;
+  while (at > 0 && (!state.cells[at - 1] || state.cells[at - 1].source.trim() === "")) at -= 1;
+  state.cells.splice(at, 0, ...newCells);
+}
+
+function currentDatasetNames() {
+  try {
+    return Object.keys(R31.normalizeDatasetsSettings(state.projectSettings && state.projectSettings.datasets));
+  } catch (e) { return []; }
+}
+
+async function onImportDataFile(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  let text = "";
+  try { text = await file.text(); } catch (e) { toast("数据文件读取失败"); return; }
+  const force = state.importForceDataset || "";
+  state.importForceDataset = "";
+  const existingNames = currentDatasetNames();
+  try {
+    await openImportDialog({
+      kernelRequest,
+      text,
+      fileName: file.name || "data.csv",
+      existingNames,
+      datasets: R31.normalizeDatasetsSettings(state.projectSettings && state.projectSettings.datasets),
+      forceName: force,
+      toast,
+      onConfirm: (payload) => confirmDataImport(payload),
+    });
+  } catch (e) {
+    toast("导入对话框失败:" + String((e && e.message) || e));
+  }
+}
+
+async function confirmDataImport(payload) {
+  const name = String(payload && payload.name || "").trim();
+  if (!name) return { ok: false, error: "数据集名称不能为空" };
+  const spec = payload.spec;
+  const preview = payload.preview;
+  const mapping = Array.isArray(payload.mapping) ? payload.mapping : [];
+  const isReplace = !!payload.isReplace;
+  const cur = state.projectSettings || (state.projectSettings = {});
+  const datasets = R31.normalizeDatasetsSettings(cur.datasets);
+  const snap = docSnapshot();
+  datasets[name] = R31.normalizeDatasetsSettings({ [name]: spec })[name];
+  cur.datasets = datasets;
+  const added = [];
+  if (!isReplace) {
+    const dsVar = R31.nextVarName(state.cells, "ds_" + name);
+    const dsCell = makeCell(dsVar + " = dataset[" + JSON.stringify(name) + "]");
+    added.push(dsCell);
+    if (payload.createChart && preview && Array.isArray(preview.columns)) {
+      const cols = [];
+      for (let i = 0; i < preview.columns.length; i++) {
+        const m = mapping[i];
+        if (!m || m.include === false) continue;
+        const pc = preview.columns[i] || {};
+        const isNum = pc.kind === "number" || pc.kind === "mixed";
+        const isErrCol = !!m.errorOf;
+        if (isNum && !isErrCol) cols.push({ name: String(m.name || pc.name || "").trim(), sourceName: pc.name });
+      }
+      if (cols.length >= 2) {
+        const chartVar = R31.nextVarName(state.cells.concat(added), "chart_" + name);
+        const chartSrc = chartVar + " = scatter[" + dsVar + ", " +
+          JSON.stringify(cols[0].name) + ", " + JSON.stringify(cols[1].name) + "]";
+        added.push(makeCell(chartSrc));
+      }
+    }
+    if (added.length) insertCellsAfterLastNonEmpty(added);
+  }
+  pushUndo(snap);
+  renderCells();
+  updateAllResults();
+  scheduleRun(true);
+  scheduleDraft();
+  toast(isReplace ? ("已替换数据集 " + name + " 并自动重算") : ("已创建数据集 " + name));
+  return { ok: true };
+}
+
+/* ================= R3.1 掩码表达式生成 / 同步 / 撤销 ================= */
+
+function applyMaskRequest(chartCell, req) {
+  if (!chartCell) return { ok: false, error: "缺少图表单元格" };
+  const target = R31.resolveMaskTarget(state.cells, chartCell);
+  if (!target.ok) {
+    toast(target.reason || "无法解析图表的数据表来源");
+    return { ok: false, error: target.reason };
+  }
+  const condRes = R31.maskConditionFromRequest(req);
+  if (!condRes.ok) {
+    toast(condRes.error || "无法生成掩码条件");
+    return { ok: false, error: condRes.error };
+  }
+  const cond = condRes.cond;
+  const mode = req.mode === "exclude" ? "exclude" : "keep";
+  const maskCell = target.maskCell;
+  const chartIdx = state.cells.indexOf(chartCell);
+  if (maskCell && target.maskInfo) {
+    const info = target.maskInfo;
+    if (info.mode === mode) {
+      const newCond = mode === "exclude"
+        ? "(" + info.condition + ") or (" + cond + ")"
+        : cond;
+      const patched = R31.patchMaskSource(maskCell.source, newCond, mode);
+      if (!patched.ok) { toast(patched.error || "掩码源码改写失败"); return patched; }
+      if (!patched.changed) return { ok: true, changed: false };
+      state.maskHistory.push({
+        chartId: chartCell.id,
+        chartSource: chartCell.source,
+        maskId: maskCell.id,
+        maskSource: maskCell.source,
+        created: false,
+      });
+      if (state.maskHistory.length > 50) state.maskHistory.shift();
+      applyCellSourceEdit(maskCell, patched.source);
+      toast("已更新可编辑掩码表达式:" + maskCell.id);
+      return { ok: true, changed: true };
+    }
+    // 模式不同:链式新建 mask[上游掩码变量, 条件, 模式]
+  }
+  const newVar = R31.nextMaskVarName(state.cells);
+  const baseVar = target.selectionVar;
+  const maskSource = R31.makeMaskSource(newVar, baseVar, cond, mode);
+  const newCell = makeCell(maskSource);
+  const iter = target.iterVar || "n";
+  const oldChartSource = chartCell.source;
+  const patchedChart = R31.patchChartTableVar(oldChartSource, target.pair, newVar);
+  if (!patchedChart.ok) {
+    toast(patchedChart.error || "改写图表源码失败");
+    return patchedChart;
+  }
+  const snap = docSnapshot();
+  pushUndo(snap);
+  const insertAt = chartIdx >= 0 ? chartIdx : state.cells.length;
+  state.cells.splice(insertAt, 0, newCell);
+  chartCell.source = patchedChart.source;
+  try { syncSourceRefs(chartCell); } catch (e) { /* 忽略 */ }
+  state.maskHistory.push({
+    chartId: chartCell.id,
+    chartSource: oldChartSource,
+    maskId: newCell.id,
+    maskSource: null,
+    created: true,
+  });
+  if (state.maskHistory.length > 50) state.maskHistory.shift();
+  renderCells();
+  updateAllResults();
+  scheduleRun(true);
+  scheduleDraft();
+  toast("已生成可编辑掩码表达式:" + newCell.id);
+  return { ok: true, changed: true, maskCellId: newCell.id };
+}
+
+function undoMaskForChart(chartCell) {
+  const chartId = chartCell && chartCell.id;
+  let idx = -1;
+  for (let i = state.maskHistory.length - 1; i >= 0; i--) {
+    if (state.maskHistory[i] && state.maskHistory[i].chartId === chartId) { idx = i; break; }
+  }
+  if (idx < 0) { toast("没有可撤销的掩码"); return false; }
+  const h = state.maskHistory[idx];
+  const snap = docSnapshot();
+  pushUndo(snap);
+  state.maskHistory.splice(idx, 1);
+  const chartNow = state.cells.find((c) => c.id === chartId) || chartCell;
+  if (h.created) {
+    const mi = state.cells.findIndex((c) => c.id === h.maskId);
+    if (mi >= 0) state.cells.splice(mi, 1);
+    if (chartNow) chartNow.source = h.chartSource;
+  } else {
+    const mc = state.cells.find((c) => c.id === h.maskId);
+    if (mc && typeof h.maskSource === "string") mc.source = h.maskSource;
+    if (chartNow) chartNow.source = h.chartSource;
+  }
+  if (chartNow) { try { syncSourceRefs(chartNow); } catch (e) { /* 忽略 */ } }
+  renderCells();
+  updateAllResults();
+  scheduleRun(true);
+  scheduleDraft();
+  toast("已撤销掩码");
+  return true;
 }
 
 async function onImportFile(ev) {
@@ -1505,6 +1725,8 @@ function buildShell() {
 
   const file = $("importFile");
   if (file) file.addEventListener("change", onImportFile);
+  const dataFile = $("importDataFile");
+  if (dataFile) dataFile.addEventListener("change", onImportDataFile);
 
   document.addEventListener("mousedown", (ev) => {
     const layer = $("menuLayer");
@@ -2243,6 +2465,8 @@ function renderScatterResult(box, cell, r, eff) {
   box.appendChild(host);
   const fitLabel = findFitCellLabel(state.projectLabels || [], cell.id);
   try {
+    let maskOk = false;
+    try { maskOk = R31.resolveMaskTarget(state.cells, cell).ok === true; } catch (e) { maskOk = false; }
     cell._r2Scatter = renderScatter(host, {
       data: r,
       ui,
@@ -2270,6 +2494,8 @@ function renderScatterResult(box, cell, r, eff) {
         // 界面字段与文本等价:应用公式/手动点即最小改写单元格源码,随后整页重放。
         applyCellSourceEdit(cell, source);
       },
+      onMaskRequest: maskOk ? ((req) => applyMaskRequest(cell, req)) : undefined,
+      onMaskUndo: maskOk ? (() => undoMaskForChart(cell)) : undefined,
       toast,
     });
   } catch (e) {
@@ -2290,6 +2516,7 @@ function cellKindLabel(cell) {
     let m = null;
     try { m = cell._r2Scatter && cell._r2Scatter.getModel ? cell._r2Scatter.getModel() : null; } catch (e) { m = null; }
     if (m && m.chartKind === "fit") return "OLS 拟合图";
+    if (m && m.chartKind === "dataset") return "数据集散点图";
     if (m && m.chartKind === "plot") return "连续曲线图";
     if (m && m.chartKind === "curve") return "派生曲线图";
     return "图形";
@@ -3390,6 +3617,13 @@ function openTaskMenu(anchor) {
   }
   sep();
   item("导入 .cmeasure…", pickImportFile);
+  item("导入 CSV/TSV 数据…", () => { state.importForceDataset = ""; pickDataImportFile(); });
+  try {
+    const dsNames = Object.keys(R31.normalizeDatasetsSettings(state.projectSettings && state.projectSettings.datasets));
+    for (const dn of dsNames.slice(0, 4)) {
+      item("替换数据 " + dn + "…", () => { state.importForceDataset = dn; pickDataImportFile(); });
+    }
+  } catch (e) { /* 数据集菜单失败不影响任务菜单 */ }
   item("导出 .cmeasure", exportTask);
   item("复制整页 LaTeX", copyPageLatex);
   // R2.1:整篇 LaTeX 报告(全部图/表 + 正文注释块 + 正确 refs;经内核 report_latex 生成)
@@ -4508,7 +4742,7 @@ function maskedCodeOf(source) {
 
 function sourceLooksLikeChart(source) {
   const code = maskedCodeOf(source).trim();
-  return /^(label\s*\[[^\]]*,\s*)?(scatter|plot|curve|fit)\s*\[/.test(code);
+  return /^(?:[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\u0080-\uFFFF]*\s*=\s*)?(label\s*\[[^\]]*,\s*)?(scatter|plot|curve|fit)\s*\[/.test(code);
 }
 
 function sourceLooksLikeTable(source) {

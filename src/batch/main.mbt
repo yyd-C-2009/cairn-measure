@@ -13,7 +13,7 @@
 
 ///|
 fn batch_usage() -> String {
-  "用法:\n  batch --text <file|->   每行一个 cell(id=行号十进制),输出逐行结果或诊断\n  batch --json <file|->   整份 JSON 协议请求,原样输出响应 JSON\n  <file> 写 - 表示从标准输入读取\n退出码:0 无诊断;1 有诊断;2 用法错误或读取失败"
+  "用法:\n  batch --text <file|->   每行一个 cell(id=行号十进制),输出逐行结果或诊断\n  batch --json <file|->   整份 JSON 协议请求,原样输出响应 JSON\n  batch --batch <file|->  JSON 数组(每项一份 run 请求),逐项隔离运行并输出批响应\n  <file> 写 - 表示从标准输入读取\n退出码:0 无诊断;1 有诊断;2 用法错误或读取失败"
 }
 
 ///|
@@ -73,7 +73,7 @@ async fn batch_main() -> Int32 {
   }
   let mode = args[1]
   let path = args[2]
-  if mode != "--text" && mode != "--json" {
+  if mode != "--text" && mode != "--json" && mode != "--batch" {
     eprintln(batch_usage())
     return 2
   }
@@ -82,6 +82,14 @@ async fn batch_main() -> Int32 {
       let text = strip_bom(raw)
       if mode == "--text" {
         text_mode(text)
+      } else if mode == "--batch" {
+        let resp = @protocol.handle_batch_array(text)
+        println(resp)
+        if @protocol.response_is_ok(resp) {
+          0
+        } else {
+          1
+        }
       } else {
         json_mode(text)
       }

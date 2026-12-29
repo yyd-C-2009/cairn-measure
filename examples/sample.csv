@@ -1,0 +1,12 @@
+time [s],signal,sigma,note
+0,5,0.05,"baseline, start"
+1,4.011,0.05,"decay, ""early"""
+2,3.348,0.05,"decay"
+3,2.904,0.05,"decay"
+4,2.606,0.05,"decay"
+5,NA,0.05,"decay"
+6,2.272,0.05,"decay"
+7,2.182,0.05,"decay"
+8,2.122,0.05,"decay"
+9,2.082,0.05,"decay"
+10,2.055,0.05,"decay"

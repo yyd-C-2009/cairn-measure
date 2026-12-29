@@ -1384,3 +1384,46 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
   max-width: 100%;
   height: auto;
 }
+
+/* ===== R3.1 CSV/TSV 导入对话框 / 掩码 / 游标 / 误差棒 ===== */
+.r31-import-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(15, 23, 42, 0.42); display: flex; align-items: flex-start; justify-content: center; padding: 28px 16px; overflow: auto; }
+.r31-import-dialog { background: #fff; color: #1b2b3a; border-radius: 10px; box-shadow: 0 18px 48px rgba(15,23,42,.28); width: min(1160px, 96vw); max-height: 92vh; overflow: auto; padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 10px; }
+.r31-import-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.r31-import-title { margin: 0; font-size: 16px; }
+.r31-import-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.r31-field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.r31-field-label { font-size: 11.5px; color: #5b6b7b; }
+.r31-import-name, .r31-missing-input { border: 1px solid #c9d3df; border-radius: 5px; padding: 4px 7px; font: inherit; font-size: 12.5px; min-width: 150px; }
+.r31-replace-hint { font-size: 12px; color: #64748b; padding-bottom: 4px; }
+.r31-replace-hint.is-replace { color: #b45309; font-weight: 600; }
+.r31-import-summary { font-size: 12.5px; color: #334155; background: #f1f5f9; border-radius: 6px; padding: 5px 8px; }
+.r31-import-warnings { font-size: 12px; color: #b45309; white-space: pre-wrap; }
+.r31-import-warnings:empty { display: none; }
+.r31-section-title { font-size: 12.5px; font-weight: 600; color: #1b2b3a; margin-top: 2px; }
+.r31-mapping-wrap, .r31-preview-wrap { overflow: auto; border: 1px solid #dbe3ec; border-radius: 6px; max-height: 240px; }
+.r31-mapping, .r31-preview-table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.r31-mapping th, .r31-mapping td, .r31-preview-table th, .r31-preview-table td { border-bottom: 1px solid #e6ebf2; padding: 4px 6px; text-align: left; white-space: nowrap; }
+.r31-mapping th, .r31-preview-table th { position: sticky; top: 0; background: #f8fafc; z-index: 1; }
+.r31-col-name, .r31-col-unit { border: 1px solid #c9d3df; border-radius: 4px; padding: 2px 5px; font: inherit; font-size: 12px; width: 96px; }
+.r31-col-unit { width: 72px; }
+.r31-col-error { border: 1px solid #c9d3df; border-radius: 4px; font: inherit; font-size: 12px; }
+.r31-map-kind { color: #64748b; }
+.r31-map-info { color: #64748b; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.r31-preview-line { font-weight: 600; color: #334155; background: #f8fafc; }
+.r31-preview-cell.state-missing { color: #b45309; text-align: center; background: #fff7ed; }
+.r31-preview-cell.state-text { color: #475569; }
+.r31-preview-cell.state-number { text-align: right; font-variant-numeric: tabular-nums; }
+.r31-import-error { color: #b91c1c; font-size: 12.5px; min-height: 16px; }
+.r31-import-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.r31-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
+.r31-check.is-disabled { opacity: .55; }
+.r31-import-btns { display: flex; gap: 8px; margin-left: auto; }
+.r2-errorbar { pointer-events: none; }
+.r2-cursor-readout, .r2-residual-readout { font-size: 12px; color: #334155; background: #f8fafc; border-radius: 5px; padding: 3px 7px; margin-top: 4px; min-height: 18px; }
+.r2-cursor-readout[data-cursor-active="1"], .r2-residual-readout[data-residual-cursor="1"] { background: #e0f2fe; color: #075985; }
+.r2-mask-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 6px; padding: 5px 7px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 6px; }
+.r2-mask-bar input.r2-mask-lo, .r2-mask-bar input.r2-mask-hi { width: 78px; border: 1px solid #c9d3df; border-radius: 4px; padding: 2px 5px; font: inherit; font-size: 12px; }
+.r2-mask-bar .mini-btn.active { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+.r2-mask-hint { font-size: 11.5px; color: #64748b; }
+.r2-residual-readout { max-width: 700px; }
+.r2-brush-rect { pointer-events: none; }

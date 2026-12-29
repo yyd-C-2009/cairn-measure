@@ -12,6 +12,8 @@ pub fn analyze_number_names(String, String) -> Result[Array[@lang.NameRead], @la
 
 pub fn display_state_key(@lang.DisplayState) -> String
 
+pub fn handle_batch_array(String) -> String
+
 pub fn handle_request(String) -> String
 
 pub fn is_known_unit(String) -> Bool
@@ -117,6 +119,10 @@ pub using @lang {type CurveSegment}
 
 pub using @lang {type CurveSpec}
 
+pub using @lang {type DatasetColumnSpec}
+
+pub using @lang {type DatasetSpec}
+
 pub using @lang {type Diagnostic}
 
 pub using @lang {type DisplayState}
@@ -138,6 +144,14 @@ pub using @lang {type LabelInfo}
 pub using @numeric {type Measure}
 
 pub using @lang {type NameRead}
+
+pub using @lang {type R31Preview}
+
+pub using @lang {type R31PreviewCell}
+
+pub using @lang {type R31PreviewColumn}
+
+pub using @lang {type R31PreviewRow}
 
 pub using @lang {type RefHandle}
 

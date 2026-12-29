@@ -1007,6 +1007,10 @@ function importCmeasureInternal(text, runner) {
       language: LANGUAGE,
       cells: data.cells.map((c) => ({ id: c.id, source: c.source })),
     };
+    // R3.1:文档 settings.datasets 随重放请求发送,自定义数据集文档导入时能真实重放
+    if (data.settings && isPlainObject(data.settings.datasets) && Object.keys(data.settings.datasets).length > 0) {
+      req.datasets = clone(data.settings.datasets);
+    }
     let responseText;
     try {
       responseText = run(JSON.stringify(req));

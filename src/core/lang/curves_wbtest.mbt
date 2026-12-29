@@ -83,6 +83,7 @@ fn fg_opts(tol : Double, maxs : Int32) -> RunOptions {
     overlays: Map([]),
     curve_zoom: Map([]),
     sampling: { tolerance: tol, max_samples: maxs },
+    datasets: [],
   }
 }
 
@@ -101,6 +102,7 @@ fn fg_opts_zoom(
     overlays: Map([]),
     curve_zoom: zm,
     sampling: { tolerance: tol, max_samples: maxs },
+    datasets: [],
   }
 }
 
@@ -130,6 +132,7 @@ fn fg_opts_overlay(
     overlays: om,
     curve_zoom: Map([]),
     sampling: { tolerance: tol, max_samples: maxs },
+    datasets: [],
   }
 }
 
@@ -1555,6 +1558,7 @@ test "R2.1 极小/极大参数域与 overlay+zoom 的完整域 auto" {
     overlays: om,
     curve_zoom: zm,
     sampling: { tolerance: 0.001, max_samples: 4096 },
+    datasets: [],
   }
   let zr = fg_run_opts(zsrc, both)
   fg_expect_ok(zr)

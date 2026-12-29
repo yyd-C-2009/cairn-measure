@@ -174,6 +174,8 @@ pub fn r2c_lstsq_qr(Array[Array[Double]], Array[Double], Int32, Int32) -> Array[
 
 pub fn r2c_qr_pivoted_cov(Array[Array[Double]], Int32, Int32) -> (Int32, Array[Array[Double]]?)
 
+pub fn r31_preview_raw(String, String, String, Bool, Array[String], Int32) -> Result[R31Preview, String]
+
 pub fn run_cells(Array[CellInput]) -> RunOutcome
 
 pub fn run_cells_ext(Array[CellInput], RunOptions) -> RunOutcome
@@ -313,6 +315,24 @@ pub(all) struct CurveSpec {
   hidden : Bool
 }
 
+pub(all) struct DatasetColumnSpec {
+  source : String
+  name : String
+  unit : String
+  error_of : String
+  ignore : Bool
+}
+
+pub(all) struct DatasetSpec {
+  name : String
+  format : String
+  text : String
+  delimiter : String
+  has_header : Bool
+  missing : Array[String]
+  columns : Array[DatasetColumnSpec]
+}
+
 pub(all) struct Diagnostic {
   code : String
   cell : String
@@ -430,6 +450,46 @@ pub(all) struct NameRead {
   col_end : Int32
 }
 
+pub(all) struct R31Preview {
+  format : String
+  delimiter_name : String
+  delimiter : String
+  header : Array[String]
+  columns : Array[R31PreviewColumn]
+  rows : Array[R31PreviewRow]
+  total_records : Int32
+  data_rows : Int32
+  warnings : Array[String]
+}
+
+pub(all) struct R31PreviewCell {
+  raw : String
+  missing : Bool
+  numeric : Bool
+  text : Bool
+}
+
+pub(all) struct R31PreviewColumn {
+  index : Int32
+  header : String
+  header_name : String
+  header_unit : String
+  name : String
+  kind : String
+  non_missing : Int32
+  missing : Int32
+  numeric : Int32
+  text : Int32
+  samples : Array[String]
+  min : Double?
+  max : Double?
+}
+
+pub(all) struct R31PreviewRow {
+  line : Int32
+  cells : Array[R31PreviewCell]
+}
+
 pub(all) struct RefHandle {
   name : String
   target_cell : String
@@ -443,6 +503,7 @@ pub(all) struct RunOptions {
   overlays : Map[String, Array[CurveSpec]]
   curve_zoom : Map[String, (Double, Double)]
   sampling : SamplingOptions
+  datasets : Array[DatasetSpec]
 }
 
 pub(all) struct RunOutcome {

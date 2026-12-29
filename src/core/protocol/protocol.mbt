@@ -387,6 +387,156 @@ fn r21_labels_to_json(labels : Array[LabelInfo]) -> @json.Json {
 }
 
 ///|
+/// R3.1 解析 run 请求的 datasets 对象:{名称: {format,text,delimiter,hasHeader,missing,columns}}。
+/// 字段形状错误 -> file 诊断(不执行)。
+fn r31_read_datasets(
+  req : Map[String, @json.Json],
+) -> Result[Array[DatasetSpec], String] {
+  let out : Array[DatasetSpec] = []
+  match req.get("datasets") {
+    None | Some(@json.Json::Null) => Ok(out)
+    Some(@json.Json::Object(m)) => {
+      for name, jv in m {
+        let dm = match jv {
+          @json.Json::Object(x) => x
+          _ => return Err("datasets." + name + " 必须是对象")
+        }
+        let text = match dm.get("text") {
+          Some(@json.Json::String(s)) => s
+          _ => return Err("datasets." + name + ".text 必须是字符串")
+        }
+        let format = match dm.get("format") {
+          Some(@json.Json::String(s)) => s
+          Some(_) => return Err("datasets." + name + ".format 必须是字符串")
+          None => "auto"
+        }
+        let delimiter = match dm.get("delimiter") {
+          Some(@json.Json::String(s)) => s
+          Some(_) => return Err("datasets." + name + ".delimiter 必须是字符串")
+          None => ""
+        }
+        let has_header = match dm.get("hasHeader") {
+          Some(@json.Json::True) => true
+          Some(@json.Json::False) => false
+          Some(_) => return Err("datasets." + name + ".hasHeader 必须是布尔值")
+          None => true
+        }
+        let missing : Array[String] = []
+        match dm.get("missing") {
+          None | Some(@json.Json::Null) => ()
+          Some(@json.Json::Array(a)) =>
+            for it in a {
+              match it {
+                @json.Json::String(s) => missing.push(s)
+                _ =>
+                  return Err(
+                    "datasets." + name + ".missing 必须是字符串数组",
+                  )
+              }
+            }
+          Some(_) =>
+            return Err("datasets." + name + ".missing 必须是字符串数组")
+        }
+        let columns : Array[DatasetColumnSpec] = []
+        match dm.get("columns") {
+          None | Some(@json.Json::Null) => ()
+          Some(@json.Json::Array(a)) => {
+            let mut ci = 0
+            for it in a {
+              match it {
+                @json.Json::Object(cm) => {
+                  let source = match cm.get("source") {
+                    Some(@json.Json::String(s)) => s
+                    Some(_) =>
+                      return Err(
+                        "datasets." + name + ".columns[" + ci.to_string() +
+                        "].source 必须是字符串",
+                      )
+                    None => ""
+                  }
+                  let cname = match cm.get("name") {
+                    Some(@json.Json::String(s)) => s
+                    Some(_) =>
+                      return Err(
+                        "datasets." + name + ".columns[" + ci.to_string() +
+                        "].name 必须是字符串",
+                      )
+                    None => ""
+                  }
+                  let unit = match cm.get("unit") {
+                    Some(@json.Json::String(s)) => s
+                    Some(_) =>
+                      return Err(
+                        "datasets." + name + ".columns[" + ci.to_string() +
+                        "].unit 必须是字符串",
+                      )
+                    None => ""
+                  }
+                  let error_of = match cm.get("errorOf") {
+                    Some(@json.Json::String(s)) => s
+                    Some(@json.Json::Null) => ""
+                    Some(_) =>
+                      match cm.get("error_of") {
+                        Some(@json.Json::String(s)) => s
+                        _ =>
+                          return Err(
+                            "datasets." + name + ".columns[" +
+                            ci.to_string() + "].errorOf 必须是字符串",
+                          )
+                      }
+                    None =>
+                      match cm.get("error_of") {
+                        Some(@json.Json::String(s)) => s
+                        _ => ""
+                      }
+                  }
+                  let ignore = match cm.get("ignore") {
+                    Some(@json.Json::True) => true
+                    Some(@json.Json::False) => false
+                    Some(_) =>
+                      return Err(
+                        "datasets." + name + ".columns[" + ci.to_string() +
+                        "].ignore 必须是布尔值",
+                      )
+                    None => false
+                  }
+                  columns.push({
+                    source,
+                    name: cname,
+                    unit,
+                    error_of,
+                    ignore,
+                  })
+                }
+                _ =>
+                  return Err(
+                    "datasets." + name + ".columns[" + ci.to_string() +
+                    "] 必须是对象",
+                  )
+              }
+              ci += 1
+            }
+          }
+          Some(_) =>
+            return Err("datasets." + name + ".columns 必须是数组")
+        }
+        out.push({
+          name,
+          format,
+          text,
+          delimiter,
+          has_header,
+          missing,
+          columns,
+        })
+      }
+      Ok(out)
+    }
+    Some(_) => Err("字段 datasets 必须是对象 {名称:数据集}")
+  }
+}
+
+///|
 fn r21_build_run_options(
   req : Map[String, @json.Json],
 ) -> Result[RunOptions, String] {
@@ -402,11 +552,16 @@ fn r21_build_run_options(
     Ok(x) => x
     Err(msg) => return Err(msg)
   }
+  let datasets = match r31_read_datasets(req) {
+    Ok(x) => x
+    Err(msg) => return Err(msg)
+  }
   Ok({
     labels,
     overlays,
     curve_zoom: zoom,
     sampling: r21_read_sampling(req),
+    datasets,
   })
 }
 
@@ -792,6 +947,273 @@ fn handle_format(req : Map[String, @json.Json]) -> String {
 }
 
 ///|
+/// op = "import_preview":原始 CSV/TSV 文本 -> 预览(列统计/缺测/原始行号/样本)。
+/// 请求:{op,language?,format?,text,delimiter?,hasHeader?,missing?,maxRows?}
+fn handle_import_preview(req : Map[String, @json.Json]) -> String {
+  let text = match req.get("text") {
+    Some(@json.Json::String(s)) => s
+    _ =>
+      return errors_only_response([
+        file_diag(
+          "import_preview 请求缺少字符串字段 text",
+          "示例:{\"op\":\"import_preview\",\"format\":\"csv\",\"text\":\"t,y\\n0,1\"}",
+        ),
+      ])
+  }
+  let format = match req.get("format") {
+    Some(@json.Json::String(s)) => s
+    Some(_) =>
+      return errors_only_response([
+        file_diag("format 必须是字符串(csv/tsv/auto)", ""),
+      ])
+    None => "auto"
+  }
+  let delimiter = match req.get("delimiter") {
+    Some(@json.Json::String(s)) => s
+    Some(_) =>
+      return errors_only_response([
+        file_diag("delimiter 必须是字符串", ""),
+      ])
+    None => ""
+  }
+  let has_header = match req.get("hasHeader") {
+    Some(@json.Json::True) => true
+    Some(@json.Json::False) => false
+    Some(_) =>
+      return errors_only_response([
+        file_diag("hasHeader 必须是布尔值", ""),
+      ])
+    None => true
+  }
+  let missing = r2_read_str_array(req.get("missing"))
+  let max_rows = match req.get("maxRows") {
+    Some(@json.Json::Number(d, ..)) =>
+      if d.is_finite() && d >= 1.0 && d <= 200.0 {
+        d.to_int()
+      } else {
+        20
+      }
+    _ => 20
+  }
+  match @lang.r31_preview_raw(format, text, delimiter, has_header, missing, max_rows) {
+    Err(msg) =>
+      errors_only_response([file_diag(msg, "检查 CSV/TSV 文本、格式与分隔符设置")])
+    Ok(pv) => {
+      let cols : Array[@json.Json] = []
+      for c in pv.columns {
+        let co : Map[String, @json.Json] = Map([])
+        co["index"] = jnum(c.index.to_double())
+        co["header"] = jstr(c.header)
+        co["headerName"] = jstr(c.header_name)
+        co["headerUnit"] = jstr(c.header_unit)
+        co["name"] = jstr(c.name)
+        co["kind"] = jstr(c.kind)
+        co["nonMissing"] = jnum(c.non_missing.to_double())
+        co["missing"] = jnum(c.missing.to_double())
+        co["numeric"] = jnum(c.numeric.to_double())
+        co["text"] = jnum(c.text.to_double())
+        let smp : Array[@json.Json] = []
+        for s in c.samples {
+          smp.push(jstr(s))
+        }
+        co["samples"] = @json.Json::array(smp)
+        match c.min {
+          Some(v) => co["min"] = jnum(v)
+          None => co["min"] = @json.Json::null()
+        }
+        match c.max {
+          Some(v) => co["max"] = jnum(v)
+          None => co["max"] = @json.Json::null()
+        }
+        cols.push(@json.Json::object(co))
+      }
+      let rows : Array[@json.Json] = []
+      for r in pv.rows {
+        let cells : Array[@json.Json] = []
+        for cell in r.cells {
+          let co : Map[String, @json.Json] = Map([])
+          co["raw"] = jstr(cell.raw)
+          co["missing"] = jbool(cell.missing)
+          co["numeric"] = jbool(cell.numeric)
+          co["text"] = jbool(cell.text)
+          cells.push(@json.Json::object(co))
+        }
+        rows.push(
+          jobj([
+            ("line", jnum(r.line.to_double())),
+            ("cells", @json.Json::array(cells)),
+          ]),
+        )
+      }
+      let hdr : Array[@json.Json] = []
+      for h in pv.header {
+        hdr.push(jstr(h))
+      }
+      let warns : Array[@json.Json] = []
+      for w in pv.warnings {
+        warns.push(jstr(w))
+      }
+      let preview : Map[String, @json.Json] = Map([])
+      preview["format"] = jstr(pv.format)
+      preview["delimiterName"] = jstr(pv.delimiter_name)
+      preview["delimiter"] = jstr(pv.delimiter)
+      preview["header"] = @json.Json::array(hdr)
+      preview["columns"] = @json.Json::array(cols)
+      preview["rows"] = @json.Json::array(rows)
+      preview["totalRecords"] = jnum(pv.total_records.to_double())
+      preview["dataRows"] = jnum(pv.data_rows.to_double())
+      preview["warnings"] = @json.Json::array(warns)
+      jobj([
+        ("ok", jbool(true)),
+        ("preview", @json.Json::object(preview)),
+      ]).stringify()
+    }
+  }
+}
+
+///|
+fn r31_parse_json_opt(text : String) -> @json.Json {
+  let parsed = Ok(@json.parse(text)) catch { e => Err(e) }
+  match parsed {
+    Ok(j) => j
+    Err(_) => @json.Json::null()
+  }
+}
+
+///|
+/// op = "run_batch":批量运行多个独立请求;单项失败不影响其他项(每项独立空环境)。
+/// items 可为 [{id, cells, datasets?...}] 或 [{id, request:{...run 请求...}}]。
+fn handle_run_batch(req : Map[String, @json.Json]) -> String {
+  let arr = match req.get("items") {
+    Some(@json.Json::Array(a)) => a
+    _ =>
+      return errors_only_response([
+        file_diag(
+          "run_batch 请求缺少数组字段 items",
+          "示例:{\"op\":\"run_batch\",\"items\":[{\"id\":\"a\",\"cells\":[{\"id\":\"c1\",\"source\":\"x=2\"}]}]}",
+        ),
+      ])
+  }
+  let out_items : Array[@json.Json] = []
+  let mut all_ok = true
+  let mut idx = 0
+  for item in arr {
+    let (id, item_req) = match item {
+      @json.Json::Object(m) => {
+        let iid = match m.get("id") {
+          Some(@json.Json::String(s)) => s
+          _ => idx.to_string()
+        }
+        let rq = match m.get("request") {
+          Some(@json.Json::Object(rm)) => rm
+          _ => m
+        }
+        (iid, Some(rq))
+      }
+      _ => (idx.to_string(), None)
+    }
+    match item_req {
+      None => {
+        all_ok = false
+        let err = diag_to_json(
+          file_diag(
+            "run_batch.items[" + idx.to_string() + "] 必须是对象",
+            "每项包含 id 与 cells(或 request)",
+          ),
+        )
+        out_items.push(
+          jobj([
+            ("id", jstr(id)),
+            ("ok", jbool(false)),
+            ("results", @json.Json::array([])),
+            ("errors", @json.Json::array([err])),
+          ]),
+        )
+      }
+      Some(rq) => {
+        let run_req : Map[String, @json.Json] = Map([])
+        for k, v in rq {
+          run_req[k] = v
+        }
+        if !rq.contains("op") {
+          run_req["op"] = jstr("run")
+        }
+        if !rq.contains("language") {
+          run_req["language"] = jstr("0.1")
+        }
+        let resp_text = match run_req.get("op") {
+          Some(@json.Json::String("run")) => handle_run(run_req)
+          _ => handle_request(@json.Json::object(run_req).stringify())
+        }
+        let parsed = r31_parse_json_opt(resp_text)
+        let mut item_ok = false
+        let mut results : Array[@json.Json] = []
+        let mut errors : Array[@json.Json] = []
+        match parsed {
+          @json.Json::Object(pm) => {
+            item_ok = match pm.get("ok") {
+              Some(@json.Json::True) => true
+              _ => false
+            }
+            match pm.get("results") {
+              Some(@json.Json::Array(a)) => results = a
+              _ => ()
+            }
+            match pm.get("errors") {
+              Some(@json.Json::Array(a)) => errors = a
+              _ => ()
+            }
+          }
+          _ => ()
+        }
+        if !item_ok {
+          all_ok = false
+        }
+        out_items.push(
+          jobj([
+            ("id", jstr(id)),
+            ("ok", jbool(item_ok)),
+            ("results", @json.Json::array(results)),
+            ("errors", @json.Json::array(errors)),
+          ]),
+        )
+      }
+    }
+    idx += 1
+  }
+  jobj([
+    ("ok", jbool(all_ok)),
+    ("items", @json.Json::array(out_items)),
+  ]).stringify()
+}
+
+///|
+/// CLI --batch:输入 JSON 数组(每项为一整份 run 请求),包装为 run_batch 响应。
+pub fn handle_batch_array(text : String) -> String {
+  let parsed = Ok(@json.parse(text)) catch { _ => Err(()) }
+  match parsed {
+    Ok(@json.Json::Array(arr)) => {
+      let req : Map[String, @json.Json] = Map([])
+      req["op"] = jstr("run_batch")
+      req["language"] = jstr("0.1")
+      req["items"] = @json.Json::array(arr)
+      handle_run_batch(req)
+    }
+    Ok(_) =>
+      errors_only_response([
+        file_diag(
+          "--batch 输入必须是 JSON 数组(每项为一个 run 请求对象)",
+          "示例:[{\"op\":\"run\",\"cells\":[{\"id\":\"a\",\"source\":\"x=2\"}]}]",
+        ),
+      ])
+    Err(_) =>
+      errors_only_response([
+        file_diag("--batch 输入不是有效的 JSON", "请检查引号、逗号与括号是否配对"),
+      ])
+  }
+}
+
+///|
 fn dispatch(req : Map[String, @json.Json]) -> String {
   match req.get("op") {
     Some(@json.Json::String(op)) =>
@@ -805,9 +1227,16 @@ fn dispatch(req : Map[String, @json.Json]) -> String {
         handle_table_latex(req)
       } else if op == "format" {
         handle_format(req)
+      } else if op == "import_preview" {
+        handle_import_preview(req)
+      } else if op == "run_batch" {
+        handle_run_batch(req)
       } else {
         errors_only_response([
-          file_diag("不支持的 op:" + op, "支持 run、latex、convert、table_latex、format"),
+          file_diag(
+            "不支持的 op:" + op,
+            "支持 run、latex、convert、table_latex、format、import_preview、run_batch",
+          ),
         ])
       }
     Some(_) =>

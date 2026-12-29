@@ -70,6 +70,17 @@ export function coordText(raw) {
   return "—";
 }
 
+/** 测量量误差换算到轴单位(无误差/非测量返回 null)。 */
+function measureAxisError(raw, axisUnit) {
+  if (!raw || typeof raw !== "object" || raw.kind !== "measure") return null;
+  const u = Number(raw.uncertainty) || 0;
+  if (!(u > 0) || !isFinite(u)) return null;
+  const f = unitFactor(raw.unit);
+  const af = unitFactor(axisUnit || "");
+  const v = (u * f) / (af || 1);
+  return isFinite(v) && v > 0 ? v : null;
+}
+
 /* ========================= UI 设置规范化 ========================= */
 
 function finiteOrNull(v) {
@@ -482,11 +493,12 @@ export function computeScatterModel(data, rawUI, tableResults) {
   // R2.1:chartKind 由内核给出("scatter"|"plot"|"curve";旧数据缺省 scatter)。
   let chartKind = "scatter";
   const rawKind = pickField(d, "chartKind", "chart_kind");
-  if (rawKind === "plot" || rawKind === "curve" || rawKind === "fit" || rawKind === "scatter") chartKind = rawKind;
+  if (rawKind === "plot" || rawKind === "curve" || rawKind === "fit" || rawKind === "scatter" || rawKind === "dataset") chartKind = rawKind;
   else if (d.mode === "plot") chartKind = "plot";
   let mode;
   if (chartKind === "plot") mode = "plot";
   else if (chartKind === "fit") mode = "formula";
+  else if (chartKind === "dataset") mode = "dataset";
   else if (ui.mode === "manual" || ui.mode === "table" || ui.mode === "formula") mode = ui.mode;
   else if (d.mode === "formula" || d.mode === "curve" || chartKind === "curve") mode = "formula";
   else mode = "manual";
@@ -594,6 +606,26 @@ export function computeScatterModel(data, rawUI, tableResults) {
       model.error = ext.error || "";
       model.autoTitle = model.yLabel + " 对 " + model.xLabel + "(表格 " + found.cellId + ")";
     }
+  } else if (mode === "dataset") {
+    // R3.1 数据集散点:scatter[表, "x列", "y列"];点来自内核表列(含原始值与误差)
+    model.xLabel = strOf(d.xLabel) || strOf(d.xExpr) || "x";
+    model.yLabel = strOf(d.yLabel) || strOf(d.yExpr) || "y";
+    model.xUnit = strOf(d.xUnit) || "";
+    model.yUnit = strOf(d.yUnit) || "";
+    model.xParam = strOf(pickField(d, "xParam", "x_param"));
+    model.autoTitle = strOf(d.title) || (model.yLabel + " 对 " + model.xLabel);
+    const pts = [];
+    for (const p of Array.isArray(d.points) ? d.points : []) {
+      if (!p || typeof p !== "object") continue;
+      const x = toAxisCoord(p.x, model.xUnit);
+      const y = toAxisCoord(p.y, model.yUnit);
+      if (!isFinite(x) || !isFinite(y)) continue;
+      pts.push({ key: String(p.key), x, y, xRaw: p.x, yRaw: p.y, source: p.source || String(p.key) });
+    }
+    model.points = pts;
+    model.skipped = Array.isArray(d.skipped) ? d.skipped.slice() : [];
+    model.skippedCount = Number.isFinite(Number(d.skippedCount)) ? Number(d.skippedCount) : model.skipped.length;
+    model.skippedReason = d.skippedReason || model.skipped.join(";");
   } else if (mode === "formula") {
     // 内核 VChart JSON 用 camelCase(xExpr/yExpr);兼容内部/测试的 snake_case
     const dx = d.xExpr || d.x_expr || "";
@@ -974,6 +1006,8 @@ export function renderScatter(host, opts) {
   let selectedSeriesId = null;
   let dragging = false;
   let hoverCurves = [];
+  let boxMode = false;
+  let boxDrag = null;
 
   function persist() { onChange(ui); }
 
@@ -1575,7 +1609,48 @@ export function renderScatter(host, opts) {
       if (!isFinite(xs[i]) || !isFinite(ys[i])) continue;
       svg.appendChild(svgEl("circle", { cx: sx(xs[i]), cy: sy(ys[i]), r: 3, fill: "#dc2626", class: "r2-fitnl-resid-point" }));
     }
+    // R3.1 残差子图游标:最近残差点读数 + 十字线
+    const rV = svgEl("line", { class: "r2-residual-cursor-x", x1: 0, y1: pt, x2: 0, y2: pt + ph, stroke: "#64748b", "stroke-width": 1, "stroke-dasharray": "3 3", "pointer-events": "none", visibility: "hidden" });
+    const rH = svgEl("line", { class: "r2-residual-cursor-y", x1: pl, y1: 0, x2: pl + pw, y2: 0, stroke: "#64748b", "stroke-width": 1, "stroke-dasharray": "3 3", "pointer-events": "none", visibility: "hidden" });
+    svg.appendChild(rV);
+    svg.appendChild(rH);
+    const rRead = el("div", "r2-residual-readout", "残差游标:移入残差图查看");
+    rRead.setAttribute("data-residual-cursor", "0");
+    const hideRes = () => {
+      rV.setAttribute("visibility", "hidden");
+      rH.setAttribute("visibility", "hidden");
+      rRead.setAttribute("data-residual-cursor", "0");
+      rRead.textContent = "残差游标:移入残差图查看";
+    };
+    const moveRes = (ev) => {
+      const rc = svg.getBoundingClientRect();
+      if (!rc.width || !rc.height) return;
+      const mx = ((ev.clientX - rc.left) / rc.width) * w;
+      const my = ((ev.clientY - rc.top) / rc.height) * h;
+      if (mx < pl - 1 || mx > pl + pw + 1 || my < pt - 1 || my > pt + ph + 1) { hideRes(); return; }
+      let best = -1, bestD = Infinity;
+      for (let i = 0; i < n; i++) {
+        if (!isFinite(xs[i]) || !isFinite(ys[i])) continue;
+        const d = Math.hypot(sx(xs[i]) - mx, sy(ys[i]) - my);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      if (best < 0) { hideRes(); return; }
+      const cx = sx(xs[best]), cy = sy(ys[best]);
+      rV.setAttribute("x1", cx); rV.setAttribute("x2", cx); rV.setAttribute("visibility", "visible");
+      rH.setAttribute("y1", cy); rH.setAttribute("y2", cy); rH.setAttribute("visibility", "visible");
+      rRead.textContent = "残差游标 · 点 #" + (best + 1) + " · x=" + fmtCurveNum(xs[best]) +
+        (m.xUnit ? " " + m.xUnit : "") + " · 残差=" + fmtCurveNum(ys[best]) + (m.yUnit ? " " + m.yUnit : "");
+      rRead.setAttribute("data-residual-cursor", "1");
+      rRead.setAttribute("data-residual-index", String(best + 1));
+      rRead.setAttribute("data-residual-x", String(xs[best]));
+      rRead.setAttribute("data-residual-y", String(ys[best]));
+    };
+    svg.addEventListener("mousemove", moveRes);
+    svg.addEventListener("pointermove", moveRes);
+    svg.addEventListener("mouseleave", hideRes);
+    svg.addEventListener("pointerleave", hideRes);
     wrap.appendChild(svg);
+    wrap.appendChild(rRead);
     return wrap;
   }
 
@@ -1593,7 +1668,7 @@ export function renderScatter(host, opts) {
     // ---------- 顶栏:数据来源 / 标题 / 视图范围 / 导出 ----------
     const bar = el("div", "r2-scatter-bar");
     // plot[...] 图没有手动/表格/公式数据来源切换:只保留标题/视图/导出。
-    if (model.chartKind !== "plot" && model.chartKind !== "fit") {
+    if (model.chartKind !== "plot" && model.chartKind !== "fit" && model.chartKind !== "dataset") {
       const srcWrap = el("label", "r2-scatter-field");
       srcWrap.appendChild(el("span", "r2-field-label", "数据来源"));
       const srcSel = document.createElement("select");
@@ -1884,8 +1959,56 @@ export function renderScatter(host, opts) {
       }
     }
 
-    if (model.error) {
-      const ebox = el("div", "r2-scatter-error");
+  // ---------- R3.1 数据集掩码 / 框选排除(生成可编辑 mask[...] 表达式) ----------
+  const canMask = typeof o.onMaskRequest === "function" &&
+    (model.chartKind === "dataset" || (model.chartKind === "scatter" && model.mode === "formula"));
+  if (canMask) {
+    root.setAttribute("data-mask-capable", "1");
+    const mbar = el("div", "r2-mask-bar");
+    mbar.appendChild(el("span", "r2-field-label", "区间 / 框选掩码"));
+    const loIn = document.createElement("input");
+    loIn.type = "number"; loIn.step = "any"; loIn.className = "r2-mask-lo";
+    loIn.setAttribute("aria-label", "掩码区间下界");
+    loIn.value = isFinite(model.xLo) ? String(Number(model.xLo.toPrecision(6))) : "";
+    const hiIn = document.createElement("input");
+    hiIn.type = "number"; hiIn.step = "any"; hiIn.className = "r2-mask-hi";
+    hiIn.setAttribute("aria-label", "掩码区间上界");
+    hiIn.value = isFinite(model.xHi) ? String(Number(model.xHi.toPrecision(6))) : "";
+    mbar.appendChild(loIn);
+    mbar.appendChild(el("span", "r2-mask-sep", ".."));
+    mbar.appendChild(hiIn);
+    const askInterval = (mode) => {
+      const lo = Number(loIn.value), hi = Number(hiIn.value);
+      if (!isFinite(lo) || !isFinite(hi)) { toast("区间上下界必须是有限数字"); return; }
+      try {
+        o.onMaskRequest({
+          kind: "interval", mode,
+          xField: model.xLabel, yField: model.yLabel,
+          xLo: lo, xHi: hi,
+        });
+      } catch (e) { toast("生成掩码失败:" + String((e && e.message) || e)); }
+    };
+    mbar.appendChild(mkBtn("区间选择", "按横轴区间保留并生成 mask 表达式", () => askInterval("keep"), "r2-mask-interval"));
+    mbar.appendChild(mkBtn("区间排除", "按横轴区间排除并生成 mask 表达式", () => askInterval("exclude"), "r2-mask-exclude-interval"));
+    const boxBtn = mkBtn("框选排除", "拖拽框选矩形,排除框内数据点并生成 mask 表达式", () => {
+      boxMode = !boxMode;
+      boxBtn.classList.toggle("active", boxMode);
+      boxBtn.setAttribute("aria-pressed", boxMode ? "true" : "false");
+      if (boxMode) toast("框选模式:在图上拖拽矩形排除框内数据点");
+    }, "r2-mask-box");
+    boxBtn.setAttribute("aria-pressed", "false");
+    mbar.appendChild(boxBtn);
+    if (typeof o.onMaskUndo === "function") {
+      mbar.appendChild(mkBtn("撤销掩码", "撤销该图最近一次生成的掩码", () => {
+        try { o.onMaskUndo(); } catch (e) { toast("撤销掩码失败:" + String((e && e.message) || e)); }
+      }, "r2-mask-undo"));
+    }
+    mbar.appendChild(el("span", "r2-mask-hint", "生成后可编辑对应 mask[...] 单元格;改表达式同步刷新图形"));
+    root.appendChild(mbar);
+  }
+
+  if (model.error) {
+    const ebox = el("div", "r2-scatter-error");
       ebox.setAttribute("role", "status");
       ebox.textContent = model.error;
       root.appendChild(ebox);
@@ -1900,6 +2023,8 @@ export function renderScatter(host, opts) {
     const svg = buildSvg(model);
     plotHost.appendChild(svg);
     root.appendChild(plotHost);
+    wireCursor(svg, model, root);
+    wireBoxSelect(svg);
    if (model.fitnl) root.appendChild(buildFitnlResidualPlot(model));
 
     // ---------- 悬停信息 ----------
@@ -2243,6 +2368,134 @@ export function renderScatter(host, opts) {
 
   /* ---------- SVG 构建(纯 DOM,内联样式保证导出独立可读) ---------- */
 
+  /** R3.1 主图游标:十字线 + 最近点读数(data-cursor-*) */
+  function wireCursor(svg, m, rootEl) {
+    const readout = el("div", "r2-cursor-readout", "游标:移入图内查看坐标");
+    readout.setAttribute("data-cursor-active", "0");
+    rootEl.appendChild(readout);
+    const vline = svgEl("line", { class: "r2-cursor-x", x1: 0, y1: PAD.t, x2: 0, y2: VBH - PAD.b, stroke: "#94a3b8", "stroke-width": 1, "stroke-dasharray": "3 3", "pointer-events": "none", visibility: "hidden" });
+    const hline = svgEl("line", { class: "r2-cursor-y", x1: PAD.l, y1: 0, x2: VBW - PAD.r, y2: 0, stroke: "#94a3b8", "stroke-width": 1, "stroke-dasharray": "3 3", "pointer-events": "none", visibility: "hidden" });
+    svg.appendChild(vline);
+    svg.appendChild(hline);
+    const hide = () => {
+      vline.setAttribute("visibility", "hidden");
+      hline.setAttribute("visibility", "hidden");
+      readout.setAttribute("data-cursor-active", "0");
+      svg.removeAttribute("data-cursor-x");
+      svg.removeAttribute("data-cursor-y");
+      readout.textContent = "游标:移入图内查看坐标";
+    };
+    const move = (ev) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const vx = ((ev.clientX - rect.left) / rect.width) * VBW;
+      const vy = ((ev.clientY - rect.top) / rect.height) * VBH;
+      if (vx < PAD.l - 1 || vx > VBW - PAD.r + 1 || vy < PAD.t - 1 || vy > VBH - PAD.b + 1) { hide(); return; }
+      const d = pixelToData(m, vx, vy);
+      vline.setAttribute("x1", vx); vline.setAttribute("x2", vx); vline.setAttribute("visibility", "visible");
+      hline.setAttribute("y1", vy); hline.setAttribute("y2", vy); hline.setAttribute("visibility", "visible");
+      let near = null, best = Infinity;
+      for (const p of m.points) {
+        const pos = dataToPixel(m, p.x, p.y);
+        const dist = Math.hypot(pos.px - vx, pos.py - vy);
+        if (dist < best) { best = dist; near = p; }
+      }
+      const xsTxt = "x=" + fmtCurveNum(d.x) + (m.xUnit ? " " + m.xUnit : "");
+      const ysTxt = "y=" + fmtCurveNum(d.y) + (m.yUnit ? " " + m.yUnit : "");
+      let txt = "游标 · " + xsTxt + " · " + ysTxt;
+      if (near && best <= 14) {
+        txt += " · 最近点行键 " + near.key + " (" + fmtCurveNum(near.x) + ", " + fmtCurveNum(near.y) + ")";
+        readout.setAttribute("data-cursor-key", String(near.key));
+      } else {
+        readout.removeAttribute("data-cursor-key");
+      }
+      readout.textContent = txt;
+      readout.setAttribute("data-cursor-active", "1");
+      readout.setAttribute("data-cursor-x", String(d.x));
+      readout.setAttribute("data-cursor-y", String(d.y));
+      svg.setAttribute("data-cursor-x", String(d.x));
+      svg.setAttribute("data-cursor-y", String(d.y));
+    };
+    svg.addEventListener("mousemove", move);
+    svg.addEventListener("pointermove", move);
+    svg.addEventListener("mouseleave", hide);
+    svg.addEventListener("pointerleave", hide);
+  }
+
+  /** R3.1 框选排除:拖拽矩形,松开后回调 onMaskRequest 生成可编辑 mask 表达式 */
+  function wireBoxSelect(svg) {
+    svg.addEventListener("pointerdown", (ev) => {
+      if (!boxMode || boxDrag) return;
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const vx = ((ev.clientX - rect.left) / rect.width) * VBW;
+      const vy = ((ev.clientY - rect.top) / rect.height) * VBH;
+      if (vx < PAD.l || vx > VBW - PAD.r || vy < PAD.t || vy > VBH - PAD.b) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const start = {
+        x: Math.min(Math.max(vx, PAD.l), VBW - PAD.r),
+        y: Math.min(Math.max(vy, PAD.t), VBH - PAD.b),
+      };
+      const r = svgEl("rect", {
+        class: "r2-brush-rect", x: start.x, y: start.y, width: 0, height: 0,
+        fill: "rgba(31,111,235,0.12)", stroke: "#1f6feb", "stroke-width": 1,
+        "stroke-dasharray": "4 3", "pointer-events": "none",
+      });
+      svg.appendChild(r);
+      boxDrag = { start, rect: r, end: null };
+      const move = (e) => {
+        if (!boxDrag) return;
+        const rc = svg.getBoundingClientRect();
+        if (!rc.width || !rc.height) return;
+        const cx = Math.min(Math.max(((e.clientX - rc.left) / rc.width) * VBW, PAD.l), VBW - PAD.r);
+        const cy = Math.min(Math.max(((e.clientY - rc.top) / rc.height) * VBH, PAD.t), VBH - PAD.b);
+        const x = Math.min(start.x, cx), y = Math.min(start.y, cy);
+        const w = Math.abs(cx - start.x), h = Math.abs(cy - start.y);
+        r.setAttribute("x", String(x));
+        r.setAttribute("y", String(y));
+        r.setAttribute("width", String(w));
+        r.setAttribute("height", String(h));
+        boxDrag.end = { x: cx, y: cy };
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        window.removeEventListener("pointercancel", up);
+        const bd = boxDrag;
+        boxDrag = null;
+        if (!bd) return;
+        try { bd.rect.remove(); } catch (e) { /* 忽略 */ }
+        const end = bd.end;
+        if (!end) return;
+        const pxW = Math.abs(end.x - bd.start.x), pxH = Math.abs(end.y - bd.start.y);
+        if (pxW < 5 || pxH < 5) return;
+        const a = pixelToData(model, bd.start.x, bd.start.y);
+        const b = pixelToData(model, end.x, end.y);
+        const xLo = Math.min(a.x, b.x), xHi = Math.max(a.x, b.x);
+        const yLo = Math.min(a.y, b.y), yHi = Math.max(a.y, b.y);
+        if (!(xHi > xLo) || !(yHi > yLo)) return;
+        boxMode = false;
+        const r0 = svg.closest && svg.closest(".r2-scatter-root");
+        const btn = r0 && r0.querySelector(".r2-mask-box");
+        if (btn) {
+          btn.classList.remove("active");
+          btn.setAttribute("aria-pressed", "false");
+        }
+        try {
+          o.onMaskRequest({
+            kind: "box", mode: "exclude",
+            xField: model.xLabel, yField: model.yLabel,
+            xLo, xHi, yLo, yHi,
+          });
+        } catch (e) { toast("生成掩码失败:" + String((e && e.message) || e)); }
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
+    });
+  }
+
   function buildSvg(m) {
     const drawnCurves = (m.curves || []).filter((c) =>
       c && !c.hidden && !c.removed && c.state === "ok" && Array.isArray(c.segments) && c.segments.length > 0);
@@ -2356,11 +2609,32 @@ export function renderScatter(host, opts) {
       }
       svg.appendChild(gc);
     }
+    // R3.1 误差棒(y/x 测量量不确定度换算到轴单位)
+    const errG = svgEl("g", { class: "r2-errorbars" });
+    let errBarCount = 0;
     // 点
     const g = svgEl("g", { class: "r2-points" });
     for (let i = 0; i < m.points.length; i++) {
       const p = m.points[i];
       const pos = dataToPixel(m, p.x, p.y);
+      const yErr = measureAxisError(p.yRaw, m.yUnit);
+      if (yErr !== null) {
+        const pa = dataToPixel(m, p.x, p.y + yErr);
+        const pb = dataToPixel(m, p.x, p.y - yErr);
+        errG.appendChild(svgEl("line", { class: "r2-errorbar r2-errorbar-y", "data-key": p.key, x1: pa.px, y1: pa.py, x2: pb.px, y2: pb.py, stroke: "#c0392b", "stroke-width": 1.2, opacity: 0.9, "pointer-events": "none" }));
+        errG.appendChild(svgEl("line", { class: "r2-errorbar-cap", x1: pa.px - 4, y1: pa.py, x2: pa.px + 4, y2: pa.py, stroke: "#c0392b", "stroke-width": 1.2, "pointer-events": "none" }));
+        errG.appendChild(svgEl("line", { class: "r2-errorbar-cap", x1: pb.px - 4, y1: pb.py, x2: pb.px + 4, y2: pb.py, stroke: "#c0392b", "stroke-width": 1.2, "pointer-events": "none" }));
+        errBarCount += 1;
+      }
+      const xErr = measureAxisError(p.xRaw, m.xUnit);
+      if (xErr !== null) {
+        const pa = dataToPixel(m, p.x + xErr, p.y);
+        const pb = dataToPixel(m, p.x - xErr, p.y);
+        errG.appendChild(svgEl("line", { class: "r2-errorbar r2-errorbar-x", "data-key": p.key, x1: pa.px, y1: pa.py, x2: pb.px, y2: pb.py, stroke: "#c0392b", "stroke-width": 1.2, opacity: 0.9, "pointer-events": "none" }));
+        errG.appendChild(svgEl("line", { class: "r2-errorbar-cap", x1: pa.px, y1: pa.py - 4, x2: pa.px, y2: pa.py + 4, stroke: "#c0392b", "stroke-width": 1.2, "pointer-events": "none" }));
+        errG.appendChild(svgEl("line", { class: "r2-errorbar-cap", x1: pb.px, y1: pb.py - 4, x2: pb.px, y2: pb.py + 4, stroke: "#c0392b", "stroke-width": 1.2, "pointer-events": "none" }));
+        errBarCount += 1;
+      }
       const inView = pos.px >= PAD.l - 1 && pos.px <= PAD.l + pw + 1 && pos.py >= PAD.t - 1 && pos.py <= PAD.t + ph + 1;
       const c = svgEl("circle", {
         class: "r2-point" + (inView ? "" : " out-of-view"),
@@ -2373,12 +2647,14 @@ export function renderScatter(host, opts) {
         "data-marker": m.scatterMarker || "o",
         "aria-label": "数据点 " + (i + 1) + ",行键 " + p.key + ",坐标 (" + p.x + ", " + p.y + ")",
       });
-      const tip = "行键 " + p.key + " · 来源 " + (m.mode === "table" ? "表格 " + (m.table ? m.table.tableId : "") : (m.mode === "formula" ? (data.selection || "公式") : "手动")) +
+      const tip = "行键 " + p.key + " · 来源 " + (m.mode === "dataset" ? "数据集 " + m.xLabel + "/" + m.yLabel : (m.mode === "table" ? "表格 " + (m.table ? m.table.tableId : "") : (m.mode === "formula" ? (data.selection || "公式") : "手动"))) +
         " · (" + (p.xRaw ? coordText(p.xRaw) : p.x + (m.xUnit ? " " + m.xUnit : "")) + ", " + (p.yRaw ? coordText(p.yRaw) : p.y + (m.yUnit ? " " + m.yUnit : "")) + ")";
       c.appendChild(svgEl("title", null, tip));
       g.appendChild(c);
     }
+    svg.appendChild(errG);
     svg.appendChild(g);
+    svg.setAttribute("data-errorbar-count", String(errBarCount));
     if (!m.points.length && !drawnCurves.length) {
       const emptyText = isPlot
         ? "当前没有可绘制的连续曲线"

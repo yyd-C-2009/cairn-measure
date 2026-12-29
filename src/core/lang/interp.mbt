@@ -808,6 +808,27 @@ fn eval_call(
       Err(d) => Err(d)
     }
   }
+  if ascii_eq_ci(name, "dataset") {
+    return r31_eval_dataset(ctx, args, span)
+  }
+  if ascii_eq_ci(name, "mask") {
+    return r31_eval_mask(ctx, args, span, scope)
+  }
+  if ascii_eq_ci(name, "col") {
+    return r31_eval_col(ctx, args, span, scope)
+  }
+  if ascii_eq_ci(name, "sortby") {
+    return r31_eval_sortby(ctx, args, span, scope)
+  }
+  if ascii_eq_ci(name, "interp") {
+    return r31_eval_interp(ctx, args, span, scope)
+  }
+  if ascii_eq_ci(name, "diff") {
+    return r31_eval_diff(ctx, args, span, scope)
+  }
+  if ascii_eq_ci(name, "trapz") {
+    return r31_eval_trapz(ctx, args, span, scope)
+  }
   if ascii_eq_ci(name, "curve") {
     if args.length() != 2 {
       return Err(

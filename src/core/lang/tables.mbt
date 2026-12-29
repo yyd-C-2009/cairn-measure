@@ -2129,6 +2129,18 @@ fn r2_eval_scatter(
   span : Span,
   scope : Map[String, Value],
 ) -> Result[Value, Diagnostic] {
+  // R3.1 数据集散点:scatter[表] 或 scatter[表, "x列", "y列"](列名为字符串字面量)。
+  if args.length() == 1 ||
+    (args.length() == 3 && (strip_group(args[2]) is EString(_, _))) {
+    match eval_expr(ctx, args[0], scope) {
+      Ok(VTable(t)) => {
+        let xarg : Expr? = if args.length() == 3 { Some(args[1]) } else { None }
+        let yarg : Expr? = if args.length() == 3 { Some(args[2]) } else { None }
+        return r31_eval_table_scatter(ctx, t, xarg, yarg, span)
+      }
+      _ => ()
+    }
+  }
   if args.length() == 0 {
     return r2_build_manual_chart(ctx, [], "scatter[]")
   }
