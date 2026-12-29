@@ -114,6 +114,7 @@ fn is_builtin_func_name(s : String) -> Bool {
   ascii_eq_ci(s, "pi") ||
   ascii_eq_ci(s, "e") ||
   ascii_eq_ci(s, "solve") ||
+  ascii_eq_ci(s, "deming") ||
   ascii_eq_ci(s, "nsolve") ||
   ascii_eq_ci(s, "each") ||
   ascii_eq_ci(s, "table") ||

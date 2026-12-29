@@ -59,6 +59,7 @@ export const BUILTIN_DOCS = {
   min: { name: "min", kindLabel: "内置函数", typeLabel: "数学函数", signature: "min[...]", params: ["..."], func: true, desc: "最小值;接受非空一维数列或多个同量纲参数,返回选中项并保留测量源。" },
   max: { name: "max", kindLabel: "内置函数", typeLabel: "数学函数", signature: "max[...]", params: ["..."], func: true, desc: "最大值;接受非空一维数列或多个同量纲参数,返回选中项并保留测量源。" },
   solve: { name: "solve", kindLabel: "内置函数", typeLabel: "求解", signature: "solve[方程, 未知量] / solve[{方程,…}, {未知量,…}]", params: ["方程", "未知量"], func: true, desc: "方程求解:保留一至五次单变量多项式 solve;新增线性方程组(唯一解/欠定/无解/病态),先做符号量纲检查。多变量唯一解返回解结构,可写 s[x] 取分量。" },
+  deming: { name: "deming", kindLabel: "内置函数", typeLabel: "回归", signature: "deming[x, y, sx, sy]", params: ["横轴数组","纵轴数组","横轴标准差","纵轴标准差"], func: true, desc: "双轴独立等方差误差直线拟合，输入纯数，返回 {斜率, 截距}。每个轴各用一个正标准差。" },
   nsolve: { name: "nsolve", kindLabel: "内置函数", typeLabel: "求解", signature: "nsolve[方程, {x, 初值}] / nsolve[{方程,…}, {{x,x0},{y,y0}}]", params: ["方程", "未知量/初值"], func: true, desc: "非线性数值求解(阻尼 Newton/信赖域);默认相对+归一化绝对容差 1e-8、最多 100 次迭代;初值相关,只保证局部数值解,逐式检查残差。" },
   each: { name: "each", kindLabel: "内置函数", typeLabel: "迭代", signature: "each[表达式, 迭代] / each[表达式, 索引, 次数]", params: ["表达式", "迭代"], func: true, desc: "对迭代器/范围/数组逐项求值,支持旧三参数 each[表达式, 索引, 次数];迭代变量只在局部绑定,不泄漏。" },
   table: { name: "table", kindLabel: "表格环境", typeLabel: "表格", signature: "table[↵  域↵  表达式[, 约束]↵  …↵]", params: null, func: true, desc: "表格环境:首行定义域(如 n in 1..12),后续每行一列(表达式[, 约束]);缺测/未选中保留原行键;支持列显隐/标题/格式/LaTeX。" },

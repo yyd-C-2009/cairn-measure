@@ -7,12 +7,13 @@
 - 当前目录、包职责、统一接口与去重位置：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - R2.1 验收证据（历史目录/旧脚本名）：[docs/ACCEPTANCE-R2.1.md](docs/ACCEPTANCE-R2.1.md)
 - 重构前 README（历史）：[docs/archive/README-R2.1.md](docs/archive/README-R2.1.md)
-- 来源与许可：[SOURCES.md](SOURCES.md)、[LICENSE](LICENSE)（Apache-2.0；本轮未改 LICENSE、未 push）
+- 来源与许可：[SOURCES.md](SOURCES.md)、[LICENSE](LICENSE)（Apache-2.0）
 
 ## 快速开始（约 3 分钟）
 
 ```powershell
 cd C:\workspace\Projects\cairn-measure
+node scripts/build-kernel.mjs  # 首次启动或修改内核后执行，需 MoonBit 和 Node.js
 python -m http.server 8787 --directory src/web
 ```
 
@@ -168,3 +169,7 @@ node scripts/export-demo.mjs
 - [docs/README-batch.md](docs/README-batch.md)：批量入口/JSON 协议/`.cmeasure`/存储 API（历史路径，现入口在 `src/batch`）
 - [docs/archive/](docs/archive/)：原 README、首轮规格与旧 API 文档
 - [devlog/](devlog/)：R2/R2.1 开发记录、已知边界与截图（历史）
+
+## 双轴误差直线拟合
+
+`deming[{0,1,2},{1,3,5},0.1,0.2]` 返回 {斜率, 截距}，本例为 {2,1}。参见[适用条件、生态调研与迁移边界](docs/FITTING.md)。
