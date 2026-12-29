@@ -872,6 +872,8 @@ fn eval_call(
   }
   if ascii_eq_ci(name, "solve") || ascii_eq_ci(name, "nsolve") {
     return r2_dispatch_solve(ctx, name, args, span, scope)
+  } else if ascii_eq_ci(name, "deming") {
+    return eval_deming(ctx, args, span, scope)
   }
   if ascii_eq_ci(name, "each") {
     return eval_each(ctx, args, span, scope)
