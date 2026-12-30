@@ -6,6 +6,7 @@
 pub using @numeric {
   type UnitAtom,
   type Measure,
+  type UncState,
   type SolveResult,
   type R2LinearInfo,
   b_unit_lookup,
@@ -28,6 +29,9 @@ pub using @numeric {
   b_sources_sigma,
   b_drop_zero_sources,
   b_measure_finite,
+  b_combine_unc_state,
+  b_refine_state,
+  b_state_rank,
   measure_make,
   measure_make_plain,
   m_display,
@@ -52,6 +56,14 @@ pub using @numeric {
   m_atan,
   m_sources_fingerprint,
   m_convert,
+  m_val_exact,
+  m_unc_exact,
+  m_exact_canonical,
+  m_make_canonical,
+  b_unc_state_label,
+  b_unc_state_of_label,
+  measure_with_state,
+  measure_make_state,
 }
 
 pub using @numeric {

@@ -30,6 +30,7 @@ priv enum Tok {
   TEqEq
   TEq
   TColonEq
+  TColon // R4.0:单冒号(仅字典字面量 "key": value)
   TPm // ± 或 +/-
   TLess // <
   TLessEq // <=
@@ -716,7 +717,7 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
           })
         }
       0x3A =>
-        // ':=' 或单独 ':'
+        // ':=' 或 R4.0 单冒号(字典键分隔)
         if lex_unit_at(st, st.pos + 1) == 0x3D {
           st.pos += 2
           st.col += 2
@@ -730,17 +731,17 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
             u_end: st.pos,
           })
         } else {
-          return Err(
-            lex_diag(
-              cell,
-              "syntax",
-              tl,
-              tc,
-              tc + 1,
-              "单独的 : 无效,定义要写 :=",
-              "",
-            ),
-          )
+          st.pos += 1
+          st.col += 1
+          toks.push({
+            tok: TColon,
+            line: tl,
+            col_start: tc,
+            col_end: st.col,
+            gap,
+            u_start: us,
+            u_end: st.pos,
+          })
         }
       0xB1 => {
         st.pos += 1

@@ -473,7 +473,7 @@ fn r31_eval_dataset(
         ),
       )
     Some(sp) =>
-      match r31_build_dataset(sp) {
+      match r31_build_dataset_doc(sp, ctx.doc_id) {
         Ok(t) => Ok(VTable(t))
         Err(msg) =>
           Err(

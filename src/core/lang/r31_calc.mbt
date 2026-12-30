@@ -7,6 +7,7 @@ priv struct R31NumElem {
   atoms : Array[UnitAtom]
   dim_key : String
   has_measure : Bool
+  raw : Value
 }
 
 ///|
@@ -49,6 +50,20 @@ fn r31_extract_values(ctx : Ctx, v : Value, span : Span, what : String) -> Resul
 }
 
 ///|
+/// 规范化原子序列是否相同(用于决定是否需要换算到公共显示单位)。
+fn r31_atoms_same(a : Array[UnitAtom], b : Array[UnitAtom]) -> Bool {
+  if a.length() != b.length() {
+    return false
+  }
+  for i in 0..<a.length() {
+    if a[i].name != b[i].name || a[i].power != b[i].power {
+      return false
+    }
+  }
+  true
+}
+
+///|
 fn r31_extract_numeric(ctx : Ctx, v : Value, span : Span, what : String) -> Result[R31NumArray, Diagnostic] {
   let (raws, keys) = match r31_extract_values(ctx, v, span, what) {
     Ok(x) => x
@@ -66,6 +81,7 @@ fn r31_extract_numeric(ctx : Ctx, v : Value, span : Span, what : String) -> Resu
         atoms: [],
         dim_key: "",
         has_measure: false,
+        raw: VMissing,
       })
       VInt(i) => {
         match dim_key {
@@ -89,6 +105,7 @@ fn r31_extract_numeric(ctx : Ctx, v : Value, span : Span, what : String) -> Resu
           atoms: [],
           dim_key: "",
           has_measure: false,
+          raw: VInt(i),
         })
       }
       VReal(d) => {
@@ -113,6 +130,7 @@ fn r31_extract_numeric(ctx : Ctx, v : Value, span : Span, what : String) -> Resu
           atoms: [],
           dim_key: "",
           has_measure: false,
+          raw: VReal(d),
         })
       }
       VMeasure(m) => {
@@ -137,16 +155,26 @@ fn r31_extract_numeric(ctx : Ctx, v : Value, span : Span, what : String) -> Resu
             }
         }
         let ma = b_normalize_atoms(m.unit)
-        if !got_atoms {
+        let stored_m : Measure = if !got_atoms {
           atoms = ma
           got_atoms = true
+          m
+        } else if r31_atoms_same(ma, atoms) {
+          m
+        } else {
+          match r40_measure_convert(ctx, m, atoms, span) {
+            Err(s) =>
+              return Err(ctx_diag(ctx, r40_measure_err_code(s), span, s, ""))
+            Ok(m2) => m2
+          }
         }
         elems.push({
           missing: false,
-          val: m.center_canonical,
-          atoms: ma,
+          val: stored_m.center_canonical,
+          atoms: stored_m.unit.copy(),
           dim_key: dk,
           has_measure: true,
+          raw: VMeasure(stored_m),
         })
       }
       other =>
@@ -173,6 +201,8 @@ priv struct R31Pair {
   x : Double
   y : Double
   idx : Int32
+  xv : Value
+  yv : Value
 }
 
 ///|
@@ -185,7 +215,7 @@ fn r31_collect_pairs(xs : R31NumArray, ys : R31NumArray) -> Array[R31Pair] {
     let xe = xs.elems[i]
     let ye = ys.elems[i]
     if !xe.missing && !ye.missing {
-      pairs.push({ x: xe.val, y: ye.val, idx: i })
+      pairs.push({ x: xe.val, y: ye.val, idx: i, xv: xe.raw, yv: ye.raw })
     }
   }
   pairs
@@ -380,7 +410,7 @@ fn r31_interp_at(ux : Array[Double], uy : Array[Double], q : Double) -> Double? 
 }
 
 ///|
-fn r31_eval_interp(ctx : Ctx, argv : Array[Expr], span : Span, scope : Map[String, Value]) -> Result[Value, Diagnostic] {
+fn r31_eval_interp_legacy(ctx : Ctx, argv : Array[Expr], span : Span, scope : Map[String, Value]) -> Result[Value, Diagnostic] {
   if argv.length() != 3 {
     return Err(
       ctx_diag(
@@ -493,7 +523,7 @@ fn r31_eval_interp(ctx : Ctx, argv : Array[Expr], span : Span, scope : Map[Strin
 }
 
 ///|
-fn r31_eval_diff(ctx : Ctx, argv : Array[Expr], span : Span, scope : Map[String, Value]) -> Result[Value, Diagnostic] {
+fn r31_eval_diff_legacy(ctx : Ctx, argv : Array[Expr], span : Span, scope : Map[String, Value]) -> Result[Value, Diagnostic] {
   if argv.length() != 2 {
     return Err(
       ctx_diag(
@@ -621,7 +651,7 @@ fn r31_eval_diff(ctx : Ctx, argv : Array[Expr], span : Span, scope : Map[String,
 }
 
 ///|
-fn r31_eval_trapz(ctx : Ctx, argv : Array[Expr], span : Span, scope : Map[String, Value]) -> Result[Value, Diagnostic] {
+fn r31_eval_trapz_legacy(ctx : Ctx, argv : Array[Expr], span : Span, scope : Map[String, Value]) -> Result[Value, Diagnostic] {
   if argv.length() != 2 {
     return Err(
       ctx_diag(

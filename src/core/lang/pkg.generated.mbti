@@ -18,6 +18,8 @@ pub fn b_coeffs_to_bigint(Array[Double]) -> Array[@bigint.BigInt]
 
 pub fn b_combine_atoms(Array[@numeric.UnitAtom], Array[@numeric.UnitAtom], Int32) -> Array[@numeric.UnitAtom]
 
+pub fn b_combine_unc_state(@numeric.UncState, String, @numeric.UncState, String) -> (@numeric.UncState, String)
+
 pub fn b_double_decompose(Double) -> (Int64, Int64, Int32)
 
 pub fn b_drop_zero_sources(Map[String, Double]) -> Unit
@@ -52,13 +54,21 @@ pub fn b_poly_trim(Array[@bigint.BigInt]) -> Array[@bigint.BigInt]
 
 pub fn b_pow_double_checked(Double, Int32) -> Double?
 
+pub fn b_refine_state(@numeric.UncState, String, Double) -> (@numeric.UncState, String)
+
 pub fn b_sign_variations(Array[Array[@bigint.BigInt]], @bigint.BigInt, Int32) -> Int32
 
 pub fn b_sources_sigma(Map[String, Double]) -> Double
 
 pub fn b_sqrt_unit(Array[@numeric.UnitAtom], Int64, Int64, Int64) -> Result[Array[@numeric.UnitAtom], String]
 
+pub fn b_state_rank(@numeric.UncState) -> Int32
+
 pub fn b_sturm_sequence(Array[@bigint.BigInt]) -> Array[Array[@bigint.BigInt]]
+
+pub fn b_unc_state_label(@numeric.UncState) -> String
+
+pub fn b_unc_state_of_label(String) -> @numeric.UncState?
 
 pub fn b_unit_dim_vector(Array[@numeric.UnitAtom]) -> Result[(Int64, Int64, Int64), String]
 
@@ -118,9 +128,13 @@ pub fn m_display(@numeric.Measure) -> (Double, Double, String)
 
 pub fn m_div(@numeric.Measure, @numeric.Measure) -> Result[@numeric.Measure, String]
 
+pub fn m_exact_canonical(Double, Array[@numeric.UnitAtom]) -> Result[@numeric.Measure, String]
+
 pub fn m_exp(@numeric.Measure) -> Result[@numeric.Measure, String]
 
 pub fn m_ln(@numeric.Measure) -> Result[@numeric.Measure, String]
+
+pub fn m_make_canonical(Double, Array[@numeric.UnitAtom], Map[String, Double]) -> Result[@numeric.Measure, String]
 
 pub fn m_mul(@numeric.Measure, @numeric.Measure) -> @numeric.Measure
 
@@ -138,11 +152,19 @@ pub fn m_sub(@numeric.Measure, @numeric.Measure) -> Result[@numeric.Measure, Str
 
 pub fn m_tan(@numeric.Measure) -> Result[@numeric.Measure, String]
 
+pub fn m_unc_exact(@numeric.Measure) -> @numeric.Measure
+
+pub fn m_val_exact(@numeric.Measure) -> @numeric.Measure
+
 pub fn measure_make(Double, Double, Array[@numeric.UnitAtom], String) -> Result[@numeric.Measure, String]
 
 pub fn measure_make_plain(Double, Array[@numeric.UnitAtom], String) -> Result[@numeric.Measure, String]
 
+pub fn measure_make_state(Double, Double, Array[@numeric.UnitAtom], String, @numeric.UncState, String) -> Result[@numeric.Measure, String]
+
 pub fn measure_sources(@numeric.Measure) -> Array[(String, Double)]
+
+pub fn measure_with_state(@numeric.Measure, @numeric.UncState, String) -> @numeric.Measure
 
 pub fn nearest_units(String) -> Array[String]
 
@@ -178,9 +200,33 @@ pub fn r31_preview_raw(String, String, String, Bool, Array[String], Int32) -> Re
 
 pub fn r331_probe_json(String) -> String
 
+pub fn r40_check_propagation_method(PropagationMethod) -> Result[Unit, String]
+
+pub fn r40_default_eval_options() -> EvalOptions
+
+pub fn r40_doc_fingerprint(Array[CellInput], RunOptions) -> String
+
+pub fn r40_is_math_op_name(String) -> Bool
+
+pub fn r40_parse_propagation_method(String) -> PropagationMethod?
+
+pub fn r40_propagation_default() -> PropagationConfig
+
+pub fn r40_propagation_method_label(PropagationMethod) -> String
+
+pub fn r40_propagation_method_name(PropagationMethod) -> String
+
+pub fn r40_propagation_supported(PropagationMethod) -> Bool
+
+pub fn r40_source_id(String, String) -> String
+
+pub fn r40_validate_propagation(PropagationConfig) -> Result[Unit, String]
+
 pub fn run_cells(Array[CellInput]) -> RunOutcome
 
 pub fn run_cells_ext(Array[CellInput], RunOptions) -> RunOutcome
+
+pub fn run_cells_with_eval_options(Array[CellInput], RunOptions, EvalOptions) -> RunOutcome
 
 pub fn solve_real_roots(Array[Double]) -> @numeric.SolveResult
 
@@ -346,11 +392,22 @@ pub(all) struct Diagnostic {
   hint : String
 }
 
+pub(all) struct DictData {
+  entries : Array[(String, Value)]
+}
+
 pub(all) enum DisplayState {
   DSValid
   DSMissing
   DSUnselected
   DSHidden
+}
+
+pub(all) struct EvalOptions {
+  doc_id : String
+  propagation : PropagationConfig
+  reliability_limit : Double
+  max_operations : Int32
 }
 
 pub(all) struct FitInfo {
@@ -451,6 +508,22 @@ pub(all) struct NameRead {
   line : Int32
   col_start : Int32
   col_end : Int32
+}
+
+pub(all) struct PropagationConfig {
+  methods : Array[PropagationMethod]
+  max_sources : Int32
+  sample_count : Int32
+  budget : Int32
+  taylor_order : Int32
+}
+
+pub(all) enum PropagationMethod {
+  PMLinearCovariance
+  PMTaylor
+  PMMonteCarlo
+  PMInterval
+  PMAffine
 }
 
 pub(all) struct R31Preview {
@@ -656,6 +729,8 @@ pub(all) enum Value {
   VSolution(SolutionData)
   VVar(VarInfo)
   VRef(RefHandle)
+  VDict(DictData)
+  VString(String)
 }
 
 pub(all) struct VarInfo {
@@ -671,6 +746,8 @@ pub using @numeric {type Measure}
 pub using @numeric {type R2LinearInfo}
 
 pub using @numeric {type SolveResult}
+
+pub using @numeric {type UncState}
 
 pub using @numeric {type UnitAtom}
 

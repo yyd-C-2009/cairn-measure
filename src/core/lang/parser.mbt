@@ -1239,7 +1239,87 @@ fn parse_primary(p : PSt) -> Result[Expr, Diagnostic] {
 
 ///|
 /// 花括号数组字面量 {1,2,3} / {{1,2},{3,4}};嵌套花括号仍为 EArray。
+///|
+/// R4.0 字典字面量主体:键为字符串字面量或裸标识符,值任意表达式。
+/// 返回内部 ECall("__dict__", [EString(k), v, ...]) 供 eval_call 求值。
+fn parse_dict_lit(p : PSt, t_open : Token) -> Result[Expr, Diagnostic] {
+  let args : Array[Expr] = []
+  let seen : Array[String] = []
+  let mut closed = false
+  while !closed {
+    let kt = p_next(p)
+    let key = match kt.tok {
+      TString(s) => s
+      TIdent(n, false) => n
+      _ =>
+        return Err(
+          p_diag_tok(p, "syntax", kt, "字典键需要字符串或名称", ""),
+        )
+    }
+    let ct = p_peek(p)
+    if !(ct.tok is TColon) {
+      return Err(p_diag_tok(p, "syntax", ct, "字典键后需要 :", ""))
+    }
+    let _ = p_next(p)
+    if seen.contains(key) {
+      return Err(
+        p_diag_tok(
+          p, "params", kt, "字典键重复「\{key}」", "每个键只能出现一次",
+        ),
+      )
+    }
+    seen.push(key)
+    let v = match parse_expr(p) {
+      Err(d) => return Err(d)
+      Ok(e) => e
+    }
+    args.push(EString(key, tok_span(kt)))
+    args.push(v)
+    let t2 = p_peek(p)
+    if t2.tok is TComma {
+      let _ = p_next(p)
+      if p_peek(p).tok is TBraceR {
+        return Err(p_diag_tok(p, "syntax", t2, "字典末尾不能有逗号", ""))
+      }
+      continue
+    }
+    if t2.tok is TBraceR {
+      let _ = p_next(p)
+      closed = true
+      continue
+    }
+    if t2.tok is TEof {
+      return Err(p_diag_tok(p, "syntax", t2, "字典缺少 }", ""))
+    }
+    return Err(
+      p_diag_tok(p, "syntax", t2, "字典条目之间用 , 分隔,用 } 结束", ""),
+    )
+  }
+  let last = p.toks[p.pos - 1]
+  Ok(ECall("__dict__", args, span_join(t_open, last)))
+}
+
+///|
 fn parse_array_lit(p : PSt, t_open : Token) -> Result[Expr, Diagnostic] {
+  // R4.0 字典字面量:{"k": v, ...} 或 {k: v, ...};空字典 {:};{} 仍为空列表。
+  let t0 = p_peek(p)
+  if t0.tok is TColon {
+    let _ = p_next(p)
+    let close = p_peek(p)
+    if close.tok is TBraceR {
+      let _ = p_next(p)
+      return Ok(ECall("__dict__", [], span_join(t_open, close)))
+    }
+    return Err(p_diag_tok(p, "syntax", t0, "空字典写作 {:}", ""))
+  }
+  let is_dict = match (p_peek(p).tok, p_peek2(p).tok) {
+    (TString(_), TColon) => true
+    (TIdent(_, false), TColon) => true
+    _ => false
+  }
+  if is_dict {
+    return parse_dict_lit(p, t_open)
+  }
   if p_peek(p).tok is TBraceR {
     let c = p_next(p)
     return Ok(EArray([], span_join(t_open, c)))

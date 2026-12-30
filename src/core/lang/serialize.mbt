@@ -22,6 +22,8 @@ pub fn value_kind(v : Value) -> String {
     VSolution(_) => "solution"
     VVar(_) => "declaration"
     VRef(_) => "ref"
+    VDict(_) => "dict"
+    VString(_) => "string"
   }
 }
 
@@ -50,6 +52,15 @@ fn b_measure_payload(m : Measure) -> Map[String, @json.Json] {
   obj["value"] = @json.Json::number(center)
   obj["uncertainty"] = @json.Json::number(sigma)
   obj["unit"] = @json.Json::string(unit)
+  match m.unc_state {
+    UncExact | UncTracked => ()
+    s => {
+      obj["uncState"] = @json.Json::string(b_unc_state_label(s))
+      if m.unc_reason != "" {
+        obj["uncReason"] = @json.Json::string(m.unc_reason)
+      }
+    }
+  }
   let srcs = measure_sources(m)
   if srcs.length() > 0 {
     let arr : Array[@json.Json] = []
@@ -136,6 +147,8 @@ pub fn value_to_json(v : Value) -> @json.Json {
       @json.Json::object(obj)
     }
     VBool(b) => @json.Json::boolean(b)
+    VString(s) => @json.Json::string(s)
+    VDict(d) => @json.Json::object(b_dict_payload(d))
     VMissing => {
       let obj : Map[String, @json.Json] = Map([])
       obj["state"] = @json.Json::string("missing")
@@ -447,6 +460,17 @@ fn b_typed_json(v : Value) -> @json.Json {
       obj["value"] = @json.Json::boolean(b)
       @json.Json::object(obj)
     }
+    VString(s) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["kind"] = @json.Json::string("string")
+      obj["value"] = @json.Json::string(s)
+      @json.Json::object(obj)
+    }
+    VDict(d) => {
+      let obj = b_dict_payload(d)
+      obj["kind"] = @json.Json::string("dict")
+      @json.Json::object(obj)
+    }
     VMissing => b_with_kind(VMissing, "missing")
     VArray(a) => {
       let obj : Map[String, @json.Json] = Map([])
@@ -527,6 +551,14 @@ pub fn value_debug(v : Value) -> String {
       "var " + info.name + unit_part
     }
     VRef(h) => "ref[\"" + h.name + "\"]"
+  VString(s) => "\"" + s + "\""
+  VDict(d) => {
+    let parts : Array[String] = []
+    for e in d.entries {
+      parts.push("\"" + e.0 + "\": " + value_debug(e.1))
+    }
+    "{" + parts.join(", ") + "}"
+  }
   }
 }
 
@@ -692,4 +724,20 @@ fn b_spectrum_json(si : SpectrumFitInfo) -> @json.Json {
   obj["functionEvaluations"] = @json.Json::number(si.function_evals.to_double())
   obj["optimizerConverged"] = @json.Json::boolean(si.optimizer_converged)
   @json.Json::object(obj)
+}
+///|
+/// R4.0 Dict payload(不含 kind):{entries:[{key, value}], length}。
+/// 遍历顺序为构造顺序;值用 b_typed_json 保留完整数据对象语义。
+fn b_dict_payload(d : DictData) -> Map[String, @json.Json] {
+  let obj : Map[String, @json.Json] = Map([])
+  let entries : Array[@json.Json] = []
+  for e in d.entries {
+    let eo : Map[String, @json.Json] = Map([])
+    eo["key"] = @json.Json::string(e.0)
+    eo["value"] = b_typed_json(e.1)
+    entries.push(@json.Json::object(eo))
+  }
+  obj["entries"] = @json.Json::array(entries)
+  obj["length"] = @json.Json::number(d.entries.length().to_double())
+  obj
 }

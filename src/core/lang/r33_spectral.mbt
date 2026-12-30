@@ -173,7 +173,7 @@ fn r33_extract_data(
     let xe = xs.elems[i]
     let ye = ys.elems[i]
     if !xe.missing && !ye.missing && d_finite(xe.val) && d_finite(ye.val) {
-      pairs.push({ x: xe.val, y: ye.val, idx: i })
+      pairs.push({ x: xe.val, y: ye.val, idx: i, xv: xe.raw, yv: ye.raw })
     }
   }
   if pairs.length() < 3 {
@@ -1567,7 +1567,7 @@ fn r33_eval_baseline(
     let xe = xs.elems[i]
     let ye = ys.elems[i]
     if !xe.missing && !ye.missing && d_finite(xe.val) && d_finite(ye.val) {
-      pairs.push({ x: xe.val, y: ye.val, idx: i })
+      pairs.push({ x: xe.val, y: ye.val, idx: i, xv: xe.raw, yv: ye.raw })
     }
   }
   let min_req = if ascii_eq_ci(bg_method, "linear") { 2 } else { 3 }

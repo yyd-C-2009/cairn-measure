@@ -14,6 +14,8 @@ pub fn b_coeffs_to_bigint(Array[Double]) -> Array[@bigint.BigInt]
 
 pub fn b_combine_atoms(Array[UnitAtom], Array[UnitAtom], Int32) -> Array[UnitAtom]
 
+pub fn b_combine_unc_state(UncState, String, UncState, String) -> (UncState, String)
+
 pub fn b_double_decompose(Double) -> (Int64, Int64, Int32)
 
 pub fn b_drop_zero_sources(Map[String, Double]) -> Unit
@@ -48,6 +50,8 @@ pub fn b_poly_trim(Array[@bigint.BigInt]) -> Array[@bigint.BigInt]
 
 pub fn b_pow_double_checked(Double, Int32) -> Double?
 
+pub fn b_refine_state(UncState, String, Double) -> (UncState, String)
+
 pub fn b_sign_variations(Array[Array[@bigint.BigInt]], @bigint.BigInt, Int32) -> Int32
 
 pub let b_solver_max_iso_steps : Int32
@@ -62,7 +66,13 @@ pub fn b_sources_sigma(Map[String, Double]) -> Double
 
 pub fn b_sqrt_unit(Array[UnitAtom], Int64, Int64, Int64) -> Result[Array[UnitAtom], String]
 
+pub fn b_state_rank(UncState) -> Int32
+
 pub fn b_sturm_sequence(Array[@bigint.BigInt]) -> Array[Array[@bigint.BigInt]]
+
+pub fn b_unc_state_label(UncState) -> String
+
+pub fn b_unc_state_of_label(String) -> UncState?
 
 pub let b_unit_defs : Array[(String, Double, String)]
 
@@ -122,9 +132,13 @@ pub fn m_display(Measure) -> (Double, Double, String)
 
 pub fn m_div(Measure, Measure) -> Result[Measure, String]
 
+pub fn m_exact_canonical(Double, Array[UnitAtom]) -> Result[Measure, String]
+
 pub fn m_exp(Measure) -> Result[Measure, String]
 
 pub fn m_ln(Measure) -> Result[Measure, String]
+
+pub fn m_make_canonical(Double, Array[UnitAtom], Map[String, Double]) -> Result[Measure, String]
 
 pub fn m_mul(Measure, Measure) -> Measure
 
@@ -142,11 +156,19 @@ pub fn m_sub(Measure, Measure) -> Result[Measure, String]
 
 pub fn m_tan(Measure) -> Result[Measure, String]
 
+pub fn m_unc_exact(Measure) -> Measure
+
+pub fn m_val_exact(Measure) -> Measure
+
 pub fn measure_make(Double, Double, Array[UnitAtom], String) -> Result[Measure, String]
 
 pub fn measure_make_plain(Double, Array[UnitAtom], String) -> Result[Measure, String]
 
+pub fn measure_make_state(Double, Double, Array[UnitAtom], String, UncState, String) -> Result[Measure, String]
+
 pub fn measure_sources(Measure) -> Array[(String, Double)]
+
+pub fn measure_with_state(Measure, UncState, String) -> Measure
 
 pub fn nearest_units(String) -> Array[String]
 
@@ -208,6 +230,8 @@ pub(all) struct Measure {
   sigma_canonical : Double
   unit : Array[UnitAtom]
   sources : Map[String, Double]
+  unc_state : UncState
+  unc_reason : String
 }
 
 pub(all) struct R2LinearInfo {
@@ -229,6 +253,15 @@ pub(all) enum SolveResult {
   SR(Array[Double])
   SRIdentity
   SRFail(String)
+}
+
+#derive(Eq)
+pub(all) enum UncState {
+  UncExact
+  UncTracked
+  UncUnknown
+  UncExcluded
+  UncInvalid
 }
 
 pub(all) struct UnitAtom {

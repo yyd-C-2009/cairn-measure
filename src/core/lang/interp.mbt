@@ -15,6 +15,8 @@ priv struct Ctx {
   mut depth : Int32 // 公式展开深度
   path : Array[String] // 当前公式调用路径(递归检测)
   r21 : R21RunState // R2.1:标签/引用/图层选项的共享运行态
+  doc_id : String // R4.0:内容寻址的文档身份(隔离源 ID)
+  propagation : PropagationConfig // R4.0:本求值上下文启用的传播方法
 }
 
 ///|
@@ -68,6 +70,8 @@ fn describe_value_kind(v : Value) -> String {
     VSolution(_) => "解集"
     VVar(_) => "未赋值声明"
     VRef(_) => "引用句柄"
+    VDict(_) => "字典"
+    VString(_) => "字符串"
   }
 }
 
@@ -254,10 +258,55 @@ pub fn run_cells_ext(
   cells : Array[CellInput],
   options : RunOptions,
 ) -> RunOutcome {
+  r40_run_cells_impl(cells, options, r40_default_eval_options())
+}
+
+///|
+/// R4.0 入口:显式传入求值上下文(传播方法、文档身份、资源/可靠性配置)。
+pub fn run_cells_with_eval_options(
+  cells : Array[CellInput],
+  options : RunOptions,
+  eval_options : EvalOptions,
+) -> RunOutcome {
+  r40_run_cells_impl(cells, options, eval_options)
+}
+
+///|
+/// 内部实现:所有 run 共用;每次调用构造独立环境与上下文,不共享可变全局。
+fn r40_run_cells_impl(
+  cells : Array[CellInput],
+  options : RunOptions,
+  eval_options : EvalOptions,
+) -> RunOutcome {
   let env : Map[String, Value] = Map([])
   let formulas : Map[String, FormulaDef] = Map([])
   let results : Array[CellResult] = []
   let errors : Array[Diagnostic] = []
+  match r40_validate_propagation(eval_options.propagation) {
+    Err(msg) => {
+      let cell_id = if cells.length() > 0 {
+        cells[0].id
+      } else {
+        ""
+      }
+      errors.push({
+        code: "params",
+        cell: cell_id,
+        line: 1,
+        col_start: 1,
+        col_end: 1,
+        message: msg,
+        hint: "当前阶段仅支持 linear_covariance;Taylor/MonteCarlo/Interval/Affine 为预留方法",
+      })
+      return { results, errors, labels: [] }
+    }
+    Ok(_) => ()
+  }
+  let doc_id = if eval_options.doc_id != "" {
+    eval_options.doc_id
+  } else {
+    r40_doc_fingerprint(cells, options)
+  }
   let st : R21RunState = {
     labels: Map([]),
     order: [],
@@ -339,6 +388,8 @@ pub fn run_cells_ext(
           depth: 0,
           path: [],
           r21: st,
+          doc_id,
+          propagation: eval_options.propagation,
         }
         match exec_stmt(ctx, stmt) {
           Ok(v) => {
@@ -399,11 +450,11 @@ fn exec_stmt(ctx : Ctx, stmt : Stmt) -> Result[Value, Diagnostic] {
                         ),
                       )
                     }
-                    match m_convert(m, info.unit) {
+                    match r40_measure_convert(ctx, m, info.unit, span_of(e)) {
                       Ok(m2) => VMeasure(m2)
                       Err(s) =>
                         return Err(
-                          ctx_diag(ctx, "dimension", span_of(e), s, ""),
+                          ctx_diag(ctx, r40_measure_err_code(s), span_of(e), s, ""),
                         )
                     }
                   }
@@ -575,8 +626,9 @@ fn eval_expr(
         Ok(VReal(v))
       }
     EMeasure(center, sigma, _ct, _st, atoms, span, _node) => {
-      // 测量量源标识:cellid:L<行>:n<节点序号>;公式内/迭代中追加调用路径
-      let base = "\{ctx.cell}:L\{span.line}:n\{_node}"
+      // 测量量源标识:doc/内容前缀 + cellid:L<行>:n<节点序号>;公式内/迭代中追加调用路径
+      let local_base = "\{ctx.cell}:L\{span.line}:n\{_node}"
+      let base = r40_source_id(ctx.doc_id, local_base)
       let src = if ctx.depth > 0 || ctx.indexes.length() > 0 {
         let b = StringBuilder()
         b.write_string(base)
@@ -795,6 +847,55 @@ fn eval_call(
   span : Span,
   scope : Map[String, Value],
 ) -> Result[Value, Diagnostic] {
+  if name == "__dict__" {
+    return r40_eval_dict_literal(ctx, args, span, scope)
+  }
+  // R4.0 新增内省/字典接口不保留为硬关键字:若旧文档已有同名变量/公式绑定,
+  // 优先沿用旧绑定(局部遮蔽),未绑定时才走内省/字典内置。
+  let shadowed = scope.contains(name) ||
+    ctx.env.contains(name) ||
+    ctx.formulas.contains(name)
+  if !shadowed {
+    match r40_try_introspect_call(ctx, name, args, span, scope) {
+      Some(r) => return r
+      None => ()
+    }
+  }
+  if !shadowed && (ascii_eq_ci(name, "keys") || ascii_eq_ci(name, "values")) {
+    if args.length() != 1 {
+      return Err(
+        ctx_diag(
+          ctx,
+          "params",
+          span,
+          "\{name} 需要 1 个参数字典,收到 \{args.length()} 个",
+          "示例:keys[d]",
+        ),
+      )
+    }
+    let dv = match eval_expr(ctx, args[0], scope) {
+      Err(d) => return Err(d)
+      Ok(v) => v
+    }
+    match dv {
+      VDict(d) =>
+        if ascii_eq_ci(name, "keys") {
+          return Ok(r40_dict_keys_value(ctx, d, span))
+        } else {
+          return Ok(r40_dict_values_value(ctx, d, span))
+        }
+      other =>
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span,
+            "\{name} 需要字典,得到 \{describe_value_kind(other)}",
+            "",
+          ),
+        )
+    }
+  }
   if ascii_eq_ci(name, "label") {
     return r2_eval_label(ctx, args, span, scope)
   }
@@ -1611,19 +1712,16 @@ fn neg_vals(ctx : Ctx, v : Value, span : Span) -> Result[Value, Diagnostic] {
         Ok(VInt(-i))
       }
     VReal(d) => Ok(VReal(-d))
-    VMeasure(m) => {
-      let m2 = m_neg(m)
-      // m_neg 无 Result:翻转中心值可能溢出为非有限
-      if !b_measure_finite(m2) {
-        Err(
-          ctx_diag(
-            ctx, "domain", span, "数值溢出:结果不是有限实数", "",
-          ),
-        )
-      } else {
-        Ok(VMeasure(m2))
+    VMeasure(m) =>
+      match r40_measure_neg(ctx, m, span) {
+        Err(s) => Err(ctx_diag(ctx, r40_measure_err_code(s), span, s, ""))
+        Ok(m2) =>
+          if !b_measure_finite(m2) {
+            Err(ctx_diag(ctx, "domain", span, "数值溢出:结果不是有限实数", ""))
+          } else {
+            Ok(VMeasure(m2))
+          }
       }
-    }
     VSeq(items) => {
       let out : Array[Value] = []
       for it in items {
@@ -1916,8 +2014,8 @@ fn measure_binop(
           ),
         )
     }
-    match m_pow_int(m, n) {
-      Err(s) => Err(ctx_diag(ctx, "dimension", span, s, ""))
+    match r40_measure_pow(ctx, m, n, span) {
+      Err(s) => Err(ctx_diag(ctx, r40_measure_err_code(s), span, s, ""))
       Ok(m2) => Ok(VMeasure(m2))
     }
   } else {
@@ -1945,36 +2043,16 @@ fn measure_binop(
     match (ma, mb) {
       (Err(d), _) => Err(d)
       (_, Err(d)) => Err(d)
-      (Ok(x), Ok(y)) => {
-        let r = match op {
-          "+" => m_add(x, y)
-          "-" => m_sub(x, y)
-          "*" => Ok(m_mul(x, y))
-          "/" => m_div(x, y)
-          _ => Err("未知的运算符 \{op}")
-        }
-        match r {
-          Err(s) => {
-            let code = if s.contains("量纲") || s.contains("单位") {
-              "dimension"
-            } else {
-              "domain"
-            }
-            Err(ctx_diag(ctx, code, span, s, ""))
-          }
+      (Ok(x), Ok(y)) =>
+        match r40_measure_binary(ctx, op, x, y, span) {
+          Err(s) => Err(ctx_diag(ctx, r40_measure_err_code(s), span, s, ""))
           Ok(m2) =>
-            // m_mul 无 Result:乘法溢出可能产生非有限的中心值/误差
             if !b_measure_finite(m2) {
-              Err(
-                ctx_diag(
-                  ctx, "domain", span, "数值溢出:结果不是有限实数", "",
-                ),
-              )
+              Err(ctx_diag(ctx, "domain", span, "数值溢出:结果不是有限实数", ""))
             } else {
               Ok(VMeasure(m2))
             }
         }
-      }
     }
   }
 }

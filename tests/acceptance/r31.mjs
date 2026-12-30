@@ -242,7 +242,7 @@ console.log("\n== E. 模板文档保存重载一致 + store 数据集保留 ==")
   const fit = idOf(r1, "c_fit") && idOf(r1, "c_fit").fitnl;
   const pick = (fi, n) => (fi && fi.params || []).find((p) => p.name === n) || {};
   ok("模板 fitnl 参数接近 A=3,k=0.4,B=2(3 位小数 CSV)", fit && fit.status === "ok" && near(pick(fit, "A").value, 3, 0.02) && near(pick(fit, "k").value, 0.4, 0.02) && near(pick(fit, "B").value, 2, 0.02), JSON.stringify(fit && fit.params));
-  ok("模板 trapz/diff/interp 结果可用", near(Number(idOf(r1, "c_area").value), 27.4935, 1e-2) && idOf(r1, "c_diff").kind === "sequence" && idOf(r1, "c_interp").kind === "real", JSON.stringify({ a: idOf(r1, "c_area"), i: idOf(r1, "c_interp") }));
+  ok("模板 trapz/diff/interp 结果可用", near(Number(idOf(r1, "c_area").value), 27.4935, 1e-2) && idOf(r1, "c_diff").kind === "sequence" && idOf(r1, "c_interp").kind === "measure", JSON.stringify({ a: idOf(r1, "c_area"), i: idOf(r1, "c_interp") }));
 
   // store 保留 settings.datasets 并真实重放
   const map = new Map();

@@ -270,7 +270,7 @@ fn r2_apply_units(
   for v in vals {
     match v {
       VMeasure(m) =>
-        match m_convert(m, target) {
+        match r40_measure_convert(ctx, m, target, span) {
           Err(_) => out.push(v) // 扫描已保证量纲一致;防御性保留原值
           Ok(m2) => out.push(VMeasure(m2))
         }
@@ -555,7 +555,7 @@ fn r2_eval_name_index(
   }
   match v {
     None => Err(ctx_diag(ctx, "undefined", span, "未定义的名称 \{name}", ""))
-    Some(VArray(_)) | Some(VIter(_)) =>
+    Some(VArray(_)) | Some(VIter(_)) | Some(VDict(_)) =>
       match v {
         Some(av) => r2_index_value(ctx, av, args, span, scope)
         None => Err(ctx_diag(ctx, "undefined", span, "未定义的名称 \{name}", ""))
@@ -633,7 +633,8 @@ fn r2_eval_index(
     Err(d) => Err(d)
     Ok(v) =>
       match v {
-        VArray(_) | VIter(_) | VMissing => r2_index_value(ctx, v, args, span, scope)
+        VArray(_) | VIter(_) | VMissing | VDict(_) =>
+          r2_index_value(ctx, v, args, span, scope)
         _ =>
           Err(
             ctx_diag(
@@ -686,6 +687,11 @@ fn r2_index_value(
   for i, arg in args {
     match cur {
       VMissing => return Ok(VMissing)
+      VDict(d) =>
+        match r40_dict_index_axis(ctx, d, arg, span, scope) {
+          Err(e) => return Err(e)
+          Ok(next) => cur = next
+        }
       VArray(_) | VIter(_) =>
         match r2_index_axis(ctx, cur, arg, span, scope) {
           Err(d) => return Err(d)
@@ -997,6 +1003,7 @@ fn r2_property_on(
     "clear" => r2_prop_clear(ctx, name, v, span)
     _ =>
       match v {
+        VDict(d) => r40_dict_property(ctx, d, property, span)
         VChart(ch) =>
           match fitnl_property_opt(ctx, ch, property, span) {
             Ok(Some(val)) => Ok(val)
@@ -1025,6 +1032,7 @@ fn r2_property_read(
     "shape" => r2_prop_shape(ctx, v, "该值", span)
     _ =>
       match v {
+        VDict(d) => r40_dict_property(ctx, d, property, span)
         VChart(ch) =>
           match fitnl_property_opt(ctx, ch, property, span) {
             Ok(Some(val)) => Ok(val)
@@ -1429,8 +1437,8 @@ fn r2_convert_like(
       match v {
         VMissing => Ok(VMissing)
         VMeasure(vm) =>
-          match m_convert(vm, tm.unit) {
-            Err(e) => Err(ctx_diag(ctx, "dimension", span, e, ""))
+          match r40_measure_convert(ctx, vm, tm.unit, span) {
+            Err(s) => Err(ctx_diag(ctx, r40_measure_err_code(s), span, s, ""))
             Ok(m2) => Ok(VMeasure(m2))
           }
         VInt(_) | VReal(_) =>
@@ -1459,8 +1467,8 @@ fn r2_convert_like(
       match v {
         VMissing => Ok(VMissing)
         VMeasure(vm) =>
-          match m_convert(vm, []) {
-            Err(e) => Err(ctx_diag(ctx, "dimension", span, e, ""))
+          match r40_measure_convert(ctx, vm, [], span) {
+            Err(s) => Err(ctx_diag(ctx, r40_measure_err_code(s), span, s, ""))
             Ok(m2) => Ok(VMeasure(m2))
           }
         VArray(_) =>
@@ -1833,6 +1841,7 @@ fn r2_array_len(v : Value) -> Int32? {
       }
     VSeq(items) => Some(items.length())
     VIter(it) => Some(it.items.length())
+    VDict(d) => Some(d.entries.length())
     _ => None
   }
 }

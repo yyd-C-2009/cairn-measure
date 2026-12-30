@@ -686,6 +686,15 @@ fn r31_value_from_canonical(
 
 ///|
 fn r31_build_dataset(spec : DatasetSpec) -> Result[TableData, String] {
+  r31_build_dataset_doc(spec, "")
+}
+
+///|
+/// R4.0 带文档身份的版本:CSV/数据集误差来源 ID = doc/数据位置,避免跨文档碰撞。
+fn r31_build_dataset_doc(
+  spec : DatasetSpec,
+  doc_id : String,
+) -> Result[TableData, String] {
   let delim = match r31_resolve_delimiter(spec.format, spec.text, spec.delimiter) {
     Ok(x) => x.1
     Err(e) => return Err(e)
@@ -1011,7 +1020,7 @@ fn r31_build_dataset(spec : DatasetSpec) -> Result[TableData, String] {
           num,
           sigma,
           c.unit_atoms,
-          "\{src}:\{r.line}:\{c.name}",
+          r40_source_id(doc_id, "\{src}:\{r.line}:\{c.name}"),
         ) {
           Ok(m) => VMeasure(m)
           Err(e) => {

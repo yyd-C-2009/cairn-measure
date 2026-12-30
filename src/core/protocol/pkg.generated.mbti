@@ -74,11 +74,19 @@ pub fn r2_sampling_tolerance() -> Double
 
 pub fn r2_table_latex(@lang.TableData, @lang.TableLatexOptions) -> String
 
+pub fn r40_default_eval_options() -> @lang.EvalOptions
+
+pub fn r40_parse_propagation_method(String) -> @lang.PropagationMethod?
+
+pub fn r40_propagation_method_name(@lang.PropagationMethod) -> String
+
 pub fn response_is_ok(String) -> Bool
 
 pub fn run_cells(Array[@lang.CellInput]) -> @lang.RunOutcome
 
 pub fn run_cells_ext(Array[@lang.CellInput], @lang.RunOptions) -> @lang.RunOutcome
+
+pub fn run_cells_with_eval_options(Array[@lang.CellInput], @lang.RunOptions, @lang.EvalOptions) -> @lang.RunOutcome
 
 pub fn solve_real_roots(Array[Double]) -> @numeric.SolveResult
 
@@ -125,7 +133,11 @@ pub using @lang {type DatasetSpec}
 
 pub using @lang {type Diagnostic}
 
+pub using @lang {type DictData}
+
 pub using @lang {type DisplayState}
+
+pub using @lang {type EvalOptions}
 
 pub using @lang {type FitInfo}
 
@@ -144,6 +156,10 @@ pub using @lang {type LabelInfo}
 pub using @numeric {type Measure}
 
 pub using @lang {type NameRead}
+
+pub using @lang {type PropagationConfig}
+
+pub using @lang {type PropagationMethod}
 
 pub using @lang {type R31Preview}
 
@@ -182,6 +198,8 @@ pub using @lang {type TableData}
 pub using @lang {type TableLatexOptions}
 
 pub using @lang {type TableNode}
+
+pub using @numeric {type UncState}
 
 pub using @numeric {type UnitAtom}
 

@@ -13,14 +13,205 @@ pub(all) struct UnitAtom {
 }
 
 ///|
+/// R4.0 不确定度传播状态。
+///   UncExact     明确的精确数值(无不确定度,无误差来源)
+///   UncTracked   已知误差来源,可以由来源贡献计算不确定度
+///   UncUnknown   已知存在不确定度,但当前无法确定其大小/来源
+///   UncExcluded  对当前传播方法明确排除不确定度
+///   UncInvalid   传播结果无效(定义域/不可导/方法不适用);中心值仍可能有效
+/// 这些状态不等价于 sigma=0 或 NaN;普通标量/测量量的旧行为默认 Exact/Tracked。
+#derive(Eq)
+pub(all) enum UncState {
+  UncExact
+  UncTracked
+  UncUnknown
+  UncExcluded
+  UncInvalid
+}
+
+///|
+/// 状态稳定字符串名(序列化/内省共用)。
+pub fn b_unc_state_label(s : UncState) -> String {
+  match s {
+    UncExact => "exact"
+    UncTracked => "tracked"
+    UncUnknown => "unknown"
+    UncExcluded => "excluded"
+    UncInvalid => "invalid"
+  }
+}
+
+///|
+/// 由稳定字符串恢复状态。
+pub fn b_unc_state_of_label(s : String) -> UncState? {
+  if s == "exact" {
+    Some(UncExact)
+  } else if s == "tracked" {
+    Some(UncTracked)
+  } else if s == "unknown" {
+    Some(UncUnknown)
+  } else if s == "excluded" {
+    Some(UncExcluded)
+  } else if s == "invalid" {
+    Some(UncInvalid)
+  } else {
+    None
+  }
+}
+
+///|
 /// 测量量内部表示:一律以规范单位 (m, kg, s) 存储。
 /// unit 是显示单位组合(用户书写或约去后的形式)。
 /// sources:源标识 -> 该源在规范单位下的贡献 c_i。
+/// unc_state/unc_reason 记录传播有效性;sigma_canonical 仅对 Exact/Tracked 完整可信。
 pub(all) struct Measure {
   center_canonical : Double
   sigma_canonical : Double
   unit : Array[UnitAtom]
   sources : Map[String, Double]
+  unc_state : UncState
+  unc_reason : String
+}
+
+///|
+/// 由分量构造 Measure(内部统一入口,避免遗漏状态字段)。
+#inline
+fn b_measure_new(
+  center : Double,
+  sigma : Double,
+  unit : Array[UnitAtom],
+  sources : Map[String, Double],
+  state : UncState,
+  reason : String,
+) -> Measure {
+  {
+    center_canonical: center,
+    sigma_canonical: sigma,
+    unit,
+    sources,
+    unc_state: state,
+    unc_reason: reason,
+  }
+}
+
+///|
+/// 状态优先级:Invalid > Unknown > Excluded > Tracked > Exact。
+pub fn b_state_rank(s : UncState) -> Int {
+  match s {
+    UncExact => 0
+    UncTracked => 1
+    UncExcluded => 2
+    UncUnknown => 3
+    UncInvalid => 4
+  }
+}
+
+///|
+/// 合并两个参量的传播状态;原因取优先级更高者(同级取左侧非空)。
+pub fn b_combine_unc_state(
+  sa : UncState,
+  ra : String,
+  sb : UncState,
+  rb : String,
+) -> (UncState, String) {
+  let ka = b_state_rank(sa)
+  let kb = b_state_rank(sb)
+  if ka > kb {
+    (sa, ra)
+  } else if kb > ka {
+    (sb, rb)
+  } else if ra != "" {
+    (sa, ra)
+  } else {
+    (sb, rb)
+  }
+}
+
+///|
+/// 结果状态定稿:Exact/Tracked 依据是否存在有效源/非零 sigma 判定;
+/// Unknown/Excluded/Invalid 原样保留(不因 sigma=0 被误标为精确)。
+pub fn b_refine_state(state : UncState, reason : String, sigma : Double) -> (UncState, String) {
+  match state {
+    UncExact | UncTracked =>
+      if sigma > 0.0 {
+        (UncTracked, reason)
+      } else {
+        (UncExact, reason)
+      }
+    _ => (state, reason)
+  }
+}
+
+///|
+/// 二元结果状态快速路径:双方均为 Exact/Tracked 时只按 sigma 判定,
+/// 不进入 Unknown/Excluded/Invalid 的通用合并分支(常见热路径)。
+#inline
+fn b_state_pair(a : Measure, b : Measure, sigma : Double) -> (UncState, String) {
+  match (a.unc_state, b.unc_state) {
+    (UncExact | UncTracked, UncExact | UncTracked) =>
+      if sigma > 0.0 {
+        (UncTracked, "")
+      } else {
+        (UncExact, "")
+      }
+    _ => {
+      let (s0, r0) = b_combine_unc_state(
+        a.unc_state,
+        a.unc_reason,
+        b.unc_state,
+        b.unc_reason,
+      )
+      b_refine_state(s0, r0, sigma)
+    }
+  }
+}
+
+///|
+/// 一元结果状态快速路径。
+#inline
+fn b_state_single(m : Measure, sigma : Double) -> (UncState, String) {
+  match m.unc_state {
+    UncExact | UncTracked =>
+      if sigma > 0.0 {
+        (UncTracked, "")
+      } else {
+        (UncExact, "")
+      }
+    _ => b_refine_state(m.unc_state, m.unc_reason, sigma)
+  }
+}
+
+///|
+/// 覆盖状态(用于显式构造 Unknown/Excluded/Invalid 测试与未来后端)。
+pub fn measure_with_state(
+  m : Measure,
+  state : UncState,
+  reason : String,
+) -> Measure {
+  {
+    center_canonical: m.center_canonical,
+    sigma_canonical: m.sigma_canonical,
+    unit: m.unit.copy(),
+    sources: m.sources.copy(),
+    unc_state: state,
+    unc_reason: reason,
+  }
+}
+
+///|
+/// 显式构造带状态的测量量(source 仅在 sigma>0 时登记为误差源)。
+pub fn measure_make_state(
+  center : Double,
+  sigma : Double,
+  atoms : Array[UnitAtom],
+  source : String,
+  state : UncState,
+  reason : String,
+) -> Result[Measure, String] {
+  match measure_make(center, sigma, atoms, source) {
+    Err(e) => Err(e)
+    Ok(m) => Ok(measure_with_state(m, state, reason))
+  }
 }
 
 ///|
@@ -181,11 +372,18 @@ pub fn measure_make(
   if sigma_canonical > 0.0 {
     src[source] = sigma_canonical
   }
+  let state = if sigma_canonical > 0.0 {
+    UncTracked
+  } else {
+    UncExact
+  }
   Ok({
     center_canonical,
     sigma_canonical,
     unit: b_fold_if_dimensionless(b_normalize_atoms(atoms)),
     sources: src,
+    unc_state: state,
+    unc_reason: "",
   })
 }
 
@@ -276,11 +474,31 @@ pub fn b_add_sub(
   if !sigma.is_finite() {
     return Err("数值溢出:不确定度不是有限实数")
   }
+  let mut state = UncExact
+  let mut reason = ""
+  let ap = a.unc_state == UncExact || a.unc_state == UncTracked
+  let bp = b.unc_state == UncExact || b.unc_state == UncTracked
+  if ap && bp {
+    if sigma > 0.0 {
+      state = UncTracked
+    }
+  } else {
+    let (s0, r0) = b_combine_unc_state(
+      a.unc_state,
+      a.unc_reason,
+      b.unc_state,
+      b.unc_reason,
+    )
+    state = s0
+    reason = r0
+  }
   Ok({
     center_canonical: center,
     sigma_canonical: sigma,
     unit: b_fold_if_dimensionless(a.unit.copy()),
     sources: src,
+    unc_state: state,
+    unc_reason: reason,
   })
 }
 
@@ -305,6 +523,8 @@ pub fn m_neg(a : Measure) -> Measure {
     sigma_canonical: a.sigma_canonical,
     unit: b_fold_if_dimensionless(a.unit.copy()),
     sources: src,
+    unc_state: a.unc_state,
+    unc_reason: a.unc_reason,
   }
 }
 
@@ -327,11 +547,32 @@ pub fn m_mul(a : Measure, b : Measure) -> Measure {
     }
   }
   b_drop_zero_sources(src)
+  let sigma = b_sources_sigma(src)
+  let mut state = UncExact
+  let mut reason = ""
+  let ap = a.unc_state == UncExact || a.unc_state == UncTracked
+  let bp = b.unc_state == UncExact || b.unc_state == UncTracked
+  if ap && bp {
+    if sigma > 0.0 {
+      state = UncTracked
+    }
+  } else {
+    let (s0, r0) = b_combine_unc_state(
+      a.unc_state,
+      a.unc_reason,
+      b.unc_state,
+      b.unc_reason,
+    )
+    state = s0
+    reason = r0
+  }
   {
     center_canonical: center,
-    sigma_canonical: b_sources_sigma(src),
+    sigma_canonical: sigma,
     unit: b_fold_if_dimensionless(b_combine_atoms(a.unit, b.unit, 1)),
     sources: src,
+    unc_state: state,
+    unc_reason: reason,
   }
 }
 
@@ -368,11 +609,31 @@ pub fn m_div(a : Measure, b : Measure) -> Result[Measure, String] {
   if !sigma.is_finite() {
     return Err("数值溢出:不确定度不是有限实数")
   }
+  let mut state = UncExact
+  let mut reason = ""
+  let ap = a.unc_state == UncExact || a.unc_state == UncTracked
+  let bp = b.unc_state == UncExact || b.unc_state == UncTracked
+  if ap && bp {
+    if sigma > 0.0 {
+      state = UncTracked
+    }
+  } else {
+    let (s0, r0) = b_combine_unc_state(
+      a.unc_state,
+      a.unc_reason,
+      b.unc_state,
+      b.unc_reason,
+    )
+    state = s0
+    reason = r0
+  }
   Ok({
     center_canonical: center,
     sigma_canonical: sigma,
     unit: b_fold_if_dimensionless(b_combine_atoms(a.unit, b.unit, -1)),
     sources: src,
+    unc_state: state,
+    unc_reason: reason,
   })
 }
 
@@ -387,6 +648,8 @@ pub fn m_pow_int(a : Measure, n : Int32) -> Result[Measure, String] {
       sigma_canonical: 0.0,
       unit: [],
       sources: empty,
+      unc_state: UncExact,
+      unc_reason: "",
     })
   }
   let a0 = a.center_canonical
@@ -433,11 +696,23 @@ pub fn m_pow_int(a : Measure, n : Int32) -> Result[Measure, String] {
       unit.push({ name: at.name, power: p64.to_int(), })
     }
   }
+  let mut state = UncExact
+  let mut reason = ""
+  if a.unc_state == UncExact || a.unc_state == UncTracked {
+    if sigma > 0.0 {
+      state = UncTracked
+    }
+  } else {
+    state = a.unc_state
+    reason = a.unc_reason
+  }
   Ok({
     center_canonical: center,
     sigma_canonical: sigma,
     unit: b_fold_if_dimensionless(unit),
     sources: src,
+    unc_state: state,
+    unc_reason: reason,
   })
 }
 
@@ -536,11 +811,23 @@ pub fn m_sqrt(a : Measure) -> Result[Measure, String] {
     Err(e) => return Err(e)
     Ok(u) => u
   }
+  let mut state = UncExact
+  let mut reason = ""
+  if a.unc_state == UncExact || a.unc_state == UncTracked {
+    if sigma > 0.0 {
+      state = UncTracked
+    }
+  } else {
+    state = a.unc_state
+    reason = a.unc_reason
+  }
   Ok({
     center_canonical: center,
     sigma_canonical: sigma,
     unit: b_fold_if_dimensionless(unit),
     sources: src,
+    unc_state: state,
+    unc_reason: reason,
   })
 }
 
@@ -572,11 +859,23 @@ pub fn m_sin(a : Measure) -> Result[Measure, String] {
   if !sigma.is_finite() {
     return Err("数值溢出:不确定度不是有限实数")
   }
+  let mut state = UncExact
+  let mut reason = ""
+  if a.unc_state == UncExact || a.unc_state == UncTracked {
+    if sigma > 0.0 {
+      state = UncTracked
+    }
+  } else {
+    state = a.unc_state
+    reason = a.unc_reason
+  }
   Ok({
     center_canonical: center,
     sigma_canonical: sigma,
     unit: [],
     sources: src,
+    unc_state: state,
+    unc_reason: reason,
   })
 }
 
@@ -608,11 +907,23 @@ pub fn m_cos(a : Measure) -> Result[Measure, String] {
   if !sigma.is_finite() {
     return Err("数值溢出:不确定度不是有限实数")
   }
+  let mut state = UncExact
+  let mut reason = ""
+  if a.unc_state == UncExact || a.unc_state == UncTracked {
+    if sigma > 0.0 {
+      state = UncTracked
+    }
+  } else {
+    state = a.unc_state
+    reason = a.unc_reason
+  }
   Ok({
     center_canonical: center,
     sigma_canonical: sigma,
     unit: [],
     sources: src,
+    unc_state: state,
+    unc_reason: reason,
   })
 }
 
@@ -650,7 +961,9 @@ pub fn m_convert(
     center_canonical: m.center_canonical,
     sigma_canonical: m.sigma_canonical,
     unit: b_fold_if_dimensionless(b_normalize_atoms(target)),
-    sources: m.sources.copy(),
+    sources: m.sources,
+    unc_state: m.unc_state,
+    unc_reason: m.unc_reason,
   })
 }
 
@@ -722,11 +1035,23 @@ fn m_unary_dimless(
   if !d_finite(sigma) {
     return Err("数值溢出:\{fname} 的不确定度不是有限实数")
   }
+  let mut state = UncExact
+  let mut reason = ""
+  if m.unc_state == UncExact || m.unc_state == UncTracked {
+    if sigma > 0.0 {
+      state = UncTracked
+    }
+  } else {
+    state = m.unc_state
+    reason = m.unc_reason
+  }
   Ok({
     center_canonical: center,
     sigma_canonical: sigma,
     unit: [],
     sources: src,
+    unc_state: state,
+    unc_reason: reason,
   })
 }
 
@@ -742,11 +1067,14 @@ pub fn m_abs(m : Measure) -> Result[Measure, String] {
       )
     }
     let empty : Map[String, Double] = Map([])
+    let (state0, reason0) = b_state_single(m, 0.0)
     return Ok({
       center_canonical: 0.0,
       sigma_canonical: 0.0,
       unit: m.unit.copy(),
       sources: empty,
+      unc_state: state0,
+      unc_reason: reason0,
     })
   }
   let sign = if x > 0.0 { 1.0 } else { -1.0 }
@@ -765,11 +1093,23 @@ pub fn m_abs(m : Measure) -> Result[Measure, String] {
   if !d_finite(sigma) {
     return Err("数值溢出:abs 的不确定度不是有限实数")
   }
+  let mut state = UncExact
+  let mut reason = ""
+  if m.unc_state == UncExact || m.unc_state == UncTracked {
+    if sigma > 0.0 {
+      state = UncTracked
+    }
+  } else {
+    state = m.unc_state
+    reason = m.unc_reason
+  }
   Ok({
     center_canonical: center,
     sigma_canonical: sigma,
     unit: m.unit.copy(),
     sources: src,
+    unc_state: state,
+    unc_reason: reason,
   })
 }
 
@@ -843,12 +1183,8 @@ pub fn m_asin(m : Measure) -> Result[Measure, String] {
       )
     }
     let empty : Map[String, Double] = Map([])
-    return Ok({
-      center_canonical: center,
-      sigma_canonical: 0.0,
-      unit: [],
-      sources: empty,
-    })
+    let (state, reason) = b_state_single(m, 0.0)
+    return Ok(b_measure_new(center, 0.0, [], empty, state, reason))
   }
   let deriv = 1.0 / d_sqrt(1.0 - x * x)
   m_unary_dimless(m, "asin", center, deriv)
@@ -873,12 +1209,8 @@ pub fn m_acos(m : Measure) -> Result[Measure, String] {
       )
     }
     let empty : Map[String, Double] = Map([])
-    return Ok({
-      center_canonical: center,
-      sigma_canonical: 0.0,
-      unit: [],
-      sources: empty,
-    })
+    let (state, reason) = b_state_single(m, 0.0)
+    return Ok(b_measure_new(center, 0.0, [], empty, state, reason))
   }
   let deriv = -1.0 / d_sqrt(1.0 - x * x)
   m_unary_dimless(m, "acos", center, deriv)
@@ -909,4 +1241,92 @@ pub fn m_sources_fingerprint(m : Measure) -> String {
   }
   keys.sort()
   keys.join("|")
+}
+///|
+/// 去除不确定度的精确副本:保留显示单位,中心值不变,sigma=0/无来源/Exact。
+/// 供内省 val[x] 使用,不产生新误差源。
+pub fn m_val_exact(m : Measure) -> Measure {
+  b_measure_new(
+    m.center_canonical,
+    0.0,
+    m.unit.copy(),
+    Map([]),
+    UncExact,
+    "",
+  )
+}
+
+///|
+/// 标准不确定度作为独立精确量(保留物理单位,不再附带新的不确定度)。
+pub fn m_unc_exact(m : Measure) -> Measure {
+  b_measure_new(
+    m.sigma_canonical,
+    0.0,
+    m.unit.copy(),
+    Map([]),
+    UncExact,
+    "",
+  )
+}
+
+///|
+/// 由规范单位中心值 + 显示单位构造精确量(用于 cov/来源贡献等内省结果)。
+pub fn m_exact_canonical(
+  center_canonical : Double,
+  atoms : Array[UnitAtom],
+) -> Result[Measure, String] {
+  if !center_canonical.is_finite() {
+    return Err("数值溢出:结果不是有限实数")
+  }
+  let folded = b_fold_if_dimensionless(b_normalize_atoms(atoms))
+  match unit_factor(folded) {
+    Err(e) => Err(e)
+    Ok(f) =>
+      if !(f.is_finite() && f > 0.0) {
+        Err("单位换算倍率无效")
+      } else {
+        Ok(
+          b_measure_new(
+            center_canonical,
+            0.0,
+            folded,
+            Map([]),
+            UncExact,
+            "",
+          ),
+        )
+      }
+  }
+}
+///|
+/// 由规范中心值、显示单位与来源贡献表直接构造测量量(用于梯形积分等
+/// 线性组合的 O(n) 累加;不复制中间 Map,不丢来源协方差)。
+pub fn m_make_canonical(
+  center_canonical : Double,
+  atoms : Array[UnitAtom],
+  sources : Map[String, Double],
+) -> Result[Measure, String] {
+  if !center_canonical.is_finite() {
+    return Err("数值溢出:结果不是有限实数")
+  }
+  let folded = b_fold_if_dimensionless(b_normalize_atoms(atoms))
+  match unit_factor(folded) {
+    Err(e) => Err(e)
+    Ok(f) =>
+      if !(f.is_finite() && f > 0.0) {
+        Err("单位换算倍率无效")
+      } else {
+        b_drop_zero_sources(sources)
+        let sigma = b_sources_sigma(sources)
+        if !sigma.is_finite() {
+          return Err("数值溢出:不确定度不是有限实数")
+        }
+        let (state, reason) = if sigma > 0.0 {
+          (UncTracked, "")
+        } else {
+          (UncExact, "")
+        }
+        Ok(b_measure_new(center_canonical, sigma, folded, sources, state, reason))
+      }
+  }
 }

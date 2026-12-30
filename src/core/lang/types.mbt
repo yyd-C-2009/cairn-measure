@@ -27,6 +27,16 @@ pub(all) enum Value {
   VVar(VarInfo)
   // ---- R2.1 追加:ref["名"] 的表达式句柄(见 types.mbt) ----
   VRef(RefHandle)
+  // ---- R4.0 数据对象:Dict 与 String 基础值 ----
+  VDict(DictData)
+  VString(String)
+}
+
+///|
+/// R4.0 Dict 键值容器:entries 按构造顺序保存唯一的字符串键。
+/// 值保留完整 Value(含测量量单位与来源);结构不可变,不含宿主引用或循环。
+pub(all) struct DictData {
+  entries : Array[(String, Value)]
 }
 
 ///|

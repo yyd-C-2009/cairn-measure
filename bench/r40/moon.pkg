@@ -1,0 +1,6 @@
+pkgtype(kind: "executable")
+
+import {
+  "yangyiding/cairn-measure/src/core/protocol",
+  "moonbitlang/core/bench",
+}

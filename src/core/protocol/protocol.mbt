@@ -86,7 +86,7 @@ fn run_failure_response(
 fn cell_result_to_json(r : CellResult) -> @json.Json {
   let kind = value_kind(r.value)
   match r.value {
-    VInt(_) | VReal(_) | VBool(_) =>
+    VInt(_) | VReal(_) | VBool(_) | VString(_) =>
       jobj([
         ("id", jstr(r.id)),
         ("kind", jstr(kind)),
@@ -566,6 +566,65 @@ fn r21_build_run_options(
 }
 
 ///|
+/// R4.0 求值上下文可选字段:docId(字符串)与 propagation(字符串或字符串数组)。
+/// 未知方法名返回 file 级错误;已知但未实现的方法交由 run 入口给出 unsupported 诊断。
+fn r40_read_eval_options(
+  req : Map[String, @json.Json],
+) -> Result[EvalOptions, String] {
+  let def = r40_default_eval_options()
+  let doc_id = match req.get("docId") {
+    None | Some(@json.Json::Null) => ""
+    Some(@json.Json::String(s)) => s
+    Some(_) => return Err("字段 docId 必须是字符串")
+  }
+  let propagation = match req.get("propagation") {
+    None | Some(@json.Json::Null) => def.propagation
+    Some(@json.Json::String(s)) =>
+      match r40_parse_propagation_method(s) {
+        Some(m) =>
+          {
+            methods: [m],
+            max_sources: def.propagation.max_sources,
+            sample_count: def.propagation.sample_count,
+            budget: def.propagation.budget,
+            taylor_order: def.propagation.taylor_order,
+          }
+        None => return Err("未知的传播方法「" + s + "」")
+      }
+    Some(@json.Json::Array(items)) => {
+      if items.length() == 0 {
+        return Err("字段 propagation 数组不能为空")
+      }
+      let methods : Array[PropagationMethod] = []
+      for it in items {
+        match it {
+          @json.Json::String(s) =>
+            match r40_parse_propagation_method(s) {
+              Some(m) => methods.push(m)
+              None => return Err("未知的传播方法「" + s + "」")
+            }
+          _ => return Err("字段 propagation 数组元素必须是字符串")
+        }
+      }
+      {
+        methods,
+        max_sources: def.propagation.max_sources,
+        sample_count: def.propagation.sample_count,
+        budget: def.propagation.budget,
+        taylor_order: def.propagation.taylor_order,
+      }
+    }
+    Some(_) => return Err("字段 propagation 必须是字符串或字符串数组")
+  }
+  Ok({
+    doc_id,
+    propagation,
+    reliability_limit: def.reliability_limit,
+    max_operations: def.max_operations,
+  })
+}
+
+///|
 fn handle_run(req : Map[String, @json.Json]) -> String {
   match language_error(req, true) {
     Some(d) => run_failure_response([], [d])
@@ -586,22 +645,32 @@ fn handle_run(req : Map[String, @json.Json]) -> String {
                   "R2.1 可选字段 labels/overlays/curveZoom 形状见 docs/R2.1-CONTRACT.md §7",
                 ),
               ])
-            Ok(opts) => {
-              let outcome = run_cells_ext(cells, opts)
-              let results = outcome.results.map(fn(r) { cell_result_to_json(r) })
-              if outcome.errors.length() == 0 {
-                let fields : Array[(String, @json.Json)] = [
-                  ("ok", jbool(true)),
-                  ("results", @json.Json::array(results)),
-                ]
-                if outcome.labels.length() > 0 {
-                  fields.push(("labels", r21_labels_to_json(outcome.labels)))
+            Ok(opts) =>
+              match r40_read_eval_options(req) {
+                Err(msg) =>
+                  run_failure_response([], [
+                    file_diag(
+                      msg,
+                      "propagation 可选值:linear_covariance|taylor|monte_carlo|interval|affine",
+                    ),
+                  ])
+                Ok(eval_opts) => {
+                  let outcome = run_cells_with_eval_options(cells, opts, eval_opts)
+                  let results = outcome.results.map(fn(r) { cell_result_to_json(r) })
+                  if outcome.errors.length() == 0 {
+                    let fields : Array[(String, @json.Json)] = [
+                      ("ok", jbool(true)),
+                      ("results", @json.Json::array(results)),
+                    ]
+                    if outcome.labels.length() > 0 {
+                      fields.push(("labels", r21_labels_to_json(outcome.labels)))
+                    }
+                    jobj(fields).stringify()
+                  } else {
+                    run_failure_response(results, outcome.errors)
+                  }
                 }
-                jobj(fields).stringify()
-              } else {
-                run_failure_response(results, outcome.errors)
               }
-            }
           }
       }
   }

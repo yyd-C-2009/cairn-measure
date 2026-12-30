@@ -274,35 +274,18 @@ fn r2c_math_measure(
   m : Measure,
   span : Span,
 ) -> Result[Value, Diagnostic] {
-  let r : Result[Measure, String] = match op {
-    MathSqrt => m_sqrt(m)
-    MathSin => m_sin(m)
-    MathCos => m_cos(m)
-    MathTan => m_tan(m)
-    MathAsin => m_asin(m)
-    MathAcos => m_acos(m)
-    MathAtan => m_atan(m)
-    MathLn => m_ln(m)
-    MathExp => m_exp(m)
-    MathAbs => m_abs(m)
-    MathMin | MathMax => Err("未知的数学函数 \{math_op_name(op)}")
-  }
-  match r {
-    Ok(m2) => Ok(VMeasure(m2))
-    Err(s) =>
+  match op {
+    MathMin | MathMax =>
       Err(
         ctx_diag(
           ctx,
-          r2c_math_err_code(s),
+          "params",
           span,
-          s,
-          if s.contains("定义域") {
-            "检查参数定义域与不确定度；不可导点不会悄悄丢误差"
-          } else {
-            ""
-          },
+          "未知的数学函数 \{math_op_name(op)}",
+          "",
         ),
       )
+    _ => r40_math_measure(ctx, math_op_name(op), m, span)
   }
 }
 

@@ -1001,7 +1001,7 @@ fn r2_eval_column_values(
           Ok(cells)
         }
         VTable(_) | VChart(_) | VFormula(_) | VSolution(_) | VVar(_) | VArray(_) |
-        VRef(_) => {
+        VRef(_) | VDict(_) | VString(_) => {
           let _ = ()
           Err(
             {

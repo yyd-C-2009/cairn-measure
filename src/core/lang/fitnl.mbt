@@ -1176,6 +1176,8 @@ fn fit_run_dim_inference(
     depth: ctx.depth,
     path: ctx.path,
     r21: ctx.r21,
+    doc_id: ctx.doc_id,
+    propagation: ctx.propagation,
   }
   let inf = match r2c_infer_dims(
     ictx, scope, var_names, [(model.body, y_expr)], extra,
