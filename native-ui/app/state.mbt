@@ -293,13 +293,8 @@ fn candidate_batch_paths() -> Array[String] {
   let cwd = @sys.current_dir()
   for base in [cwd, cwd + "\\.."] {
     for profile in ["debug", "release"] {
-      // 根模块命名空间 yyd-C-2009/cairn-measure 的新产物路径；旧 src 路径保留兼容
-      out.push(
-        base +
-        "\\_build\\native\\" +
-        profile +
-        "\\build\\yyd-C-2009\\cairn-measure\\batch\\batch.exe",
-      )
+      // 根仓库产物路径：命名空间改名（yyd-C-2009/cairn-measure）后源码目录仍为
+      // src/batch，构建产物落 build\src\batch；随包分发时另有 exe_dir\batch.exe 探测
       out.push(base + "\\_build\\native\\" + profile + "\\build\\src\\batch\\batch.exe")
     }
   }
@@ -490,13 +485,14 @@ fn apply_response_text(ctx : AppCtx, gen : Int, text : String) -> Unit {
     }
     Ok(out) => {
       ctx.last_raw = out.result_raw
-      ctx.banner_s.set(
-        if out.file_errors.length() > 0 {
-          out.file_errors.map(fn(e) { format_cell_error(e) }).join("\n")
-        } else {
-          ""
-        },
-      )
+      // 计算响应只清「计算相关」横幅：打开/保存失败等持久性提示不被一次
+      // 成功的重算冲掉（验收 D 实测：响应落在保存失败与 dump 之间会清掉横幅）。
+      let cur_banner = ctx.banner_s.get()
+      if out.file_errors.length() > 0 {
+        ctx.banner_s.set(out.file_errors.map(fn(e) { format_cell_error(e) }).join("\n"))
+      } else if cur_banner == "" || cur_banner.has_prefix("计算") {
+        ctx.banner_s.set("")
+      }
       let mut n_ok = 0
       let mut n_err = 0
       for c in ctx.doc.cells {
