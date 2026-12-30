@@ -1,0 +1,6 @@
+pkgtype(kind: "executable")
+
+import {
+  "yyd-C-2009/cairn-measure/src/core/protocol",
+  "moonbitlang/core/bench",
+}
