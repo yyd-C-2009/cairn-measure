@@ -406,7 +406,7 @@ fn r2_pred_keep(
       ctx.depth += 1
       let r = match def.body {
         SExpr(body) => r2_pred_expr(ctx, body, s)
-        SAssign(_, _, _) | SDef(_) | SDecl(_, _, _) =>
+        SAssign(_, _, _) | SDef(_) | SDecl(_, _, _) | SFor(_) =>
           Err(
             ctx_diag(
               ctx,

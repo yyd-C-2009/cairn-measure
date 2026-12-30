@@ -102,12 +102,22 @@ priv struct FuncDecl {
 }
 
 ///|
+/// R4.2 for 语句节点:循环变量、迭代对象、语句体与源码位置。
+priv struct ForStmt {
+  variable : String
+  iterable : Expr
+  body : Array[Stmt]
+  span : Span
+}
+
+///|
 /// 语句。
 priv enum Stmt {
   SAssign(String, Expr, Span) // name = expr(位置指向名称)
   SDef(FuncDecl) // name[params] := body
   SDecl(String, Array[UnitAtom]?, Span) // var x / var d @m
   SExpr(Expr)
+  SFor(ForStmt) // R4.2: for (变量 in 可迭代对象) { 语句列表 }
 }
 
 ///|

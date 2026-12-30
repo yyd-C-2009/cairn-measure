@@ -1214,6 +1214,9 @@ fn fit_run_dim_inference(
     callables: ctx.callables,
     call_ids: ctx.call_ids.copy(),
     pure_depth: ctx.pure_depth,
+    loop_iters: ctx.loop_iters,
+    for_depth: ctx.for_depth,
+    loop_vars: ctx.loop_vars.copy(),
   }
   let inf = match r2c_infer_dims(
     ictx, scope, var_names, [(model.body, y_expr)], extra,

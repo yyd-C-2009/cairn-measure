@@ -165,6 +165,12 @@ fn r21_scan_stmt(stmt : Stmt, refs : Array[String], labels : Array[String]) -> U
     SDef(dec) => r21_scan_stmt(dec.body, refs, labels)
     SDecl(_, _, _) => ()
     SExpr(e) => r21_scan_expr(e, refs, labels)
+    SFor(fs) => {
+      r21_scan_expr(fs.iterable, refs, labels)
+      for st in fs.body {
+        r21_scan_stmt(st, refs, labels)
+      }
+    }
   }
 }
 

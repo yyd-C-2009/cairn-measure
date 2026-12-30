@@ -95,7 +95,7 @@ fn ascii_eq_ci(a : String, b : String) -> Bool {
 }
 
 ///|
-/// R2 保留字(按完整词、区分大小写):true/false/in/and/or/xor/not/var。
+/// R2 保留字(按完整词、区分大小写):true/false/in/and/or/xor/not/var/for。
 fn is_r2_keyword(s : String) -> Bool {
   s == "true" ||
   s == "false" ||
@@ -104,7 +104,8 @@ fn is_r2_keyword(s : String) -> Bool {
   s == "or" ||
   s == "xor" ||
   s == "not" ||
-  s == "var"
+  s == "var" ||
+  s == "for"
 }
 
 ///|
@@ -262,6 +263,9 @@ fn parse_stmt(p : PSt) -> Result[Stmt, Diagnostic] {
   match t.tok {
     TIdent(name, marker) => {
       let t2 = p_peek2(p)
+      if !marker && name == "for" && t2.tok is TLPar {
+        return parse_for_stmt(p)
+      }
       if !marker && name == "var" {
         match t2.tok {
           TIdent(_, _) => return parse_decl(p)
@@ -342,6 +346,280 @@ fn parse_expr_stmt(p : PSt) -> Result[Stmt, Diagnostic] {
   match parse_expr(p) {
     Err(d) => Err(d)
     Ok(e) => Ok(SExpr(e))
+  }
+}
+
+///|
+/// 循环体内换行是否仍属于同一条语句(前一行以未完成运算符结尾,
+/// 或下一行以二元运算符/循环体左花括号开始)。
+fn p_for_line_continues(prev : Token, next : Token) -> Bool {
+  match prev.tok {
+    TPlus | TMinus | TStar | TSlash | TCaret | TEq | TEqEq | TColonEq | TComma |
+    TDotDot | TArrow | TPm | TLess | TLessEq | TGreater | TGreaterEq | TBangEq |
+    TAmpAmp | TBarBar | TDollar | TAt | TAbsOpen => true
+    TIdent(n, m) if !m =>
+      n == "and" ||
+      n == "or" ||
+      n == "xor" ||
+      n == "in" ||
+      n == "not"
+    _ =>
+      match next.tok {
+        TPlus | TStar | TSlash | TCaret | TEqEq | TLess | TLessEq | TGreater |
+        TGreaterEq | TBangEq | TAmpAmp | TBarBar | TArrow | TBraceL => true
+        TIdent(n, m) if !m => n == "and" || n == "or" || n == "xor"
+        _ => false
+      }
+  }
+}
+
+///|
+/// 把循环体的一段 token 解析为一条语句(保持原行列位置与测量节点序号)。
+fn p_push_body_slice(
+  p : PSt,
+  stmts : Array[Stmt],
+  start : Int32,
+  end : Int32,
+) -> Result[Unit, Diagnostic] {
+  if end <= start {
+    return Ok(())
+  }
+  let toks : Array[Token] = []
+  for i in start..<end {
+    toks.push(p.toks[i])
+  }
+  let last = p.toks[end - 1]
+  toks.push({
+    tok: TEof,
+    line: last.line,
+    col_start: last.col_end,
+    col_end: last.col_end,
+    gap: false,
+    u_start: last.u_end,
+    u_end: last.u_end,
+  })
+  let sub : PSt = {
+    toks,
+    pos: 0,
+    cell: p.cell,
+    src: p.src,
+    measure_node: p.measure_node,
+    eq_ctx: false,
+    abs_pending: 0,
+    abs_skip: -1,
+    abs_tries: 48,
+    in_ctx: 0,
+  }
+  match parse_stmt(sub) {
+    Err(d) => Err(d)
+    Ok(st) => {
+      p.measure_node = sub.measure_node
+      let leftover = p_peek(sub)
+      if !(leftover.tok is TEof) {
+        return Err(
+          p_diag_tok(
+            p,
+            "syntax",
+            leftover,
+            "循环体内语句后有多余内容",
+            "循环体内的语句用换行或 ; 分隔",
+          ),
+        )
+      }
+      match st {
+        SDef(_) =>
+          Err(
+            p_diag_tok(
+              p,
+              "syntax",
+              p.toks[start],
+              "定义只能出现在顶层",
+              "循环体内只允许赋值、var 声明、表达式和嵌套 for",
+            ),
+          )
+        _ => {
+          stmts.push(st)
+          Ok(())
+        }
+      }
+    }
+  }
+}
+
+///|
+/// 解析 for 循环体的令牌区间,按顶层换行或分号拆分语句,直到匹配的 }。
+fn parse_for_body(p : PSt) -> Result[(Array[Stmt], Token), Diagnostic] {
+  let stmts : Array[Stmt] = []
+  let n = p.toks.length()
+  let mut i = p.pos
+  let mut start = i
+  let mut depth : Int32 = 0
+  while i < n {
+    let t = p.toks[i]
+    match t.tok {
+      TEof =>
+        return Err(
+          p_diag_tok(p, "syntax", t, "for 循环体缺少 }", "在语句列表后补上 }"),
+        )
+      TSemicolon if depth == 0 => {
+        match p_push_body_slice(p, stmts, start, i) {
+          Err(d) => return Err(d)
+          Ok(_) => ()
+        }
+        i += 1
+        start = i
+        continue
+      }
+      TBraceR =>
+        if depth == 0 {
+          match p_push_body_slice(p, stmts, start, i) {
+            Err(d) => return Err(d)
+            Ok(_) => ()
+          }
+          p.pos = i + 1
+          return Ok((stmts, t))
+        } else {
+          depth -= 1
+          i += 1
+          continue
+        }
+      TLPar | TLBrk | TBraceL => {
+        depth += 1
+        i += 1
+        continue
+      }
+      TRPar | TRBrk => {
+        if depth > 0 {
+          depth -= 1
+        }
+        i += 1
+        continue
+      }
+      _ => ()
+    }
+    if depth == 0 &&
+      i > start &&
+      t.line > p.toks[i - 1].line &&
+      !p_for_line_continues(p.toks[i - 1], t) {
+      match p_push_body_slice(p, stmts, start, i) {
+        Err(d) => return Err(d)
+        Ok(_) => ()
+      }
+      start = i
+    }
+    i += 1
+  }
+  Err(
+    p_diag_tok(
+      p,
+      "syntax",
+      p.toks[n - 1],
+      "for 循环体缺少 }",
+      "在语句列表后补上 }",
+    ),
+  )
+}
+
+///|
+/// for (变量 in 可迭代对象) { 语句列表 }。
+fn parse_for_stmt(p : PSt) -> Result[Stmt, Diagnostic] {
+  let ft = p_next(p) // for
+  let lp = p_next(p)
+  if !(lp.tok is TLPar) {
+    return Err(
+      p_diag_tok(
+        p,
+        "syntax",
+        lp,
+        "for 后需要 (",
+        "写法:for (i in 1..10) { s = s + i }",
+      ),
+    )
+  }
+  let vt = p_next(p)
+  let vname = match vt.tok {
+    TIdent(n, marker) => {
+      if marker {
+        return Err(
+          p_diag_tok(p, "syntax", vt, "循环变量不能带形参标记", ""),
+        )
+      }
+      match reserved_def_error(p, vt, n) {
+        Some(d) => return Err(d)
+        None => ()
+      }
+      n
+    }
+    _ =>
+      return Err(
+        p_diag_tok(
+          p,
+          "syntax",
+          vt,
+          "for 后需要循环变量名",
+          "写法:for (i in 1..10) { s = s + i }",
+        ),
+      )
+  }
+  let it = p_next(p)
+  let is_in = match it.tok {
+    TIdent(n, marker) => !marker && n == "in"
+    _ => false
+  }
+  if !is_in {
+    return Err(
+      p_diag_tok(
+        p,
+        "syntax",
+        it,
+        "for 头部需要 in",
+        "写法:for (i in 1..10) { s = s + i }",
+      ),
+    )
+  }
+  let iterable = match parse_expr(p) {
+    Err(d) => return Err(d)
+    Ok(e) => e
+  }
+  let rp = p_next(p)
+  if !(rp.tok is TRPar) {
+    return Err(
+      p_diag_tok(
+        p,
+        "syntax",
+        rp,
+        "for 头部缺少 )",
+        "写法:for (i in 1..10) { s = s + i }",
+      ),
+    )
+  }
+  let lb = p_next(p)
+  if !(lb.tok is TBraceL) {
+    return Err(
+      p_diag_tok(
+        p,
+        "syntax",
+        lb,
+        "for 头部后需要 {",
+        "写法:for (i in 1..10) { s = s + i }",
+      ),
+    )
+  }
+  match parse_for_body(p) {
+    Err(d) => Err(d)
+    Ok((body, close_tok)) =>
+      Ok(
+        SFor({
+          variable: vname,
+          iterable,
+          body,
+          span: {
+            line: ft.line,
+            col_start: ft.col_start,
+            col_end: close_tok.col_end,
+          },
+        }),
+      )
   }
 }
 

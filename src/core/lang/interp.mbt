@@ -20,6 +20,9 @@ priv struct Ctx {
   callables : R41FuncStore // R4.1:本次 run 共享的函数对象表
   call_ids : Array[CallableId] // R4.1:当前函数调用栈(按稳定身份检测环)
   mut pure_depth : Int32 // R4.1:纯函数/约束谓词执行深度
+  mut loop_iters : Int32 // R4.2:当前顶层 for 求值已消耗的迭代预算(嵌套共享)
+  mut for_depth : Int32 // R4.2:当前 for 嵌套深度(测量源轮次隔离)
+  loop_vars : Array[String] // R4.2:活动循环变量(只读绑定)
 }
 
 ///|
@@ -399,6 +402,9 @@ fn r40_run_cells_impl(
           callables,
           call_ids: [],
           pure_depth: 0,
+          loop_iters: 0,
+          for_depth: 0,
+          loop_vars: [],
         }
         match exec_stmt(ctx, stmt) {
           Ok(v) => {
@@ -551,6 +557,7 @@ fn exec_stmt(ctx : Ctx, stmt : Stmt) -> Result[Value, Diagnostic] {
         SExpr(_) => ()
         SDef(_) => ()
         SDecl(_, _, _) => ()
+        SFor(_) => ()
       }
       let def : FormulaDef = { name, params, outputs, body, }
       ctx.formulas[name] = def
@@ -607,6 +614,7 @@ fn exec_stmt(ctx : Ctx, stmt : Stmt) -> Result[Value, Diagnostic] {
         _ => eval_expr(ctx, e, empty_scope())
       }
     }
+    SFor(fs) => eval_for_stmt(ctx, fs)
   }
 }
 
@@ -656,6 +664,16 @@ fn eval_body_stmt(
       }
     SDecl(_, _, _) => Ok((VInt(0L), [])) // 解析层已禁止,不会到达
     SDef(_) => Ok((VInt(0L), [])) // 解析层已禁止,不会到达
+    SFor(fs) =>
+      Err(
+        ctx_diag(
+          ctx,
+          "params",
+          fs.span,
+          "公式体不支持 for 语句",
+          "for 是语句级控制流,函数仍然只承担纯计算",
+        ),
+      )
   }
 }
 
@@ -677,7 +695,9 @@ fn eval_expr(
       // 测量量源标识:doc/内容前缀 + cellid:L<行>:n<节点序号>;公式内/迭代中追加调用路径
       let local_base = "\{ctx.cell}:L\{span.line}:n\{_node}"
       let base = r40_source_id(ctx.doc_id, local_base)
-      let src = if ctx.depth > 0 || ctx.indexes.length() > 0 {
+      let src = if ctx.depth > 0 ||
+        ctx.indexes.length() > 0 ||
+        ctx.for_depth > 0 {
         let b = StringBuilder()
         b.write_string(base)
         for nm in ctx.path {
@@ -2720,6 +2740,8 @@ fn poly_call(
             Err(ctx_diag(ctx, "solve", span, "方程中出现非法结构", ""))
           SDecl(_, _, _) =>
             Err(ctx_diag(ctx, "solve", span, "方程中出现非法结构", ""))
+          SFor(_) =>
+            Err(ctx_diag(ctx, "solve", span, "方程中不能使用 for 语句", ""))
         }
         ctx.depth -= 1
         let _ = ctx.path.pop()
@@ -2871,4 +2893,302 @@ fn sort_doubles(a : Array[Double]) -> Array[Double] {
     out[j + 1] = key
   }
   out
+}
+
+///|
+/// R4.2:循环体内赋值沿用声明量纲约束,但只更新当前可见绑定;
+/// 不存在的名称在当前轮局部环境新建,由调用方在轮次结束时清理。
+fn loop_assign_stmt(
+  ctx : Ctx,
+  name : String,
+  e : Expr,
+  name_span : Span,
+  created : Array[String],
+) -> Result[Value, Diagnostic] {
+  if ctx.loop_vars.contains(name) {
+    return Err(
+      ctx_diag(
+        ctx,
+        "params",
+        name_span,
+        "不能修改循环变量 \{name}",
+        "循环变量在循环体内只读;把累加结果写到循环外的变量",
+      ),
+    )
+  }
+  let v = match eval_expr(ctx, e, empty_scope()) {
+    Err(d) => return Err(d)
+    Ok(v) => v
+  }
+  let stored : Value = match ctx.env.get("$decl$\{name}") {
+    Some(VVar(info)) =>
+      if info.unit.length() > 0 {
+        match v {
+          VMeasure(m) => {
+            let dk = match unit_dim_key(m.unit) {
+              Err(s) =>
+                return Err(
+                  ctx_diag(ctx, "dimension", span_of(e), s, ""),
+                )
+              Ok(k) => k
+            }
+            if dk != info.dim_key {
+              return Err(
+                ctx_diag(
+                  ctx,
+                  "dimension",
+                  span_of(e),
+                  "\{name} 已声明为 \{info.unit_text},赋值量纲必须一致(收到 \{b_unit_label(m.unit)})",
+                  "可换算单位(如 300 cm → 3 m),不能改变量纲",
+                ),
+              )
+            }
+            match r40_measure_convert(ctx, m, info.unit, span_of(e)) {
+              Ok(m2) => VMeasure(m2)
+              Err(s) =>
+                return Err(
+                  ctx_diag(
+                    ctx,
+                    r40_measure_err_code(s),
+                    span_of(e),
+                    s,
+                    "",
+                  ),
+                )
+            }
+          }
+          VInt(_) | VReal(_) =>
+            return Err(
+              ctx_diag(
+                ctx,
+                "dimension",
+                span_of(e),
+                "\{name} 已声明为 \{info.unit_text},赋值需要相同量纲",
+                "试试 3 \{info.unit_text}",
+              ),
+            )
+          other =>
+            return Err(
+              ctx_diag(
+                ctx,
+                "params",
+                span_of(e),
+                "\{name} 已声明为 \{info.unit_text},不能赋 \{describe_value_kind(other)}",
+                "",
+              ),
+            )
+        }
+      } else {
+        v
+      }
+    _ => v
+  }
+  let existed = ctx.env.contains(name)
+  ctx.env[name] = stored
+  if !existed {
+    created.push(name)
+  } else if !created.contains(name) {
+    // 外层已有变量:与顶层赋值一致,后写覆盖同名公式
+    let _ = ctx.formulas.remove(name)
+  }
+  Ok(stored)
+}
+
+///|
+/// R4.2:循环体内 var 声明进入当前轮局部环境,并在轮次结束时清理。
+fn loop_decl_stmt(
+  ctx : Ctx,
+  name : String,
+  unit : Array[UnitAtom]?,
+  span : Span,
+  created : Array[String],
+) -> Result[Value, Diagnostic] {
+  if ctx.env.get(name) is Some(_) {
+    return Err(
+      ctx_diag(
+        ctx,
+        "params",
+        span,
+        "名称 \{name} 已定义,不能重复声明",
+        "循环体内声明属于本轮局部作用域,不能与可见名称重名",
+      ),
+    )
+  }
+  let atoms : Array[UnitAtom] = match unit {
+    Some(a) => a
+    None => []
+  }
+  let dk = match unit_dim_key(atoms) {
+    Err(s) => return Err(ctx_diag(ctx, "dimension", span, s, ""))
+    Ok(k) => k
+  }
+  let info : VarInfo = {
+    name,
+    unit: atoms,
+    unit_text: unit_display(atoms),
+    dim_key: dk,
+  }
+  ctx.env[name] = VVar(info)
+  ctx.env["$decl$\{name}"] = VVar(info)
+  created.push(name)
+  created.push("$decl$\{name}")
+  Ok(VVar(info))
+}
+
+///|
+/// R4.2:循环体语句执行。SExpr 只求表达式,不触发旧回写公式写入外部变量。
+fn exec_for_body_stmt(
+  ctx : Ctx,
+  stmt : Stmt,
+  created : Array[String],
+) -> Result[Value, Diagnostic] {
+  match stmt {
+    SAssign(name, e, span) => loop_assign_stmt(ctx, name, e, span, created)
+    SDecl(name, unit, span) => loop_decl_stmt(ctx, name, unit, span, created)
+    SExpr(e) => eval_expr(ctx, e, empty_scope())
+    SFor(fs) => eval_for_stmt(ctx, fs)
+    SDef(dec) =>
+      Err(
+        ctx_diag(
+          ctx,
+          "syntax",
+          dec.span,
+          "定义只能出现在顶层",
+          "循环体内只允许赋值、var 声明、表达式和嵌套 for",
+        ),
+      )
+  }
+}
+
+///|
+/// R4.2:for 迭代对象求值一次并快照:范围、VArray、VSeq、VIter。
+/// 遍历顺序与输入序列一致;不引入新的数组类型。
+fn for_iterable_values(
+  ctx : Ctx,
+  iterable : Expr,
+) -> Result[Array[Value], Diagnostic] {
+  let scope = empty_scope()
+  match strip_group(iterable) {
+    ERange(l, r, st, rsp) =>
+      match expand_range(ctx, l, r, st, rsp, scope) {
+        Err(d) => Err(d)
+        Ok(idxs) => {
+          let out : Array[Value] = []
+          for i in idxs {
+            out.push(VInt(i))
+          }
+          Ok(out)
+        }
+      }
+    _ =>
+      match eval_expr(ctx, iterable, scope) {
+        Err(d) => Err(d)
+        Ok(VArray(a)) => {
+          let out : Array[Value] = []
+          for v in a.data {
+            out.push(v)
+          }
+          Ok(out)
+        }
+        Ok(VSeq(items)) => {
+          let out : Array[Value] = []
+          for v in items {
+            out.push(v)
+          }
+          Ok(out)
+        }
+        Ok(VIter(it)) => {
+          let out : Array[Value] = []
+          for item in it.items {
+            out.push(item.value)
+          }
+          Ok(out)
+        }
+        Ok(other) =>
+          Err(
+            ctx_diag(
+              ctx,
+              "params",
+              span_of(iterable),
+              "for 的迭代对象必须是范围或数组/序列,得到 \{describe_value_kind(other)}",
+              "试试 for (i in 1..10) 或 for (v in a)",
+            ),
+          )
+      }
+  }
+}
+
+///|
+fn for_budget_diag(ctx : Ctx, span : Span) -> Diagnostic {
+  ctx_diag(
+    ctx,
+    "limit",
+    span,
+    "循环执行超过 10000 次迭代上限",
+    "每个顶层 for 求值最多 10000 次迭代,嵌套循环共享同一预算",
+  )
+}
+
+///|
+/// R4.2 语句级 for:顶层求值建立 10000 次迭代预算,嵌套 for 共享同一预算。
+/// 循环变量与每轮局部变量通过 env 绑定管理,退出/轮次结束恢复,不修改共享对象。
+fn eval_for_stmt(ctx : Ctx, fs : ForStmt) -> Result[Value, Diagnostic] {
+  let values = match for_iterable_values(ctx, fs.iterable) {
+    Err(d) => return Err(d)
+    Ok(a) => a
+  }
+  let top_level = ctx.for_depth == 0
+  if top_level {
+    ctx.loop_iters = 0
+  }
+  if values.length() > 10000 - ctx.loop_iters {
+    return Err(for_budget_diag(ctx, fs.span))
+  }
+  let old_var = ctx.env.get(fs.variable)
+  ctx.loop_vars.push(fs.variable)
+  ctx.for_depth += 1
+  let mut failed : Diagnostic? = None
+  let mut last : Value = VMissing
+  for v in values {
+    if ctx.loop_iters >= 10000 {
+      failed = Some(for_budget_diag(ctx, fs.span))
+      break
+    }
+    ctx.loop_iters += 1
+    ctx.env[fs.variable] = v
+    ctx.serial += 1
+    let created : Array[String] = []
+    let mut body_res : Result[Value, Diagnostic] = Ok(VMissing)
+    for st in fs.body {
+      match exec_for_body_stmt(ctx, st, created) {
+        Err(d) => {
+          body_res = Err(d)
+          break
+        }
+        Ok(x) => body_res = Ok(x)
+      }
+    }
+    for k in created {
+      let _ = ctx.env.remove(k)
+    }
+    match body_res {
+      Err(d) => {
+        failed = Some(d)
+        break
+      }
+      Ok(x) => last = x
+    }
+  }
+  match old_var {
+    Some(v) => ctx.env[fs.variable] = v
+    None => {
+      let _ = ctx.env.remove(fs.variable)
+    }
+  }
+  let _ = ctx.loop_vars.pop()
+  ctx.for_depth -= 1
+  match failed {
+    Some(d) => Err(d)
+    None => Ok(last)
+  }
 }

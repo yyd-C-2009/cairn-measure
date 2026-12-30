@@ -728,6 +728,9 @@ test "R4.1-D Unknown/Excluded/Invalid 不当作零不确定度" {
     callables: fs,
     call_ids: [],
     pure_depth: 0,
+    loop_iters: 0,
+    for_depth: 0,
+    loop_vars: [],
   }
   let span : Span = { line: 1, col_start: 1, col_end: 6 }
   let rp : R41RangePlan = {

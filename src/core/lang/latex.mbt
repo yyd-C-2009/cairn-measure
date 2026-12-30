@@ -43,6 +43,22 @@ fn lx_stmt(s : Stmt) -> String {
       }
       "\\text{var}\\ " + lx_name(n) + suffix
     }
+    SFor(fs) => {
+      let b = StringBuilder()
+      b.write_string("\\text{for}\\ ")
+      b.write_string(lx_name(fs.variable))
+      b.write_string(" \\in ")
+      b.write_string(lx_expr(fs.iterable))
+      b.write_string(" { ")
+      for i, st in fs.body {
+        if i > 0 {
+          b.write_string("; ")
+        }
+        b.write_string(lx_stmt(st))
+      }
+      b.write_string(" }")
+      b.to_string()
+    }
   }
 }
 
