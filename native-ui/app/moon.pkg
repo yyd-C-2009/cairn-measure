@@ -1,0 +1,30 @@
+pkgtype(kind: "executable")
+
+import {
+  "yyd-C-2009/cairn-measure/src/core/protocol" @protocol,
+  "NoahLiu/native-gui/ui" @ui,
+  "NoahLiu/native-gui/widget" @widget,
+  "NoahLiu/native-gui/base" @base,
+  "NoahLiu/native-gui/theme" @theme,
+  "NoahLiu/native-gui/sys" @sys,
+  "NoahLiu/native-gui/shell" @shell,
+  "NoahLiu/native-gui/win" @win,
+  "NoahLiu/native-gui/render" @render,
+  "NoahLiu/native-gui/chart" @chart,
+  "moonbitlang/core/json",
+  "moonbitlang/core/math",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "NoahLiu/native-gui/input" @input,
+  "NoahLiu/native-gui/text" @text,
+}
+
+
+
+supported_targets = "native"
+
+options(
+  "allow-experimental-packages": true,
+  "native-stub": ["ffi.c"],
+)

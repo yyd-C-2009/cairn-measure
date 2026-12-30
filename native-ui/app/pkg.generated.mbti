@@ -1,0 +1,43 @@
+// Generated file, DON'T EDIT IT
+package "yyd-C-2009/cairn-measure-native-ui/app"
+
+// Values
+
+// Errors
+
+// Types and methods
+type AppCtx
+
+type CellErrInfo
+
+type CellRow
+
+type ChartCurve
+
+type ChartModel
+
+type ChartPeak
+
+type ChartPoint
+
+type ChartZoom
+
+type CsvPreview
+
+type DocCell
+
+type DocModel
+
+type DocSnap
+
+type ImportColUI
+
+type ImportState
+
+type PendingJob
+
+type RunOutcome
+
+// Type aliases
+
+// Traits
