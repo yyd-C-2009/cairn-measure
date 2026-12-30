@@ -1,8 +1,8 @@
 import {
-  "yangyiding/cairn-measure/src/core/numeric",
-  "yangyiding/cairn-measure/src/core/text",
-  "yangyiding/cairn-measure/src/core/odr/types",
-  "yangyiding/cairn-measure/src/core/odr/api",
+  "yyd-C-2009/cairn-measure/src/core/numeric",
+  "yyd-C-2009/cairn-measure/src/core/text",
+  "yyd-C-2009/cairn-measure/src/core/odr/types",
+  "yyd-C-2009/cairn-measure/src/core/odr/api",
   "moonbitlang/core/json",
   "moonbitlang/core/math",
   "moonbitlang/core/string",

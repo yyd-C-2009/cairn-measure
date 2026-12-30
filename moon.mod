@@ -1,4 +1,4 @@
-name = "yangyiding/cairn-measure"
+name = "yyd-C-2009/cairn-measure"
 
 version = "0.1.0"
 

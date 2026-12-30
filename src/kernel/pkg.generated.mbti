@@ -1,5 +1,5 @@
 // Generated file, DON'T EDIT IT
-package "yangyiding/cairn-measure/src/kernel"
+package "yyd-C-2009/cairn-measure/src/kernel"
 
 // Values
 pub fn cm_handle_request(String) -> String

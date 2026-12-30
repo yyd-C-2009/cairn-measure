@@ -64,7 +64,7 @@ moon package
 
 ## 实现和适用范围
 
-`src/core` 包含数值计算、语言解释、导出与协议实现，`src/batch` 是原生入口，`src/kernel` 向 `src/web` 提供 JS 接口。模块名为 `yangyiding/cairn-measure`，版本见 `moon.mod`。
+`src/core` 包含数值计算、语言解释、导出与协议实现，`src/batch` 是原生入口，`src/kernel` 向 `src/web` 提供 JS 接口。模块名为 `yyd-C-2009/cairn-measure`，版本见 `moon.mod`。
 
 默认不确定度传播采用一阶近似。曲线的自适应采样和极点识别使用启发式方法，不能保证检出所有间断点。计算引用只能指向已求值的目标。详见[数据表](docs/R31-DATA.md)、[拟合](docs/FITTING.md)、[光谱](docs/R33-SPECTRA.md)与[测量对象](docs/R40-DATA-DESIGN.md)。
 

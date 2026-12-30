@@ -1,10 +1,10 @@
 // Generated file, DON'T EDIT IT
-package "yangyiding/cairn-measure/src/core/lang"
+package "yyd-C-2009/cairn-measure/src/core/lang"
 
 import {
   "moonbitlang/core/bigint",
   "moonbitlang/core/json",
-  "yangyiding/cairn-measure/src/core/numeric",
+  "yyd-C-2009/cairn-measure/src/core/numeric",
 }
 
 // Values

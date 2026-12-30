@@ -25,7 +25,7 @@
 
 - **MoonODR 0.1**(MIT License,Copyright (c) 2026 MoonODR contributors):
   复制其非测试源码到 `src/core/odr/`(types/core/model/solver/api 五个包),并按本仓库模块名
-  `yangyiding/cairn-measure/src/core/odr/...` 改写 `moon.pkg` 依赖;不保留对本地路径的构建依赖。
+  `yyd-C-2009/cairn-measure/src/core/odr/...` 改写 `moon.pkg` 依赖;不保留对本地路径的构建依赖。
   保留 MIT 许可全文于 `src/core/odr/LICENSE`,上游声明于 `src/core/odr/THIRD_PARTY_NOTICES.md`。
   它是对 ODRPACK95 v3.5.1(tag `v3.5.1`,commit `68dbeffff4275bd7b9053c504a7d53bf4f9a5cb9`)
   显式加权正交距离回归核心的 MoonBit 子集翻译;原版 ODRPACK95 公有领域,Hugo Vale 的现代化

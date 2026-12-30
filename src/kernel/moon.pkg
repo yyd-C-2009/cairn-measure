@@ -1,5 +1,5 @@
 import {
-  "yangyiding/cairn-measure/src/core/protocol",
+  "yyd-C-2009/cairn-measure/src/core/protocol",
 }
 
 pkgtype(kind: "foreign_library")

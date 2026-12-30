@@ -1,8 +1,8 @@
 // Generated file, DON'T EDIT IT
-package "yangyiding/cairn-measure/src/core/odr/model"
+package "yyd-C-2009/cairn-measure/src/core/odr/model"
 
 import {
-  "yangyiding/cairn-measure/src/core/odr/types",
+  "yyd-C-2009/cairn-measure/src/core/odr/types",
 }
 
 // Values

@@ -1,4 +1,4 @@
 import {
-  "yangyiding/cairn-measure/src/core/odr/types",
+  "yyd-C-2009/cairn-measure/src/core/odr/types",
   "moonbitlang/core/math",
 }

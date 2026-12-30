@@ -1,8 +1,8 @@
 pkgtype(kind: "executable")
 
 import {
-  "yangyiding/cairn-measure/src/core/protocol",
-  "yangyiding/cairn-measure/src/core/lang",
+  "yyd-C-2009/cairn-measure/src/core/protocol",
+  "yyd-C-2009/cairn-measure/src/core/lang",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
