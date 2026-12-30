@@ -13,3 +13,7 @@ import {
   "NoahLiu/native-gui@0.3.3",
   "NoahLiu/yoga-mbt@0.1.1",
 }
+
+options(
+  "--moonbit-unstable-prebuild": "uia_patch/apply.mbtx",
+)

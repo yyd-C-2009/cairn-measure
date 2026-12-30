@@ -14,6 +14,7 @@
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <objbase.h>
 #include <wchar.h>
 
 extern void *moonbit_make_bytes(int size, int value);
@@ -45,6 +46,14 @@ static char *cairn_utf8(const wchar_t *w) {
   if (out == NULL) return NULL;
   WideCharToMultiByte(CP_UTF8, 0, w, -1, out, n, NULL, NULL);
   return out;
+}
+
+// COM STA 初始化：native-gui 的 UIA provider 声明 UseComThreading，UI 线程
+// 需先进入 STA，UIA 才会把 provider 回调串行到本 STA 线程（文档契约）。
+// 与后续 OleInitialize / CoInitializeEx 兼容（返回 S_FALSE 视为成功）。
+int32_t cairn_com_init(void) {
+  HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+  return (hr == S_OK || hr == S_FALSE || hr == RPC_E_CHANGED_MODE) ? 1 : 0;
 }
 
 // 读取整个文件（二进制原样返回，UTF-8 字节交给 MoonBit 侧解码）。
@@ -428,6 +437,8 @@ int32_t cairn_capture_window(int64_t hwnd_val, const char *path) {
 }
 
 #else
+
+int32_t cairn_com_init(void) { return 0; }
 
 void *cairn_read_file(const char *path, int32_t *ok) {
   (void)path;

@@ -78,6 +78,7 @@ fn set_row_source(ctx : AppCtx, cell_id : String, source : String) -> Bool {
 
 ///|
 fn main {
+  let _ = ffi_com_init()
   let ctx = new_app_ctx()
   let args = @env.args()[1:]
   let mut initial_open = ""

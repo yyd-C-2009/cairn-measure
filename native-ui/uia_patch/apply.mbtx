@@ -1,0 +1,50 @@
+---
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+}
+---
+
+///|
+fn dir_of(path : String) -> String {
+  let mut last = -1
+  let mut i = 0
+  while i < path.length() {
+    let c = path[i]
+    if c == '/' || c == '\\' {
+      last = i
+    }
+    i = i + 1
+  }
+  if last <= 0 {
+    "."
+  } else {
+    path[0:last].to_owned()
+  }
+}
+
+///|
+fn main {
+  let root = match @env.get_env_var("MOON_MOD") {
+    Some(path) if path.length() > 0 => dir_of(path)
+    _ => "."
+  }
+  @async.with_task_group(group => {
+    ignore(group.spawn(async fn() {
+      let src_path = root + "/uia_patch/uia_provider_fix.c"
+      let src = @fs.read_text(src_path) catch {
+        _ => fail("uia_patch prebuild: cannot read " + src_path)
+      }
+      let dep = root + "/.mooncakes/NoahLiu/native-gui/win/uia_provider.c"
+      if @fs.exists(dep) {
+        let cur = @fs.read_text(dep) catch { _ => "" }
+        if cur != src {
+          @fs.write_text(dep, src)
+        }
+      }
+    }))
+  })
+  // moon prebuild 协议：stdout 只输出一个 JSON 对象
+  println("{\"link_configs\":[]}")
+}

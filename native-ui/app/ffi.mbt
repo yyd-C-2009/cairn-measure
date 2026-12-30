@@ -1,6 +1,9 @@
 // Cairn Measure native-ui · 文件与异步子进程 FFI 封装（Windows 优先，其他平台退化）
 
 ///|
+extern "c" fn ffi_com_init() -> Int = "cairn_com_init"
+
+///|
 #borrow(path, ok)
 extern "c" fn ffi_read_file(path : Bytes, ok : Ref[Int]) -> Bytes = "cairn_read_file"
 
