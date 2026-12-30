@@ -698,6 +698,7 @@ export function computeScatterModel(data, rawUI, tableResults) {
   // ---- R2.1:散点样式 / 曲线合并 / 参数域 / 图例 / 警告 ----
   model.fit = d.fit && typeof d.fit === "object" ? d.fit : null;
   model.fitnl = d.fitnl && typeof d.fitnl === "object" ? d.fitnl : null;
+  model.spectrum = d.spectrum && typeof d.spectrum === "object" ? d.spectrum : null;
   model.scatterLegend = typeof ui.legend === "string" && ui.legend.trim() !== "" ? ui.legend.trim() : SCATTER_DEFAULT_LEGEND;
   model.scatterColor = sanitizeColor(ui.scatterColor, SCATTER_DEFAULT_COLOR);
   model.scatterMarker = sanitizeMarker(ui.scatterMarker, SCATTER_DEFAULT_MARKER);
@@ -1203,7 +1204,7 @@ export function renderScatter(host, opts) {
 
   /** R2.1 曲线面板:曲线列表 + “添加函数” + 域/采样窗口提示 + 散点图例/颜色/标记 + 禁用原因。 */
   function buildCurvePanel(m) {
-    if (!m.curveUI && m.curves.length === 0 && !m.fitnl) return null;
+    if (!m.curveUI && m.curves.length === 0 && !m.fitnl && !m.spectrum) return null;
     const panel = el("div", "r2-curve-panel");
     panel.setAttribute("data-can-curve", m.canCurve ? "1" : "0");
     panel.setAttribute("data-curve-count", String(m.curves.length));
@@ -1252,6 +1253,40 @@ export function renderScatter(host, opts) {
     fbox.dataset.fitnlDof = String(f.dof == null ? "" : f.dof);
     fbox.dataset.fitnlChi2 = String(f.chiSquare == null ? "" : f.chiSquare);
     panel.appendChild(fbox);
+  }
+  if (m.spectrum) {
+    const s = m.spectrum;
+    const peaks = Array.isArray(s.peaks) ? s.peaks : [];
+    const modelText = s.model === "voigt" ? "Voigt" : (s.model === "lorentzian" ? "Lorentzian" : "Gaussian");
+    const terms = peaks.map((p, i) => {
+      let t = "峰" + (i + 1) + ": x=" + fmtCurveNum(Number(p.center)) + " H=" + fmtCurveNum(Number(p.height));
+      if (p.sigma !== null && p.sigma !== undefined) t += " σ=" + fmtCurveNum(Number(p.sigma));
+      if (p.gamma !== null && p.gamma !== undefined) t += " γ=" + fmtCurveNum(Number(p.gamma));
+      t += " FWHM=" + fmtCurveNum(Number(p.fwhm)) + " 面积=" + fmtCurveNum(Number(p.area));
+      return t;
+    });
+    const baseText = String(s.baseline || "none");
+    const parts = [
+      "光谱多峰拟合(" + modelText + " · 背景=" + baseText + " · " + (s.weightMode === "absolute" ? "已知绝对噪声" : "等权") + "): " + terms.join("; "),
+      "有效点 " + String(s.effectivePoints == null ? "?" : s.effectivePoints) +
+        " · 自由度 " + String(s.dof == null ? "?" : s.dof) +
+        " · 卡方=" + fmtCurveNum(Number(s.chiSquare)) +
+        (s.reducedChiSquare !== null && s.reducedChiSquare !== undefined ? " · 约化卡方=" + fmtCurveNum(Number(s.reducedChiSquare)) : ""),
+    ];
+    if (s.baselineB0 !== null && s.baselineB0 !== undefined) {
+      parts.push("线性背景 b0=" + fmtCurveNum(Number(s.baselineB0)) + " b1=" + fmtCurveNum(Number(s.baselineB1)));
+    }
+    if (s.covarianceNote) parts.push(String(s.covarianceNote));
+    if (s.message) parts.push(String(s.message));
+    if (s.status && s.status !== "ok") parts.push("状态:" + String(s.status));
+    const sbox = el("div", "r2-spectrum-summary", parts.join(" · "));
+    sbox.dataset.spectrumModel = String(s.model || "");
+    sbox.dataset.spectrumBaseline = baseText;
+    sbox.dataset.spectrumStatus = String(s.status || "");
+    sbox.dataset.spectrumPeaks = String(peaks.length);
+    sbox.dataset.spectrumDof = String(s.dof == null ? "" : s.dof);
+    sbox.dataset.spectrumChi2 = String(s.chiSquare == null ? "" : s.chiSquare);
+    panel.appendChild(sbox);
   }
   if (m.fit) {
      const f = m.fit;
@@ -2026,6 +2061,7 @@ export function renderScatter(host, opts) {
     wireCursor(svg, model, root);
     wireBoxSelect(svg);
    if (model.fitnl) root.appendChild(buildFitnlResidualPlot(model));
+  if (model.spectrum) root.appendChild(buildFitnlResidualPlot({ fitnl: model.spectrum, yUnit: model.yUnit }));
 
     // ---------- 悬停信息 ----------
     const info = el("div", "r2-scatter-info");

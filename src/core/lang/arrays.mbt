@@ -929,7 +929,12 @@ fn r2_eval_property(
                 VChart(ch) =>
                   match fitnl_property_opt(ctx, ch, property, span) {
                     Ok(Some(val)) => Ok(val)
-                    Ok(None) => r2_prop_unknown(ctx, property, span)
+                    Ok(None) =>
+                      match r33_spectrum_property_opt(ctx, ch, property, span) {
+                        Ok(Some(val)) => Ok(val)
+                        Ok(None) => r2_prop_unknown(ctx, property, span)
+                        Err(d) => Err(d)
+                      }
                     Err(d) => Err(d)
                   }
                 _ => r2_prop_unknown(ctx, property, span)
@@ -995,7 +1000,12 @@ fn r2_property_on(
         VChart(ch) =>
           match fitnl_property_opt(ctx, ch, property, span) {
             Ok(Some(val)) => Ok(val)
-            Ok(None) => r2_prop_unknown(ctx, property, span)
+            Ok(None) =>
+              match r33_spectrum_property_opt(ctx, ch, property, span) {
+                Ok(Some(val)) => Ok(val)
+                Ok(None) => r2_prop_unknown(ctx, property, span)
+                Err(d) => Err(d)
+              }
             Err(d) => Err(d)
           }
         _ => r2_prop_unknown(ctx, property, span)
@@ -1018,7 +1028,12 @@ fn r2_property_read(
         VChart(ch) =>
           match fitnl_property_opt(ctx, ch, property, span) {
             Ok(Some(val)) => Ok(val)
-            Ok(None) => r2_prop_unknown(ctx, property, span)
+            Ok(None) =>
+              match r33_spectrum_property_opt(ctx, ch, property, span) {
+                Ok(Some(val)) => Ok(val)
+                Ok(None) => r2_prop_unknown(ctx, property, span)
+                Err(d) => Err(d)
+              }
             Err(d) => Err(d)
           }
         _ => r2_prop_unknown(ctx, property, span)

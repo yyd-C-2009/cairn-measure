@@ -176,6 +176,8 @@ pub fn r2c_qr_pivoted_cov(Array[Array[Double]], Int32, Int32) -> (Int32, Array[A
 
 pub fn r31_preview_raw(String, String, String, Bool, Array[String], Int32) -> Result[R31Preview, String]
 
+pub fn r331_probe_json(String) -> String
+
 pub fn run_cells(Array[CellInput]) -> RunOutcome
 
 pub fn run_cells_ext(Array[CellInput], RunOptions) -> RunOutcome
@@ -268,6 +270,7 @@ pub(all) struct ChartData {
   sampled_window_hi : Double?
   fit : FitInfo?
   fitnl : FitNlInfo?
+  spectrum : SpectrumFitInfo?
 }
 
 pub(all) struct ChartPoint {
@@ -530,6 +533,60 @@ pub(all) struct SolutionVar {
   name : String
   value : Value
   state : String
+}
+
+pub(all) struct SpectrumFitInfo {
+  model : String
+  baseline : String
+  weight_mode : String
+  effective_points : Int32
+  skipped_points : Int32
+  skipped : Array[String]
+  dof : Int32
+  chi_square : Double
+  reduced_chi_square : Double?
+  rss : Double
+  status : String
+  message : String
+  iterations : Int32
+  rank : Int32
+  covariance : Array[Array[Double]]?
+  covariance_note : String
+  baseline_b0 : Double?
+  baseline_b1 : Double?
+  baseline_b0_se : Double?
+  baseline_b1_se : Double?
+  baseline_values : Array[Double]
+  peaks : Array[SpectrumPeakInfo]
+  predicted : Array[Double]
+  residuals : Array[Double]
+  x_values : Array[Double]
+  y_values : Array[Double]
+  residual_x : Array[Double]
+  residual_y : Array[Double]
+  x_atoms : Array[@numeric.UnitAtom]
+  y_atoms : Array[@numeric.UnitAtom]
+  x_unit : String
+  y_unit : String
+  area_unit : String
+  interval_lo : Double
+  interval_hi : Double
+  function_evals : Int32
+  optimizer_converged : Bool
+}
+
+pub(all) struct SpectrumPeakInfo {
+  index : Int32
+  center : Double
+  height : Double
+  sigma : Double?
+  gamma : Double?
+  fwhm : Double
+  area : Double
+  center_se : Double?
+  height_se : Double?
+  sigma_se : Double?
+  gamma_se : Double?
 }
 
 pub(all) struct TableCell {

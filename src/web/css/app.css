@@ -1357,7 +1357,7 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
 }
 
 /* R3.0 fitnl 摘要与残差子图 */
-.r2-fitnl-summary {
+.r2-fitnl-summary, .r2-spectrum-summary {
   margin: 6px 0;
   padding: 6px 8px;
   border: 1px solid #d7e0ea;

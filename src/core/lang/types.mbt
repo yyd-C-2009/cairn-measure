@@ -289,6 +289,7 @@ pub(all) struct ChartData {
   sampled_window_hi : Double?
   fit : FitInfo? // R2.2:OLS 拟合元数据(非拟合图为 None)
   fitnl : FitNlInfo? // R3.0:非线性加权拟合 / 双轴 ODR 元数据
+  spectrum : SpectrumFitInfo? // R3.3:光谱背景/多峰拟合元数据
 }
 
 ///|
@@ -547,4 +548,63 @@ pub(all) struct FitNlInfo {
   interval_hi : Double
   x_unit : String
   y_unit : String
+}
+
+///|
+/// R3.3 光谱多峰拟合中的单个峰(数值按图表轴显示单位；面积=y·x 显示单位)。
+pub(all) struct SpectrumPeakInfo {
+  index : Int32
+  center : Double
+  height : Double
+  sigma : Double?
+  gamma : Double?
+  fwhm : Double
+  area : Double
+  center_se : Double?
+  height_se : Double?
+  sigma_se : Double?
+  gamma_se : Double?
+}
+
+///|
+/// R3.3 光谱拟合/背景结果元数据(与 ChartData.spectrum 一同序列化)。
+/// 除 x_atoms/y_atoms 外，数值均以图表轴显示单位保存；area_unit 为面积显示单位。
+pub(all) struct SpectrumFitInfo {
+  model : String // "gaussian" | "lorentzian" | "voigt"
+  baseline : String // "none" | "linear" | "asls" | "snip"
+  weight_mode : String // "equal" | "absolute"
+  effective_points : Int32
+  skipped_points : Int32
+  skipped : Array[String]
+  dof : Int32
+  chi_square : Double
+  reduced_chi_square : Double?
+  rss : Double
+  status : String
+  message : String
+  iterations : Int32
+  rank : Int32
+  covariance : Array[Array[Double]]?
+  covariance_note : String
+  baseline_b0 : Double?
+  baseline_b1 : Double?
+  baseline_b0_se : Double?
+  baseline_b1_se : Double?
+  baseline_values : Array[Double]
+  peaks : Array[SpectrumPeakInfo]
+  predicted : Array[Double]
+  residuals : Array[Double]
+  x_values : Array[Double]
+  y_values : Array[Double]
+  residual_x : Array[Double]
+  residual_y : Array[Double]
+  x_atoms : Array[UnitAtom]
+  y_atoms : Array[UnitAtom]
+  x_unit : String
+  y_unit : String
+  area_unit : String
+  interval_lo : Double
+  interval_hi : Double
+  function_evals : Int32
+  optimizer_converged : Bool
 }

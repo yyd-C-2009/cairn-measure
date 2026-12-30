@@ -303,6 +303,10 @@ pub fn value_to_json(v : Value) -> @json.Json {
         Some(fi) => obj["fitnl"] = b_fitnl_json(fi)
         None => obj["fitnl"] = @json.Json::null()
       }
+      match c.spectrum {
+        Some(si) => obj["spectrum"] = b_spectrum_json(si)
+        None => obj["spectrum"] = @json.Json::null()
+      }
       match c.fit {
         Some(fi) => {
           let fo : Map[String, @json.Json] = Map([])
@@ -617,5 +621,75 @@ fn b_fitnl_json(fi : FitNlInfo) -> @json.Json {
   obj["intervalHi"] = @json.Json::number(fi.interval_hi)
   obj["xUnit"] = @json.Json::string(fi.x_unit)
   obj["yUnit"] = @json.Json::string(fi.y_unit)
+  @json.Json::object(obj)
+}
+
+///|
+fn b_spectrum_json(si : SpectrumFitInfo) -> @json.Json {
+  let obj : Map[String, @json.Json] = Map([])
+  obj["model"] = @json.Json::string(si.model)
+  obj["baseline"] = @json.Json::string(si.baseline)
+  obj["weightMode"] = @json.Json::string(si.weight_mode)
+  obj["effectivePoints"] = @json.Json::number(si.effective_points.to_double())
+  obj["skippedPoints"] = @json.Json::number(si.skipped_points.to_double())
+  let skipped : Array[@json.Json] = []
+  for s in si.skipped {
+    skipped.push(@json.Json::string(s))
+  }
+  obj["skipped"] = @json.Json::array(skipped)
+  obj["dof"] = @json.Json::number(si.dof.to_double())
+  obj["chiSquare"] = @json.Json::number(si.chi_square)
+  obj["reducedChiSquare"] = b_fitnl_num_opt(si.reduced_chi_square)
+  obj["rss"] = @json.Json::number(si.rss)
+  obj["status"] = @json.Json::string(si.status)
+  obj["message"] = @json.Json::string(si.message)
+  obj["iterations"] = @json.Json::number(si.iterations.to_double())
+  obj["rank"] = @json.Json::number(si.rank.to_double())
+  match si.covariance {
+    Some(cov) => {
+      let rows : Array[@json.Json] = []
+      for row in cov {
+        rows.push(b_fitnl_doubles(row))
+      }
+      obj["covariance"] = @json.Json::array(rows)
+    }
+    None => obj["covariance"] = @json.Json::null()
+  }
+  obj["covarianceNote"] = @json.Json::string(si.covariance_note)
+  obj["baselineB0"] = b_fitnl_num_opt(si.baseline_b0)
+  obj["baselineB1"] = b_fitnl_num_opt(si.baseline_b1)
+  obj["baselineB0Se"] = b_fitnl_num_opt(si.baseline_b0_se)
+  obj["baselineB1Se"] = b_fitnl_num_opt(si.baseline_b1_se)
+  obj["baselineValues"] = b_fitnl_doubles(si.baseline_values)
+  let peaks : Array[@json.Json] = []
+  for p in si.peaks {
+    let po : Map[String, @json.Json] = Map([])
+    po["index"] = @json.Json::number(p.index.to_double())
+    po["center"] = @json.Json::number(p.center)
+    po["height"] = @json.Json::number(p.height)
+    po["sigma"] = b_fitnl_num_opt(p.sigma)
+    po["gamma"] = b_fitnl_num_opt(p.gamma)
+    po["fwhm"] = @json.Json::number(p.fwhm)
+    po["area"] = @json.Json::number(p.area)
+    po["centerSe"] = b_fitnl_num_opt(p.center_se)
+    po["heightSe"] = b_fitnl_num_opt(p.height_se)
+    po["sigmaSe"] = b_fitnl_num_opt(p.sigma_se)
+    po["gammaSe"] = b_fitnl_num_opt(p.gamma_se)
+    peaks.push(@json.Json::object(po))
+  }
+  obj["peaks"] = @json.Json::array(peaks)
+  obj["predicted"] = b_fitnl_doubles(si.predicted)
+  obj["residuals"] = b_fitnl_doubles(si.residuals)
+  obj["xValues"] = b_fitnl_doubles(si.x_values)
+  obj["yValues"] = b_fitnl_doubles(si.y_values)
+  obj["residualX"] = b_fitnl_doubles(si.residual_x)
+  obj["residualY"] = b_fitnl_doubles(si.residual_y)
+  obj["xUnit"] = @json.Json::string(si.x_unit)
+  obj["yUnit"] = @json.Json::string(si.y_unit)
+  obj["areaUnit"] = @json.Json::string(si.area_unit)
+  obj["intervalLo"] = @json.Json::number(si.interval_lo)
+  obj["intervalHi"] = @json.Json::number(si.interval_hi)
+  obj["functionEvaluations"] = @json.Json::number(si.function_evals.to_double())
+  obj["optimizerConverged"] = @json.Json::boolean(si.optimizer_converged)
   @json.Json::object(obj)
 }

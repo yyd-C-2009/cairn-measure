@@ -4043,6 +4043,7 @@ fn fit_eval_fitnl(
     sampled_window_hi: None,
     fit: None,
     fitnl: Some(info),
+    spectrum: None,
   }
   // 顶层拟合成功后把参数写回环境(可继续引用 A、k、B)
   if ctx.depth == 0 {

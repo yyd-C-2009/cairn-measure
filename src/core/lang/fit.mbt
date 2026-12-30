@@ -292,6 +292,7 @@ fn r2_eval_fit_chart(
       sampled_window_hi: None,
       fit: Some(info),
       fitnl: None,
+      spectrum: None,
     }),
   )
 }

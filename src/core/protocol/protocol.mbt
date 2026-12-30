@@ -1231,6 +1231,8 @@ fn dispatch(req : Map[String, @json.Json]) -> String {
         handle_import_preview(req)
       } else if op == "run_batch" {
         handle_run_batch(req)
+      } else if op == "r331_probe" {
+        @lang.r331_probe_json(@json.Json::object(req).stringify())
       } else {
         errors_only_response([
           file_diag(

@@ -134,7 +134,11 @@ fn is_builtin_func_name(s : String) -> Bool {
   ascii_eq_ci(s, "sortby") ||
   ascii_eq_ci(s, "interp") ||
   ascii_eq_ci(s, "diff") ||
-  ascii_eq_ci(s, "trapz")
+  ascii_eq_ci(s, "trapz") ||
+  // R3.3:光谱背景/寻峰/多峰拟合
+  ascii_eq_ci(s, "baseline") ||
+  ascii_eq_ci(s, "peaks") ||
+  ascii_eq_ci(s, "peakfit")
 }
 
 ///|

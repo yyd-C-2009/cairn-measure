@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-26T11:56:06.300Z",
+  "generatedAt": "2026-12-30T01:37:56.637Z",
   "passed": 34,
   "failed": 0,
   "models": [
@@ -20,7 +20,7 @@
   "reports": {
     "demo-report": {
       "okRun": true,
-      "pdfSize": 184007,
+      "pdfSize": 184008,
       "clean": true,
       "undefinedRef": false,
       "multiply": false,
@@ -37,14 +37,14 @@
     },
     "demo-chart-standalone": {
       "okRun": true,
-      "pdfSize": 62953,
+      "pdfSize": 62955,
       "clean": true,
       "undefinedRef": false,
       "multiply": false
     },
     "demo-plot-standalone": {
       "okRun": true,
-      "pdfSize": 49350,
+      "pdfSize": 49352,
       "clean": true,
       "undefinedRef": false,
       "multiply": false

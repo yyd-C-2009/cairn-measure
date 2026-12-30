@@ -167,6 +167,10 @@ pub using @lang {type SolutionVar}
 
 pub using @numeric {type SolveResult}
 
+pub using @lang {type SpectrumFitInfo}
+
+pub using @lang {type SpectrumPeakInfo}
+
 pub using @lang {type TableCell}
 
 pub using @lang {type TableColumn}

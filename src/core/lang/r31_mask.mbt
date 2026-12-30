@@ -1134,6 +1134,7 @@ fn r31_eval_table_scatter(ctx : Ctx, table : TableData, xarg : Expr?, yarg : Exp
       sampled_window_hi: None,
       fit: None,
       fitnl: None,
+     spectrum: None,
     }),
   )
 }

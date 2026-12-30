@@ -32,3 +32,16 @@
   显式加权正交距离回归核心的 MoonBit 子集翻译;原版 ODRPACK95 公有领域,Hugo Vale 的现代化
   修改为 MIT。本仓库仅用其 `@api.fit` 处理双轴误差 ODR;仅 y 误差的加权 LM 由本项目自行实现,
   未复制其测试、样例或上游 Fortran/BLAS 源文本。
+
+## R3.3 光谱分析生态核查（未引入第三方源码）
+
+- **MoonSpectralPrep**（`Qjoy127/moonspectralprep`，GitHub
+  <https://github.com/Qjoy127/moonspectralprep>，Mooncakes 0.2.0/0.3.5，2026-12-29 核查）：MIT License，
+  Copyright (c) 2026 Qjoy127（LICENSE 文本已核对）。功能为连续实验光谱**预处理**：二阶差分
+  Whittaker 惩罚基线（AsLS/arPLS/airPLS，五对角 Cholesky/带状 QR）、SNIP、显式区间多项式背景、
+  Savitzky–Golay/局部多项式平滑与导数、SNV/MSC/归一化、插值/裁剪/批次对齐与有界管线/JSON 报告；
+  README 明确声明不提供 FFT、质谱 centroid/峰匹配、峰检测/多峰拟合，也不提供 FWHM/面积分解。
+  因此它不能满足 R3.3 的显著性寻峰、Gaussian/Lorentzian/Voigt 联合拟合与面积/半高宽要求；
+  **本仓库未复制或依赖其任何源码、测试或数据**，仅将 AsLS/SNIP/稳健线性等公开算法思想独立实现于
+  `src/core/lang/r33_spectral.mbt`，因此不新增第三方声明或 vendored 目录。测试环境
+  （NumPy/SciPy/pybaselines）与本仓库无关，未引入运行时依赖。

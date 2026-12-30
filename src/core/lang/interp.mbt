@@ -829,6 +829,15 @@ fn eval_call(
   if ascii_eq_ci(name, "trapz") {
     return r31_eval_trapz(ctx, args, span, scope)
   }
+  if ascii_eq_ci(name, "baseline") {
+    return r33_eval_baseline(ctx, args, span, scope)
+  }
+  if ascii_eq_ci(name, "peaks") {
+    return r33_eval_peaks(ctx, args, span, scope)
+  }
+  if ascii_eq_ci(name, "peakfit") {
+    return r33_eval_peakfit(ctx, args, span, scope)
+  }
   if ascii_eq_ci(name, "curve") {
     if args.length() != 2 {
       return Err(

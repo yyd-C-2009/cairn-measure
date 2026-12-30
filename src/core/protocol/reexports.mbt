@@ -24,6 +24,8 @@ pub using @lang {
   type FitInfo,
   type FitParamInfo,
   type FitNlInfo,
+  type SpectrumPeakInfo,
+  type SpectrumFitInfo,
   type ChartData,
   type TableLatexOptions,
   type CurvePoint,
