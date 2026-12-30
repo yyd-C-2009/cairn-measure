@@ -188,25 +188,95 @@ fn build_detail_node(ctx : AppCtx, cell_id : String, raw : @json.Json) -> @widge
 }
 
 ///|
-fn build_cell_row(ctx : AppCtx, row : CellRow) -> @widget.Node {
-  let lines = row.src.get().split("\n").to_array().length()
-  let raw_h = lines * 32 + 40
-  let h = if raw_h < 76 {
-    76
-  } else if raw_h > 260 {
-    260
-  } else {
-    raw_h
+/// 代码编辑器统一字号；高度换算与控件构造共用同一值，避免两处漂移。
+let cell_code_font_size : Double = 21.0
+
+///|
+/// 与 native-gui code_editor 内部一致的等宽行高口径：
+/// `max(line_height_font + 5, 14)`。
+fn code_block_line_height(font_size : Double) -> Double {
+  let font = @text.Font::new("Monospace", font_size)
+  (@text.line_height_font(font).unwrap_or(18).to_double() + 5.0).max(14.0)
+}
+
+///|
+/// 代码块内容高度 = 实际行数 × 行高 + 上下内边距（各 14）。
+/// 行数直接按 `\n` 字节计数（空文本也算 1 行、尾随换行算下一空行，
+/// 与 code_editor 的 split_code_lines 完全一致）；不设 max-height 上限。
+fn code_block_height(text : String, font_size : Double) -> Double {
+  let bytes = @utf8.encode(text)
+  let mut lines = 1
+  for i = 0; i < bytes.length(); i = i + 1 {
+    if bytes[i].to_int() == 0x0a {
+      lines = lines + 1
+    }
   }
+  code_block_line_height(font_size) * lines.to_double() + 28.0
+}
+
+///|
+/// 内容驱动高度的代码编辑器。code_editor 是自绘叶子控件，Yoga 只能按
+/// 显式高度为它排版视口；这里把视口高度实时设为它自己的内容高度
+/// （与 code_editor 绘制期 `content_h = line_count * line_h + pad_top * 2`
+/// 同式），视口与内容等高，因此：
+/// - 多行完整展示，不出现内部纵向滚动条，滚轮交外层 scroll_view；
+/// - 文本增删行时随 Store 同步更新高度并请求重排，无需刷新；
+/// - 单元格与后续控件按正常文档流自动下移/上收。
+fn auto_height_code_editor(
+  store : @base.Store[String],
+  lang : String,
+  font_size : Double,
+  focus_id : Int,
+  on_change : (String) -> Unit,
+  handle : (@widget.Widget) -> Unit,
+) -> @widget.Node {
+  let initial_h = code_block_height(store.get(), font_size)
   let editor = @ui.code_editor(
-    row.src,
-    lang="moonbit",
-    font_size=21.0,
+    store,
+    lang=lang,
+    font_size=font_size,
     line_numbers=true,
-    height=h.to_double(),
-    focus_id=row.focus_id,
-    on_change=fn(s : String) { cell_edited(ctx, row.id, s) },
-    handle=fn(w : @widget.Widget) {
+    height=initial_h,
+    focus_id=focus_id,
+    on_change=on_change,
+    handle=handle,
+  )
+  {
+    mount: fn(parent : @widget.Widget) -> @widget.Widget {
+      let w = editor.mount_into(parent)
+      let last_h : Ref[Double?] = Ref(None)
+      let apply = fn(text : String) -> Unit {
+        let h = code_block_height(text, font_size)
+        match last_h.val {
+          Some(prev) if prev == h => ()
+          _ => {
+            last_h.val = Some(h)
+            w.node.set_height(@yoga.fixed(h))
+            @widget.invalidate()
+          }
+        }
+      }
+      apply(store.get())
+      let sid = store.subscribe_id(apply)
+      let old_discard = w.on_discard
+      w.on_discard = Some(fn(self : @widget.Widget) -> Unit {
+        store.remove(sid)
+        match old_discard {
+          Some(f) => f(self)
+          None => ()
+        }
+      })
+      w
+    },
+  }
+}
+
+///|
+fn build_cell_row(ctx : AppCtx, row : CellRow) -> @widget.Node {
+  let editor = auto_height_code_editor(
+    row.src, "moonbit", cell_code_font_size, row.focus_id,
+    fn(s : String) { cell_edited(ctx, row.id, s) },
+    fn(w : @widget.Widget) {
       w.role = "text_area"
       w.label = "单元格 " + row.id + " 源码"
     },

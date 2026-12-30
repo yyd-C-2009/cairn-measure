@@ -11,4 +11,5 @@ description = "Cairn Measure 原生桌面界面原型（Windows 优先，UI 原�
 import {
   "yyd-C-2009/cairn-measure@0.1.0",
   "NoahLiu/native-gui@0.3.3",
+  "NoahLiu/yoga-mbt@0.1.1",
 }

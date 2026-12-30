@@ -483,3 +483,275 @@ test "layout: 结果在源码右侧 60/40 分栏，长结果折行不被裁成�
   }
   tcheck(result_h > 60.0, "长结果应折成多行（高 \{result_h} > 60），不得按单行测高裁切")
 }
+///|
+/// 生成 n 行代码文本（每行带不同缩进，用于验证换行/缩进不被高度逻辑改写）。
+fn multiline_code_sample(n : Int) -> String {
+  let sb = StringBuilder()
+  for i in 0..<n {
+    if i > 0 {
+      sb.write_char('\n')
+    }
+    if i % 3 == 0 {
+      sb.write_string("  ")
+    } else if i % 3 == 1 {
+      sb.write_string("    ")
+    }
+    sb.write_string("x" + (i + 1).to_string() + " = " + (i + 1).to_string())
+  }
+  sb.to_string()
+}
+
+///|
+fn find_widget_with_role(
+  root : @widget.Widget,
+  role : String,
+  label_prefix : String,
+) -> @widget.Widget? {
+  let all : Array[@widget.Widget] = []
+  layout_collect(root, all)
+  for w in all {
+    if w.role == role && w.label.has_prefix(label_prefix) {
+      return Some(w)
+    }
+  }
+  None
+}
+
+///|
+fn find_widget_with_label(root : @widget.Widget, label : String) -> @widget.Widget? {
+  let all : Array[@widget.Widget] = []
+  layout_collect(root, all)
+  for w in all {
+    if w.label == label {
+      return Some(w)
+    }
+  }
+  None
+}
+
+///|
+test "code block: 行数决定内容高度，1/5/20/100 行线性增长且无上限" {
+  let line_h = code_block_line_height(cell_code_font_size)
+  tcheck(line_h > 14.0, "21px 等宽字体行高应大于最小行高: \{line_h}")
+  let counts = [1, 5, 20, 100]
+  let prev_h = Ref(0.0)
+  for n in counts {
+    let text = multiline_code_sample(n)
+    let h = code_block_height(text, cell_code_font_size)
+    let expected = line_h * n.to_double() + 28.0
+    tcheck(
+      (h - expected).abs() < 0.0001,
+      "\{n} 行高度应与行数×行高+上下内边距一致: \{h} vs \{expected}",
+    )
+    tcheck(h > prev_h.val, "\{n} 行高度应大于更少行数")
+    prev_h.val = h
+  }
+  tcheck(prev_h.val > 260.0 * 3.0, "100 行高度不得被旧上限 260 截断: \{prev_h.val}")
+  tcheck(code_block_height("", cell_code_font_size) == line_h + 28.0, "空文本应按 1 行算高")
+  tcheck(
+    code_block_height("a\n", cell_code_font_size) == line_h * 2.0 + 28.0,
+    "尾随换行应算下一空行",
+  )
+}
+
+///|
+test "code block: 渲染高度与内容一致、后续内容随高度下移且无内部纵向滚动" {
+  let ctx = new_app_ctx()
+  ctx.batch_checked = true
+  ctx.batch_exe = ""
+  rebuild_rows(ctx)
+  let row = match ctx.rows_by_id.get("c1") {
+    Some(r) => r
+    None => {
+      fail("缺行")
+      return
+    }
+  }
+  let app = @widget.WindowHost::test_headless(1160, 480)
+  ctx.host = Some(app)
+  app.mount([
+    @ui.col([
+      build_cell_row(ctx, row),
+      @ui.text("__FOLLOW_CONTENT__", font_size=17.0, wrap=false),
+    ], row_gap=0.0, grow=1.0),
+  ])
+  let counts = [1, 5, 20, 100]
+  let heights : Array[Double] = []
+  let follow_ys : Array[Double] = []
+  for n in counts {
+    let text = multiline_code_sample(n)
+    row.src.set(text)
+    app.paint_frame()
+    match find_widget_with_role(app.root, "text_area", "单元格 c1") {
+      Some(ew) => {
+        let expected = code_block_height(text, cell_code_font_size)
+        tcheck(
+          (ew.rect.h - expected).abs() < 0.51,
+          "\{n} 行编辑器渲染高度 \{ew.rect.h} 应等于内容高度 \{expected}",
+        )
+        let ev : @widget.ScrollEvent = {
+          x: ew.rect.x + 20.0,
+          y: ew.rect.y + 20.0,
+          dx: 0.0,
+          dy: -2.0,
+          mods: 0,
+        }
+        let consumed = match ew.on_scroll {
+          Some(f) => f(ev)
+          None => false
+        }
+        tcheck(!consumed, "\{n} 行内容已完整显示，滚轮不应被编辑器内部纵向滚动消费")
+        heights.push(ew.rect.h)
+      }
+      None => fail("未找到单元格 c1 编辑器")
+    }
+    match find_widget_with_label(app.root, "__FOLLOW_CONTENT__") {
+      Some(mw) => follow_ys.push(mw.rect.y)
+      None => fail("未找到后续内容")
+    }
+    tcheck(row.src.get() == text, "高度更新不得改写源码文本（保留换行与缩进）")
+  }
+  tcheck(
+    heights[0] < heights[1] && heights[1] < heights[2] && heights[2] < heights[3],
+    "编辑器渲染高度应随行数增加",
+  )
+  tcheck(heights[3] > 260.0, "100 行渲染高度不得停在 260 上限: \{heights[3]}")
+  for i in 1..<4 {
+    let dh = heights[i] - heights[i - 1]
+    let dy = follow_ys[i] - follow_ys[i - 1]
+    tcheck(
+      (dh - dy).abs() < 0.51,
+      "行数 \{counts[i - 1]}→\{counts[i]}：后续内容应同步下移 \{dh}，实际 \{dy}",
+    )
+  }
+  // 删行：回到 1 行，高度与后续内容位置应自动回收
+  let one = multiline_code_sample(1)
+  row.src.set(one)
+  app.paint_frame()
+  match find_widget_with_role(app.root, "text_area", "单元格 c1") {
+    Some(ew) =>
+      tcheck(
+        (ew.rect.h - heights[0]).abs() < 0.51,
+        "删回 1 行后高度应缩回 \{heights[0]}，实际 \{ew.rect.h}",
+      )
+    None => fail("删行后未找到编辑器")
+  }
+  match find_widget_with_label(app.root, "__FOLLOW_CONTENT__") {
+    Some(mw) =>
+      tcheck((mw.rect.y - follow_ys[0]).abs() < 0.51, "删行后后续内容应上收回原位置")
+    None => fail("删行后未找到后续内容")
+  }
+}
+
+///|
+test "code block: 连续编辑回车增行/退格删行实时更新高度" {
+  let ctx = new_app_ctx()
+  ctx.batch_checked = true
+  ctx.batch_exe = ""
+  rebuild_rows(ctx)
+  let row = match ctx.rows_by_id.get("c1") {
+    Some(r) => r
+    None => {
+      fail("缺行")
+      return
+    }
+  }
+  row.src.set("x = 1")
+  let app = @widget.WindowHost::test_headless(1160, 480)
+  ctx.host = Some(app)
+  app.mount([@ui.col([build_cell_row(ctx, row)], grow=1.0)])
+  app.paint_frame()
+  tcheck(app.focus_by_id(row.focus_id), "应能聚焦编辑器")
+  app.paint_frame()
+  let line_h = code_block_line_height(cell_code_font_size)
+  let h0 = match find_widget_with_role(app.root, "text_area", "单元格 c1") {
+    Some(w) => w.rect.h
+    None => {
+      fail("缺编辑器")
+      return
+    }
+  }
+  tcheck((h0 - (line_h + 28.0)).abs() < 0.51, "初始 1 行高度: \{h0}")
+  for _ in 0..<4 {
+    app.test_pump_key(@base.KS_RETURN, 0)
+    app.test_pump_key(@base.KS_RETURN, 0, press=false)
+  }
+  app.paint_frame()
+  let grown_text = row.src.get()
+  tcheck(
+    grown_text.split("\n").to_array().length() == 5,
+    "连续回车后应 5 行: \{grown_text}",
+  )
+  let h5 = match find_widget_with_role(app.root, "text_area", "单元格 c1") {
+    Some(w) => w.rect.h
+    None => {
+      fail("缺编辑器")
+      return
+    }
+  }
+  tcheck(
+    (h5 - (5.0 * line_h + 28.0)).abs() < 0.51,
+    "回车增至 5 行后高度应实时更新: \{h5}",
+  )
+  tcheck(h5 > h0, "增行后高度应增加")
+  for _ in 0..<4 {
+    app.test_pump_key(@base.KS_BACKSPACE, 0)
+    app.test_pump_key(@base.KS_BACKSPACE, 0, press=false)
+  }
+  app.paint_frame()
+  tcheck(row.src.get() == "x = 1", "退格删行后文本恢复: \{row.src.get()}")
+  let h_back = match find_widget_with_role(app.root, "text_area", "单元格 c1") {
+    Some(w) => w.rect.h
+    None => {
+      fail("缺编辑器")
+      return
+    }
+  }
+  tcheck((h_back - h0).abs() < 0.51, "删行后高度应实时缩回: \{h_back} vs \{h0}")
+}
+
+///|
+test "code block: 多单元格文档中前一代码块增高带动后续代码块下移" {
+  let json = "{\"schema\":1,\"language\":\"0.1\",\"id\":\"t\",\"title\":\"t\",\"revision\":1,\"cells\":[{\"id\":\"c1\",\"source\":\"a = 1\"},{\"id\":\"c2\",\"source\":\"b = 2\"}]}"
+  match parse_document(json, "t.cmeasure") {
+    Err(m) => fail("文档解析失败: " + m)
+    Ok(doc) => {
+      let ctx = new_app_ctx()
+      ctx.doc = doc
+      ctx.batch_checked = true
+      ctx.batch_exe = ""
+      rebuild_rows(ctx)
+      let app = @widget.WindowHost::test_headless(1180, 760)
+      ctx.host = Some(app)
+      app.mount(ui_tree(ctx))
+      app.paint_frame()
+      let editor_rect = fn(id : String) -> (Double, Double) {
+        match find_widget_with_role(app.root, "text_area", "单元格 " + id + " 源码") {
+          Some(w) => (w.rect.y, w.rect.h)
+          None => (-1.0, -1.0)
+        }
+      }
+      let (y1a, h1a) = editor_rect("c1")
+      let (y2a, h2a) = editor_rect("c2")
+      tcheck(y1a >= 0.0 && y2a >= 0.0, "应找到两个单元格编辑器")
+      tcheck(y2a > y1a + h1a, "c2 应在 c1 下方且不重叠")
+      match ctx.rows_by_id.get("c1") {
+        Some(row1) => {
+          row1.src.set(multiline_code_sample(20))
+          app.paint_frame()
+          let (y1b, h1b) = editor_rect("c1")
+          let (y2b, h2b) = editor_rect("c2")
+          let expected = code_block_height(multiline_code_sample(20), cell_code_font_size)
+          tcheck((h1b - expected).abs() < 0.51, "c1 20 行高度应等于内容高度")
+          tcheck((h2b - h2a).abs() < 0.51, "c2 单行高度不应变化")
+          tcheck(
+            (y2b - y2a - (h1b - h1a)).abs() < 0.51,
+            "后续代码块应随前一代码块高度增加而下移 \{h1b - h1a}，实际 \{y2b - y2a}",
+          )
+          tcheck(y1b == y1a, "前一代码块顶部位置不变")
+        }
+        None => fail("缺 c1 行")
+      }
+    }
+  }
+}
