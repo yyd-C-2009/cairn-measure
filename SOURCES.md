@@ -10,8 +10,7 @@
 
 ## 参考但未复制的项目
 
-- **Cairn**(`C:\workspace\Projects\Cairn`,杨弋丁的私有项目,未附带开源许可):
-  设计上参考了其 README 描述的交互思想——修订号乐观并发(`WORKSPACE_CONFLICT`)、
+- 设计上参考了已有项目的交互思想——修订号乐观并发(`WORKSPACE_CONFLICT`)、
   草稿与最近成功修订分离、进程中断后只恢复到完整旧版或完整新版。
   **未复制其任何源码、配置或文本**;本项目的实现全部独立完成。
   如需将本项目以开源形式发布,该思想层面参考不构成代码衍生。
@@ -24,7 +23,7 @@
 
 ## R3.0 引入的第三方源码
 
-- **MoonODR 0.1**(本地 `C:\workspace\Projects\moonodr`,MIT License,Copyright (c) 2026 MoonODR contributors):
+- **MoonODR 0.1**(MIT License,Copyright (c) 2026 MoonODR contributors):
   复制其非测试源码到 `src/core/odr/`(types/core/model/solver/api 五个包),并按本仓库模块名
   `yangyiding/cairn-measure/src/core/odr/...` 改写 `moon.pkg` 依赖;不保留对本地路径的构建依赖。
   保留 MIT 许可全文于 `src/core/odr/LICENSE`,上游声明于 `src/core/odr/THIRD_PARTY_NOTICES.md`。
@@ -45,3 +44,9 @@
   **本仓库未复制或依赖其任何源码、测试或数据**，仅将 AsLS/SNIP/稳健线性等公开算法思想独立实现于
   `src/core/lang/r33_spectral.mbt`，因此不新增第三方声明或 vendored 目录。测试环境
   （NumPy/SciPy/pybaselines）与本仓库无关，未引入运行时依赖。
+
+## 发布包中的许可文件
+
+项目根目录的 Apache-2.0 许可适用于 Cairn Measure 自有代码。再分发内置数值求解器时请同时保留
+[MoonODR MIT 许可](src/core/odr/LICENSE)、[ODRPACK95 v3.5.1 MIT 许可](src/core/odr/ODRPACK95-LICENSE)
+与[上游声明及 BLAS 条款](src/core/odr/THIRD_PARTY_NOTICES.md)。
