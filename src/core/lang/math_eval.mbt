@@ -591,6 +591,16 @@ fn r2c_eval_minmax(
       }
     }
   }
+  r2c_minmax_from_items(ctx, fname, items, span)
+}
+
+///|
+fn r2c_minmax_from_items(
+  ctx : Ctx,
+  fname : String,
+  items : Array[Value],
+  span : Span,
+) -> Result[Value, Diagnostic] {
   if items.length() == 0 {
     return Err(
       ctx_diag(
@@ -660,6 +670,81 @@ fn r2c_eval_minmax(
     }
   }
   Ok(items[best])
+}
+
+///|
+/// R4.1:以已求值实参调用纯内置数学函数(用于函数对象统一调用)。
+fn r2c_math_apply_values(
+  ctx : Ctx,
+  fname : String,
+  vals : Array[Value],
+  span : Span,
+) -> Result[Value, Diagnostic] {
+  let op = match math_op_of_name(fname) {
+    Some(op) => op
+    None =>
+      return Err(ctx_diag(ctx, "params", span, "未知的数学函数 \{fname}", ""))
+  }
+  if math_op_is_extreme(op) {
+    let items : Array[Value] = []
+    if vals.length() == 1 {
+      match vals[0] {
+        VArray(a) => {
+          let is_2d = a.shape.length() > 1 ||
+            a.data.any(fn(x) { x is VArray(_) })
+          if is_2d {
+            return Err(
+              ctx_diag(
+                ctx,
+                "params",
+                span,
+                "\{fname} 仅支持一维数组/数列,收到多维数组",
+                "可先按行索引或筛选后再求极值",
+              ),
+            )
+          }
+          for it in a.data {
+            items.push(it)
+          }
+        }
+        VSeq(xs) => {
+          for it in xs {
+            items.push(it)
+          }
+        }
+        other => items.push(other)
+      }
+    } else {
+      for v in vals {
+        match v {
+          VArray(_) | VSeq(_) =>
+            return Err(
+              ctx_diag(
+                ctx,
+                "params",
+                span,
+                "\{fname} 的多个参数时每个参数必须是标量；数组请单独作为唯一参数传入",
+                "例如 min[{1, 2, 3}]",
+              ),
+            )
+          other => items.push(other)
+        }
+      }
+    }
+    return r2c_minmax_from_items(ctx, fname, items, span)
+  }
+  if vals.length() != 1 {
+    return Err(
+      ctx_diag(
+        ctx,
+        "params",
+        span,
+        "\{fname} 需要 1 个参数,收到 \{vals.length()} 个",
+        "",
+      ),
+    )
+  }
+  r2c_math_apply(ctx, fname, vals[0], span)
 }
 
 ///|

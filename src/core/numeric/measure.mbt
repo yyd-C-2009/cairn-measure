@@ -229,7 +229,7 @@ pub fn b_unit_label(atoms : Array[UnitAtom]) -> String {
 /// 无量纲的结果一律折算成倍率 1:unit 置空,显示值 = 规范值。
 /// 例:1 m / 2 cm = 50(而不是 0.5 m/cm)。
 pub fn b_fold_if_dimensionless(atoms : Array[UnitAtom]) -> Array[UnitAtom] {
-  match b_unit_dim_vector(atoms) {
+  match b_unit_dim_vector_ext(atoms) {
     Ok((dm, dk, ds)) =>
       if dm == 0L && dk == 0L && ds == 0L {
         []
@@ -397,10 +397,62 @@ pub fn measure_make_plain(
 }
 
 ///|
+/// R4.1 语言层测量构造:接受扩展单位(km/h),保持既有 measure_make 的历史 API 行为。
+pub fn measure_make_ext(
+  center : Double,
+  sigma : Double,
+  atoms : Array[UnitAtom],
+  source : String,
+) -> Result[Measure, String] {
+  if !center.is_finite() {
+    return Err("数值溢出:测量中心值不是有限实数")
+  }
+  if !sigma.is_finite() {
+    return Err("数值溢出:不确定度不是有限实数")
+  }
+  if sigma < 0.0 {
+    return Err("不确定度不能为负")
+  }
+  let factor = match unit_factor_ext(atoms) {
+    Err(e) => return Err(e)
+    Ok(f) => f
+  }
+  match unit_dim_key_ext(atoms) {
+    Err(e) => return Err(e)
+    Ok(_) => ()
+  }
+  let center_canonical = center * factor
+  let sigma_canonical = sigma * factor
+  if !center_canonical.is_finite() {
+    return Err("数值溢出:换算到规范单位后中心值不是有限实数")
+  }
+  if !sigma_canonical.is_finite() {
+    return Err("数值溢出:换算到规范单位后不确定度不是有限实数")
+  }
+  let src : Map[String, Double] = Map([])
+  if sigma_canonical > 0.0 {
+    src[source] = sigma_canonical
+  }
+  let state = if sigma_canonical > 0.0 {
+    UncTracked
+  } else {
+    UncExact
+  }
+  Ok({
+    center_canonical,
+    sigma_canonical,
+    unit: b_fold_if_dimensionless(b_normalize_atoms(atoms)),
+    sources: src,
+    unc_state: state,
+    unc_reason: "",
+  })
+}
+
+///|
 /// 显示单位下的 (中心, 不确定度, 单位串)。
 pub fn m_display(m : Measure) -> (Double, Double, String) {
   let us = unit_display(m.unit)
-  match unit_factor(m.unit) {
+  match unit_factor_ext(m.unit) {
     Ok(f) =>
       if f > 0.0 && f.is_finite() {
         (m.center_canonical / f, m.sigma_canonical / f, us)
@@ -414,7 +466,7 @@ pub fn m_display(m : Measure) -> (Double, Double, String) {
 ///|
 /// 各源在显示单位下的贡献(除以显示倍率),按源 id 排序;零贡献不列出。
 pub fn measure_sources(m : Measure) -> Array[(String, Double)] {
-  let f = match unit_factor(m.unit) {
+  let f = match unit_factor_ext(m.unit) {
     Ok(f) => f
     Err(_) => 1.0
   }
@@ -437,11 +489,11 @@ pub fn b_add_sub(
   b : Measure,
   sign : Double,
 ) -> Result[Measure, String] {
-  let da = match unit_dim_key(a.unit) {
+  let da = match unit_dim_key_ext(a.unit) {
     Err(e) => return Err(e)
     Ok(k) => k
   }
-  let db = match unit_dim_key(b.unit) {
+  let db = match unit_dim_key_ext(b.unit) {
     Err(e) => return Err(e)
     Ok(k) => k
   }
@@ -769,7 +821,7 @@ pub fn b_sqrt_unit(
 ///|
 /// 平方根:要求量纲指数全为偶数;中心为负报错;中心为 0 且需传播时报错。
 pub fn m_sqrt(a : Measure) -> Result[Measure, String] {
-  let (dm, dk, ds) = match b_unit_dim_vector(a.unit) {
+  let (dm, dk, ds) = match b_unit_dim_vector_ext(a.unit) {
     Err(e) => return Err(e)
     Ok(v) => v
   }
@@ -834,7 +886,7 @@ pub fn m_sqrt(a : Measure) -> Result[Measure, String] {
 ///|
 /// sin:只收无量纲(弧度);导数 cos(x);结果无量纲。
 pub fn m_sin(a : Measure) -> Result[Measure, String] {
-  let (dm, dk, ds) = match b_unit_dim_vector(a.unit) {
+  let (dm, dk, ds) = match b_unit_dim_vector_ext(a.unit) {
     Err(e) => return Err(e)
     Ok(v) => v
   }
@@ -882,7 +934,7 @@ pub fn m_sin(a : Measure) -> Result[Measure, String] {
 ///|
 /// cos:只收无量纲(弧度);导数 −sin(x);结果无量纲。
 pub fn m_cos(a : Measure) -> Result[Measure, String] {
-  let (dm, dk, ds) = match b_unit_dim_vector(a.unit) {
+  let (dm, dk, ds) = match b_unit_dim_vector_ext(a.unit) {
     Err(e) => return Err(e)
     Ok(v) => v
   }
@@ -934,11 +986,11 @@ pub fn m_convert(
   m : Measure,
   target : Array[UnitAtom],
 ) -> Result[Measure, String] {
-  let src_key = match unit_dim_key(m.unit) {
+  let src_key = match unit_dim_key_ext(m.unit) {
     Err(e) => return Err(e)
     Ok(k) => k
   }
-  let dst_key = match unit_dim_key(target) {
+  let dst_key = match unit_dim_key_ext(target) {
     Err(e) => return Err(e)
     Ok(k) => k
   }
@@ -950,7 +1002,7 @@ pub fn m_convert(
       b_unit_label(target),
     )
   }
-  match unit_factor(target) {
+  match unit_factor_ext(target) {
     Err(e) => return Err(e)
     Ok(f) =>
       if !f.is_finite() || !(f > 0.0) {
@@ -976,7 +1028,7 @@ pub fn m_convert(
 ///|
 /// 无量纲一元函数的前置量纲检查（量纲错误优先于定义域错误，诊断更准确）。
 fn m_require_dimless(m : Measure, fname : String) -> Result[Unit, String] {
-  let (dm, dk, ds) = match b_unit_dim_vector(m.unit) {
+  let (dm, dk, ds) = match b_unit_dim_vector_ext(m.unit) {
     Err(e) => return Err(e)
     Ok(v) => v
   }
@@ -999,7 +1051,7 @@ fn m_unary_dimless(
   center : Double,
   deriv : Double,
 ) -> Result[Measure, String] {
-  let (dm, dk, ds) = match b_unit_dim_vector(m.unit) {
+  let (dm, dk, ds) = match b_unit_dim_vector_ext(m.unit) {
     Err(e) => return Err(e)
     Ok(v) => v
   }
@@ -1279,7 +1331,7 @@ pub fn m_exact_canonical(
     return Err("数值溢出:结果不是有限实数")
   }
   let folded = b_fold_if_dimensionless(b_normalize_atoms(atoms))
-  match unit_factor(folded) {
+  match unit_factor_ext(folded) {
     Err(e) => Err(e)
     Ok(f) =>
       if !(f.is_finite() && f > 0.0) {
@@ -1310,7 +1362,7 @@ pub fn m_make_canonical(
     return Err("数值溢出:结果不是有限实数")
   }
   let folded = b_fold_if_dimensionless(b_normalize_atoms(atoms))
-  match unit_factor(folded) {
+  match unit_factor_ext(folded) {
     Err(e) => Err(e)
     Ok(f) =>
       if !(f.is_finite() && f > 0.0) {

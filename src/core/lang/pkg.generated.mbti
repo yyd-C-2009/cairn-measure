@@ -72,9 +72,13 @@ pub fn b_unc_state_of_label(String) -> @numeric.UncState?
 
 pub fn b_unit_dim_vector(Array[@numeric.UnitAtom]) -> Result[(Int64, Int64, Int64), String]
 
+pub fn b_unit_dim_vector_ext(Array[@numeric.UnitAtom]) -> Result[(Int64, Int64, Int64), String]
+
 pub fn b_unit_label(Array[@numeric.UnitAtom]) -> String
 
 pub fn b_unit_lookup(String) -> (Double, String)?
+
+pub fn b_unit_lookup_ext(String) -> (Double, String)?
 
 pub fn d_abs(Double) -> Double
 
@@ -107,6 +111,8 @@ pub fn i64_pow(Int64, Int64) -> Result[Int64, String]
 pub fn i64_sub_ovf(Int64, Int64) -> Bool
 
 pub fn is_known_unit(String) -> Bool
+
+pub fn is_known_unit_ext(String) -> Bool
 
 pub fn latex_of_source(String, String) -> Result[String, Diagnostic]
 
@@ -157,6 +163,8 @@ pub fn m_unc_exact(@numeric.Measure) -> @numeric.Measure
 pub fn m_val_exact(@numeric.Measure) -> @numeric.Measure
 
 pub fn measure_make(Double, Double, Array[@numeric.UnitAtom], String) -> Result[@numeric.Measure, String]
+
+pub fn measure_make_ext(Double, Double, Array[@numeric.UnitAtom], String) -> Result[@numeric.Measure, String]
 
 pub fn measure_make_plain(Double, Array[@numeric.UnitAtom], String) -> Result[@numeric.Measure, String]
 
@@ -246,9 +254,13 @@ pub fn trig_tan(Double) -> Double
 
 pub fn unit_dim_key(Array[@numeric.UnitAtom]) -> Result[String, String]
 
+pub fn unit_dim_key_ext(Array[@numeric.UnitAtom]) -> Result[String, String]
+
 pub fn unit_display(Array[@numeric.UnitAtom]) -> String
 
 pub fn unit_factor(Array[@numeric.UnitAtom]) -> Result[Double, String]
+
+pub fn unit_factor_ext(Array[@numeric.UnitAtom]) -> Result[Double, String]
 
 pub fn valid_diag_code(String) -> Bool
 
@@ -268,6 +280,13 @@ pub(all) struct ArrayData {
   source : String
   cleared : Bool
   proto : Value?
+}
+
+pub(all) struct CallableId {
+  generation : Int32
+  slot : Int32
+  name : String
+  params : Array[String]
 }
 
 pub(all) struct CellInput {
@@ -586,6 +605,7 @@ pub(all) struct RunOutcome {
   results : Array[CellResult]
   errors : Array[Diagnostic]
   labels : Array[LabelInfo]
+  warnings : Array[Diagnostic]
 }
 
 pub(all) struct SamplingOptions {
@@ -731,6 +751,7 @@ pub(all) enum Value {
   VRef(RefHandle)
   VDict(DictData)
   VString(String)
+  VCallable(CallableId)
 }
 
 pub(all) struct VarInfo {

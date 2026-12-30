@@ -42,10 +42,70 @@ priv enum Expr {
 }
 
 ///|
+/// R4.1 参数类型描述符。Any 为默认;Measure 可带单位约束。
+priv enum TypeDesc {
+  TDAny
+  TDInt
+  TDReal
+  TDNumber
+  TDBool
+  TDString
+  TDMeasure
+  TDList
+  TDDict
+  TDTable
+  TDChart
+  TDFunc
+}
+
+///|
+/// R4.1 区间端点声明:普通表达式或无穷端点(-1 负无穷 / +1 正无穷)。
+priv enum BoundDecl {
+  BoundExpr(Expr, Span)
+  BoundInf(Int32, Span)
+}
+
+///|
+/// R4.1 参数区间声明(含开闭端点;sigma 倍数在 ParamDecl 上)。
+priv struct RangeDecl {
+  lo : BoundDecl
+  hi : BoundDecl
+  lo_open : Bool
+  hi_open : Bool
+  span : Span
+  raw : String
+}
+
+///|
+/// R4.1 形参声明。
+priv struct ParamDecl {
+  name : String
+  type_desc : TypeDesc
+  unit_atoms : Array[UnitAtom]
+  has_unit : Bool
+  range : RangeDecl?
+  pred : Expr?
+  sigma_k : Double
+  sigma_given : Bool
+  span : Span
+  raw : String
+}
+
+///|
+/// R4.1 函数声明。
+priv struct FuncDecl {
+  name : String
+  params : Array[ParamDecl]
+  body : Stmt
+  joint_domain : Expr?
+  span : Span
+}
+
+///|
 /// 语句。
 priv enum Stmt {
   SAssign(String, Expr, Span) // name = expr(位置指向名称)
-  SDef(String, Array[String], Stmt, Span) // name[params] := body
+  SDef(FuncDecl) // name[params] := body
   SDecl(String, Array[UnitAtom]?, Span) // var x / var d @m
   SExpr(Expr)
 }

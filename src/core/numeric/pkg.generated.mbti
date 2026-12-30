@@ -50,6 +50,8 @@ pub fn b_poly_trim(Array[@bigint.BigInt]) -> Array[@bigint.BigInt]
 
 pub fn b_pow_double_checked(Double, Int32) -> Double?
 
+pub let b_r41_unit_defs : Array[(String, Double, String)]
+
 pub fn b_refine_state(UncState, String, Double) -> (UncState, String)
 
 pub fn b_sign_variations(Array[Array[@bigint.BigInt]], @bigint.BigInt, Int32) -> Int32
@@ -78,9 +80,13 @@ pub let b_unit_defs : Array[(String, Double, String)]
 
 pub fn b_unit_dim_vector(Array[UnitAtom]) -> Result[(Int64, Int64, Int64), String]
 
+pub fn b_unit_dim_vector_ext(Array[UnitAtom]) -> Result[(Int64, Int64, Int64), String]
+
 pub fn b_unit_label(Array[UnitAtom]) -> String
 
 pub fn b_unit_lookup(String) -> (Double, String)?
+
+pub fn b_unit_lookup_ext(String) -> (Double, String)?
 
 pub let b_unit_names : Array[String]
 
@@ -113,6 +119,8 @@ pub fn i64_pow(Int64, Int64) -> Result[Int64, String]
 pub fn i64_sub_ovf(Int64, Int64) -> Bool
 
 pub fn is_known_unit(String) -> Bool
+
+pub fn is_known_unit_ext(String) -> Bool
 
 pub fn m_abs(Measure) -> Result[Measure, String]
 
@@ -161,6 +169,8 @@ pub fn m_unc_exact(Measure) -> Measure
 pub fn m_val_exact(Measure) -> Measure
 
 pub fn measure_make(Double, Double, Array[UnitAtom], String) -> Result[Measure, String]
+
+pub fn measure_make_ext(Double, Double, Array[UnitAtom], String) -> Result[Measure, String]
 
 pub fn measure_make_plain(Double, Array[UnitAtom], String) -> Result[Measure, String]
 
@@ -218,9 +228,13 @@ pub let trig_two_over_pi : Double
 
 pub fn unit_dim_key(Array[UnitAtom]) -> Result[String, String]
 
+pub fn unit_dim_key_ext(Array[UnitAtom]) -> Result[String, String]
+
 pub fn unit_display(Array[UnitAtom]) -> String
 
 pub fn unit_factor(Array[UnitAtom]) -> Result[Double, String]
+
+pub fn unit_factor_ext(Array[UnitAtom]) -> Result[Double, String]
 
 // Errors
 

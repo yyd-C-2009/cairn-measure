@@ -16,8 +16,13 @@ pub using @numeric {
   b_nearest_hint,
   b_pow_double_checked,
   unit_factor,
+  unit_factor_ext,
   b_unit_dim_vector,
+  b_unit_dim_vector_ext,
   unit_dim_key,
+  unit_dim_key_ext,
+  b_unit_lookup_ext,
+  is_known_unit_ext,
   unit_display,
 }
 
@@ -34,6 +39,7 @@ pub using @numeric {
   b_state_rank,
   measure_make,
   measure_make_plain,
+  measure_make_ext,
   m_display,
   measure_sources,
   b_add_sub,

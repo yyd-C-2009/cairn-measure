@@ -19,6 +19,7 @@ priv struct PSt {
   mut abs_pending : Int32 // 待闭绝对值层数
   mut abs_skip : Int32 // 指定闭符的 token 下标;-1 = 未指定
   mut abs_tries : Int32 // 绝对值配对试探预算(防指数回溯)
+  mut in_ctx : Int32 // R4.1: 0=成员判断 1=赋值弱绑定 2=迭代器强绑定
 }
 
 ///|
@@ -187,6 +188,7 @@ fn parse_cell_source(cell : String, src : String) -> Result[Stmt?, Diagnostic] {
         abs_pending: 0,
         abs_skip: -1,
         abs_tries: 48,
+        in_ctx: 0,
       }
       if p_peek(p).tok is TEof {
         return Ok(None)
@@ -237,6 +239,7 @@ fn parse_expr_source(cell : String, src : String) -> Result[Expr, Diagnostic] {
         abs_pending: 0,
         abs_skip: -1,
         abs_tries: 48,
+        in_ctx: 0,
       }
       match parse_expr(p) {
         Err(d) => Err(d)
@@ -285,7 +288,11 @@ fn parse_stmt(p : PSt) -> Result[Stmt, Diagnostic] {
           }
           let _ = p_next(p)
           let _ = p_next(p)
-          match parse_expr(p) {
+          let old_in = p.in_ctx
+          p.in_ctx = 1
+          let rr = parse_expr(p)
+          p.in_ctx = old_in
+          match rr {
             Err(d) => Err(d)
             Ok(e) => Ok(SAssign(name, e, tok_span(t)))
           }
@@ -308,19 +315,21 @@ fn stmt_is_def(p : PSt) -> Bool {
   let mut depth = 0
   while i < n {
     let t = p.toks[i]
-    let open = t.tok is TLBrk
-    let close = t.tok is TRBrk
-    if open {
-      depth += 1
-    } else if close {
-      depth -= 1
-      if depth == 0 {
-        if i + 1 < n {
-          return p.toks[i + 1].tok is TColonEq
+    match t.tok {
+      TLBrk | TLPar => depth += 1
+      TRBrk | TRPar => {
+        depth -= 1
+        if depth == 0 {
+          if i + 1 < n {
+            return p.toks[i + 1].tok is TColonEq
+          }
+          return false
         }
-        return false
       }
-    } else if t.tok is TEof {
+      TEof => return false
+      _ => ()
+    }
+    if t.tok is TEof {
       return false
     }
     i += 1
@@ -376,6 +385,171 @@ fn parse_decl(p : PSt) -> Result[Stmt, Diagnostic] {
 }
 
 ///|
+fn parse_type_desc_name(n : String) -> TypeDesc? {
+  if ascii_eq_ci(n, "Any") {
+    Some(TDAny)
+  } else if ascii_eq_ci(n, "Int") {
+    Some(TDInt)
+  } else if ascii_eq_ci(n, "Real") {
+    Some(TDReal)
+  } else if ascii_eq_ci(n, "Number") {
+    Some(TDNumber)
+  } else if ascii_eq_ci(n, "Bool") {
+    Some(TDBool)
+  } else if ascii_eq_ci(n, "String") {
+    Some(TDString)
+  } else if ascii_eq_ci(n, "Measure") {
+    Some(TDMeasure)
+  } else if ascii_eq_ci(n, "List") {
+    Some(TDList)
+  } else if ascii_eq_ci(n, "Dict") {
+    Some(TDDict)
+  } else if ascii_eq_ci(n, "Table") {
+    Some(TDTable)
+  } else if ascii_eq_ci(n, "Chart") {
+    Some(TDChart)
+  } else if ascii_eq_ci(n, "Func") {
+    Some(TDFunc)
+  } else {
+    None
+  }
+}
+
+///|
+fn p_slice_tokens(p : PSt, start_idx : Int32, end_idx : Int32) -> String {
+  if start_idx < 0 ||
+    end_idx < start_idx ||
+    end_idx >= p.toks.length() ||
+    start_idx >= p.toks.length() {
+    return ""
+  }
+  let s0 = p.toks[start_idx].u_start
+  let s1 = p.toks[end_idx].u_end
+  if s0 < 0 || s1 < s0 || s1 > p.src.length() {
+    ""
+  } else {
+    p.src[s0:s1].to_owned().trim().to_owned()
+  }
+}
+
+///|
+/// 判定以 ( 开始的右侧是否为区间字面量:在同层出现逗号即区间。
+fn p_range_like_paren(p : PSt) -> Bool {
+  let n = p.toks.length()
+  let mut i = p.pos
+  let mut depth = 0
+  while i < n {
+    match p.toks[i].tok {
+      TLPar | TLBrk => depth += 1
+      TRPar | TRBrk => {
+        depth -= 1
+        if depth <= 0 {
+          return false
+        }
+      }
+      TComma => if depth == 1 { return true }
+      TEof => return false
+      _ => ()
+    }
+    i += 1
+  }
+  false
+}
+
+///|
+fn parse_bound_decl(p : PSt) -> Result[BoundDecl, Diagnostic] {
+  let t = p_peek(p)
+  match t.tok {
+    TIdent(n, m) if !m && ascii_eq_ci(n, "inf") || (!m && n == "∞") => {
+      let _ = p_next(p)
+      Ok(BoundInf(1, tok_span(t)))
+    }
+    TPlus => {
+      let t2 = p_peek2(p)
+      match t2.tok {
+        TIdent(n, m) if !m && ascii_eq_ci(n, "inf") => {
+          let _ = p_next(p)
+          let _ = p_next(p)
+          Ok(BoundInf(1, { line: t.line, col_start: t.col_start, col_end: t2.col_end }))
+        }
+        _ =>
+          match parse_expr(p) {
+            Err(d) => Err(d)
+            Ok(e) => Ok(BoundExpr(e, span_of(e)))
+          }
+      }
+    }
+    TMinus => {
+      let t2 = p_peek2(p)
+      match t2.tok {
+        TIdent(n, m) if !m && ascii_eq_ci(n, "inf") => {
+          let _ = p_next(p)
+          let _ = p_next(p)
+          Ok(BoundInf(-1, { line: t.line, col_start: t.col_start, col_end: t2.col_end }))
+        }
+        _ =>
+          match parse_expr(p) {
+            Err(d) => Err(d)
+            Ok(e) => Ok(BoundExpr(e, span_of(e)))
+          }
+      }
+    }
+    _ =>
+      match parse_expr(p) {
+        Err(d) => Err(d)
+        Ok(e) => Ok(BoundExpr(e, span_of(e)))
+      }
+  }
+}
+
+///|
+fn parse_range_decl(p : PSt) -> Result[RangeDecl, Diagnostic] {
+  let open_idx = p.pos
+  let ot = p_next(p)
+  let lo_open = ot.tok is TLPar
+  if !lo_open && !(ot.tok is TLBrk) {
+    return Err(p_diag_tok(p, "syntax", ot, "区间需要以 [ 或 ( 开始", ""))
+  }
+  let lo = match parse_bound_decl(p) {
+    Err(d) => return Err(d)
+    Ok(b) => b
+  }
+  let ct = p_peek(p)
+  if !(ct.tok is TComma) {
+    return Err(
+      p_diag_tok(p, "syntax", ct, "区间两个端点之间需要 ,", "例如 [0,1] 或 (0,1]"),
+    )
+  }
+  let _ = p_next(p)
+  let hi = match parse_bound_decl(p) {
+    Err(d) => return Err(d)
+    Ok(b) => b
+  }
+  let close_idx = p.pos
+  let cl = p_peek(p)
+  let hi_open = cl.tok is TRPar
+  if !hi_open && !(cl.tok is TRBrk) {
+    return Err(
+      p_diag_tok(p, "syntax", cl, "区间缺少右端点 ] 或 )", "例如 [0,1] 或 (0,1]"),
+    )
+  }
+  let _ = p_next(p)
+  let span : Span = {
+    line: ot.line,
+    col_start: ot.col_start,
+    col_end: cl.col_end,
+  }
+  Ok({
+    lo,
+    hi,
+    lo_open,
+    hi_open,
+    span,
+    raw: p_slice_tokens(p, open_idx, close_idx),
+  })
+}
+
+///|
 fn parse_def(p : PSt) -> Result[Stmt, Diagnostic] {
   let nt = p_next(p) // 名称
   let name = match nt.tok {
@@ -395,24 +569,26 @@ fn parse_def(p : PSt) -> Result[Stmt, Diagnostic] {
   if !(lb.tok is TLBrk) {
     return Err(p_diag_tok(p, "syntax", lb, "定义缺少参数表 [", ""))
   }
-  let params : Array[String] = []
-  while true {
+  let params : Array[ParamDecl] = []
+  let mut joint : Expr? = None
+  let mut done = false
+  if p_peek(p).tok is TRBrk {
+    let _ = p_next(p)
+    done = true
+  }
+  while !done {
     let t = p_peek(p)
-    match t.tok {
+    let pn = match t.tok {
       TIdent(pn, pmarker) => {
         match reserved_def_error(p, t, pn) {
           Some(d) => return Err(d)
           None => ()
         }
-        if params.contains(pn) {
-          return Err(p_diag_tok(p, "params", t, "形参重名:\{pn}", ""))
-        }
         let _ = pmarker
-        let _ = p_next(p)
-        params.push(pn)
+        pn
       }
-      TRBrk => return Err(p_diag_tok(p, "syntax", t, "参数表中缺少参数", ""))
       TEof => return Err(p_diag_tok(p, "syntax", t, "定义缺少 ]", ""))
+      TSemicolon => return Err(p_diag_tok(p, "syntax", t, "参数表中缺少参数", ""))
       _ =>
         return Err(
           p_diag_tok(
@@ -420,6 +596,152 @@ fn parse_def(p : PSt) -> Result[Stmt, Diagnostic] {
           ),
         )
     }
+    if params.any(fn(q) { q.name == pn }) {
+      return Err(p_diag_tok(p, "params", t, "形参重名:\{pn}", ""))
+    }
+    let pspan = tok_span(t)
+    let param_start_idx = p.pos
+    let _ = p_next(p) // 参数名
+    let mut type_desc = TDAny
+    let mut unit_atoms : Array[UnitAtom] = []
+    let mut has_unit = false
+    if p_peek(p).tok is TColon {
+      let _ = p_next(p)
+      let tt = p_next(p)
+      let tname = match tt.tok {
+        TIdent(tn, tm) => {
+          if tm {
+            return Err(p_diag_tok(p, "syntax", tt, "类型名不能带形参标记", ""))
+          }
+          tn
+        }
+        _ =>
+          return Err(
+            p_diag_tok(p, "syntax", tt, ": 后需要类型名,如 Real、Measure[m/s]", ""),
+          )
+      }
+      type_desc = match parse_type_desc_name(tname) {
+        Some(td) => td
+        None =>
+          return Err(
+            p_diag_tok(
+              p,
+              "params",
+              tt,
+              "未知的类型描述符「\{tname}」",
+              "支持 Int/Real/Number/Bool/String/Measure/List/Dict/Table/Chart/Func/Any",
+            ),
+          )
+      }
+      if type_desc is TDMeasure && p_peek(p).tok is TLBrk {
+        let _ = p_next(p)
+        let ut = p_peek(p)
+        let uname = match ut.tok {
+          TIdent(un, um) => {
+            if um {
+              return Err(p_diag_tok(p, "syntax", ut, "单位名不能带形参标记", ""))
+            }
+            un
+          }
+          _ =>
+            return Err(
+              p_diag_tok(p, "syntax", ut, "Measure[ 后需要单位名,如 Measure[m/s]", ""),
+            )
+        }
+        unit_atoms = match parse_unit_tail(p, uname, ut) {
+          Err(d) => return Err(d)
+          Ok(a) => a
+        }
+        let cl = p_next(p)
+        if !(cl.tok is TRBrk) {
+          return Err(p_diag_tok(p, "syntax", cl, "Measure[单位] 缺少 ]", ""))
+        }
+        has_unit = true
+      }
+    }
+    let mut range : RangeDecl? = None
+    let mut pred : Expr? = None
+    let in_tok = p_peek(p)
+    let mut has_in = false
+    match in_tok.tok {
+      TIdent(n, m) => if !m && n == "in" { has_in = true }
+      _ => ()
+    }
+    if has_in {
+      let _ = p_next(p)
+      let rt = p_peek(p)
+      let is_range = rt.tok is TLBrk ||
+        (rt.tok is TLPar && p_range_like_paren(p))
+      if is_range {
+        range = Some(match parse_range_decl(p) {
+          Err(d) => return Err(d)
+          Ok(r) => r
+        })
+      } else {
+        pred = Some(match parse_expr(p) {
+          Err(d) => return Err(d)
+          Ok(e) => e
+        })
+      }
+    }
+    let mut sigma_k = 1.0
+    let mut sigma_given = false
+    if p_peek(p).tok is TAt {
+      let at_tok = p_next(p)
+      let st = p_peek(p)
+      match st.tok {
+        TIdent(n, m) if !m && (n == "σ" || ascii_eq_ci(n, "sigma")) => {
+          let _ = p_next(p)
+          sigma_k = 1.0
+          sigma_given = true
+        }
+        TInt(v, _) => {
+          let _ = p_next(p)
+          if v < 0L {
+            return Err(p_diag_tok(p, "domain", st, "sigma 倍数必须是非负有限实数", ""))
+          }
+          sigma_k = v.to_double()
+          sigma_given = true
+          if p_peek(p).tok is TIdent(n, m) && !m && (n == "σ" || ascii_eq_ci(n, "sigma")) {
+            let _ = p_next(p)
+          }
+        }
+        TReal(v, _) => {
+          let _ = p_next(p)
+          if v < 0.0 || !d_finite(v) {
+            return Err(p_diag_tok(p, "domain", st, "sigma 倍数必须是非负有限实数", ""))
+          }
+          sigma_k = v
+          sigma_given = true
+          if p_peek(p).tok is TIdent(n, m) && !m && (n == "σ" || ascii_eq_ci(n, "sigma")) {
+            let _ = p_next(p)
+          }
+        }
+        TMinus =>
+          return Err(p_diag_tok(p, "domain", st, "sigma 倍数必须是非负有限实数", ""))
+        _ =>
+          return Err(
+            p_diag_tok(p, "syntax", at_tok, "@ 后需要 sigma 倍数,如 @ 2σ 或 @ 2sigma", ""),
+          )
+      }
+      if sigma_k < 0.0 || !d_finite(sigma_k) {
+        return Err(p_diag_tok(p, "domain", at_tok, "sigma 倍数必须是非负有限实数", ""))
+      }
+    }
+    let end_idx = if p.pos > param_start_idx { p.pos - 1 } else { param_start_idx }
+    let raw = p_slice_tokens(p, param_start_idx, end_idx)
+    params.push({
+      name: pn,
+      type_desc,
+      unit_atoms,
+      has_unit,
+      range,
+      pred,
+      sigma_k,
+      sigma_given,
+      span: pspan,
+      raw,
+    })
     let t2 = p_peek(p)
     if t2.tok is TComma {
       let _ = p_next(p)
@@ -427,11 +749,26 @@ fn parse_def(p : PSt) -> Result[Stmt, Diagnostic] {
     }
     if t2.tok is TRBrk {
       let _ = p_next(p)
-      break
+      done = true
+    } else if t2.tok is TSemicolon {
+      let _ = p_next(p)
+      joint = Some(match parse_expr(p) {
+        Err(d) => return Err(d)
+        Ok(e) => e
+      })
+      let ct = p_peek(p)
+      if !(ct.tok is TRBrk) {
+        return Err(
+          p_diag_tok(p, "syntax", ct, "联合定义域表达式后需要 ] 结束参数表", ""),
+        )
+      }
+      let _ = p_next(p)
+      done = true
+    } else {
+      return Err(
+        p_diag_tok(p, "syntax", t2, "实参之间用 , 分隔,参数表用 ] 结束", ""),
+      )
     }
-    return Err(
-      p_diag_tok(p, "syntax", t2, "实参之间用 , 分隔,参数表用 ] 结束", ""),
-    )
   }
   let ce = p_next(p)
   if !(ce.tok is TColonEq) {
@@ -478,7 +815,13 @@ fn parse_def(p : PSt) -> Result[Stmt, Diagnostic] {
       Ok(e) => SExpr(e)
     }
   }
-  Ok(SDef(name, params, body, tok_span(nt)))
+  Ok(SDef({
+    name,
+    params,
+    body,
+    joint_domain: joint,
+    span: tok_span(nt),
+  }))
 }
 
 ///|
@@ -692,6 +1035,16 @@ fn parse_andlvl(p : PSt) -> Result[Expr, Diagnostic] {
 
 ///|
 /// i in collection:可复用迭代器;左侧必须是裸变量名。
+fn bound_decl_to_expr(b : BoundDecl, span : Span) -> Expr {
+  match b {
+    BoundExpr(e, _) => e
+    BoundInf(sign, sp) =>
+      EVar(if sign > 0 { "$r41infp" } else { "$r41infm" }, sp)
+  }
+}
+
+///|
+/// i in collection 或成员判断:按 AST 上下文区分迭代器绑定与 in 成员语义。
 fn parse_inlvl(p : PSt) -> Result[Expr, Diagnostic] {
   match parse_notlvl(p) {
     Err(d) => Err(d)
@@ -706,53 +1059,86 @@ fn parse_inlvl(p : PSt) -> Result[Expr, Diagnostic] {
         return Ok(l)
       }
       let lspan = span_of(l)
-      let name = match strip_group(l) {
-        EVar(n, _) => {
-          match reserved_kind(n) {
-            Some(_) =>
-              return Err(
-                p_diag(
-                  p,
-                  "syntax",
-                  lspan.line,
-                  lspan.col_start,
-                  lspan.col_end,
-                  "迭代名不能是保留名:\{n}",
-                  "",
-                ),
-              )
-            None => ()
+      let _ = p_next(p) // in
+      let rt = p_peek(p)
+      let is_range = rt.tok is TLBrk ||
+        (rt.tok is TLPar && p_range_like_paren(p))
+      if is_range {
+        match parse_range_decl(p) {
+          Err(d) => Err(d)
+          Ok(rd) => {
+            let span : Span = {
+              line: lspan.line,
+              col_start: lspan.col_start,
+              col_end: rd.span.col_end,
+            }
+            let lo = bound_decl_to_expr(rd.lo, rd.span)
+            let hi = bound_decl_to_expr(rd.hi, rd.span)
+            let mut flags = 0L
+            if rd.lo_open {
+              flags = flags + 1L
+            }
+            if rd.hi_open {
+              flags = flags + 2L
+            }
+            Ok(
+              ECall(
+                "__in_interval__",
+                [l, lo, hi, ELitInt(flags, "", rd.span)],
+                span,
+              ),
+            )
           }
-          n
         }
-        _ =>
-          return Err(
-            p_diag(
-              p,
-              "syntax",
-              lspan.line,
-              lspan.col_start,
-              lspan.col_end,
-              "in 左侧需要是迭代变量名,如 n in 1..12",
-              "",
-            ),
-          )
-      }
-      let _ = p_next(p)
-      match parse_notlvl(p) {
-        Err(d) => Err(d)
-        Ok(r) =>
-          Ok(
-            EIter(
-              name,
-              r,
-              {
-                line: lspan.line,
-                col_start: lspan.col_start,
-                col_end: span_of(r).col_end,
-              },
-            ),
-          )
+      } else {
+        match parse_notlvl(p) {
+          Err(d) => Err(d)
+          Ok(r) => {
+            let rspan = span_of(r)
+            let span : Span = {
+              line: lspan.line,
+              col_start: lspan.col_start,
+              col_end: rspan.col_end,
+            }
+            let mut as_iter = false
+            let mut iter_name = ""
+            match strip_group(l) {
+              EVar(n, _) => {
+                let strong = p.in_ctx == 2
+                let weak = p.in_ctx == 1
+                let range_like = match strip_group(r) {
+                  ERange(_, _, _, _) | EArray(_, _) => true
+                  _ => false
+                }
+                if strong || (weak && range_like) {
+                  match reserved_kind(n) {
+                    Some(_) =>
+                      return Err(
+                        p_diag(
+                          p,
+                          "syntax",
+                          lspan.line,
+                          lspan.col_start,
+                          lspan.col_end,
+                          "迭代名不能是保留名:\{n}",
+                          "",
+                        ),
+                      )
+                    None => ()
+                  }
+                  as_iter = true
+                  iter_name = n
+                }
+              }
+              _ => ()
+            }
+            if as_iter {
+              Ok(EIter(iter_name, r, span))
+            } else {
+              Ok(ECall("__in__", [l, r], span))
+            }
+          }
+        }
       }
     }
   }
@@ -1160,6 +1546,41 @@ fn parse_postfix(p : PSt) -> Result[Expr, Diagnostic] {
 }
 
 ///|
+fn parse_dollar_primary(p : PSt, dollar_tok : Token) -> Result[Expr, Diagnostic] {
+  let nt = p_peek(p)
+  let inner : Expr = match nt.tok {
+    TIdent(name, marker) => {
+      if marker {
+        return Err(p_diag_tok(p, "syntax", nt, "形参标记 _ 只能用于参数声明,试试 \{name}", ""))
+      }
+      if name == "true" {
+        let _ = p_next(p)
+        EBool(true, tok_span(nt))
+      } else if name == "false" {
+        let _ = p_next(p)
+        EBool(false, tok_span(nt))
+      } else if is_r2_keyword(name) {
+        return Err(p_diag_tok(p, "syntax", nt, "\{name} 是保留字,不能作为表达式", ""))
+      } else {
+        let _ = p_next(p)
+        EVar(name, tok_span(nt))
+      }
+    }
+    _ =>
+      match parse_primary(p) {
+        Err(d) => return Err(d)
+        Ok(e) => e
+      }
+  }
+  let span : Span = {
+    line: dollar_tok.line,
+    col_start: dollar_tok.col_start,
+    col_end: span_of(inner).col_end,
+  }
+  Ok(ECall("__capture__", [inner], span))
+}
+
+///|
 fn parse_primary(p : PSt) -> Result[Expr, Diagnostic] {
   let t = p_next(p)
   match t.tok {
@@ -1211,6 +1632,7 @@ fn parse_primary(p : PSt) -> Result[Expr, Diagnostic] {
         }
       }
     TBraceL => parse_array_lit(p, t)
+    TDollar => parse_dollar_primary(p, t)
     TMissing => Ok(EMissing(tok_span(t)))
     TBarBar => parse_abs_body_after_open(p, t)
     TAbsOpen => parse_abs_body_after_open(p, t)
@@ -1530,7 +1952,7 @@ fn parse_at_unit(p : PSt) -> Result[Array[UnitAtom], Diagnostic] {
       if ut.gap {
         return Err(p_diag_tok(p, "syntax", ut, "单位名要紧跟 @,如 @m", ""))
       }
-      if !is_known_unit(un) {
+      if !is_known_unit_ext(un) {
         return Err(unknown_unit_diag(p, ut, un))
       }
       parse_unit_tail(p, un, ut)
@@ -1549,14 +1971,14 @@ fn try_unit_gap(p : PSt) -> Result[Array[UnitAtom]?, Diagnostic] {
         return Err(p_diag_tok(p, "syntax", t, "单位名不能带形参标记", ""))
       }
       if !t.gap {
-        if is_known_unit(uname) {
+        if is_known_unit_ext(uname) {
           return Err(
             p_diag_tok(p, "syntax", t, "数值与单位之间需要空格,试试 2 cm", ""),
           )
         }
         return Ok(None)
       }
-      if !is_known_unit(uname) {
+      if !is_known_unit_ext(uname) {
         return Ok(None)
       }
       match parse_unit_tail(p, uname, t) {
@@ -1607,7 +2029,7 @@ fn parse_unit_tail(
           match t2.tok {
             TIdent(un, um) =>
               // 延迟校验:只有无空格的已知单位才继续单位组合;未知则交给算术层
-              if um || t2.gap || !is_known_unit(un) {
+              if um || t2.gap || !is_known_unit_ext(un) {
                 done = true
               } else {
                 let neg = t.tok is TSlash
@@ -1707,23 +2129,23 @@ fn parse_call(
   let is_solve = ascii_eq_ci(name, "solve") || ascii_eq_ci(name, "nsolve")
   let args : Array[Expr] = []
   if p_peek(p).tok is TRBrk {
-    let rb = p_next(p)
-    let _ = rb
-    return Err(
-      p_diag(
-        p,
-        "params",
-        name_tok.line,
-        name_tok.col_start,
-        rb.col_end,
-        "调用至少需要一个实参",
-        "",
-      ),
-    )
+    let _ = p_next(p)
+    return Ok(ECall(name, [], tok_span(name_tok)))
   }
   while true {
     p.eq_ctx = is_solve && args.length() == 0
+    let old_in = p.in_ctx
+    let ai = args.length()
+    let new_in = if (ascii_eq_ci(name, "each") || ascii_eq_ci(name, "plot")) && ai == 1 {
+      2
+    } else if ascii_eq_ci(name, "scatter") && ai == 2 {
+      2
+    } else {
+      0
+    }
+    p.in_ctx = new_in
     let r = parse_expr(p)
+    p.in_ctx = old_in
     p.eq_ctx = false
     match r {
       Err(d) => return Err(d)
@@ -1986,6 +2408,7 @@ pub fn parse_unit_atoms(text : String) -> Result[Array[UnitAtom], String] {
         abs_pending: 0,
         abs_skip: -1,
         abs_tries: 8,
+        in_ctx: 0,
       }
       // 允许前后空白
       if p_peek(p).tok is TEof {
@@ -1996,7 +2419,7 @@ pub fn parse_unit_atoms(text : String) -> Result[Array[UnitAtom], String] {
           if m {
             return Err("单位名不能带形参标记")
           }
-          if !is_known_unit(n) {
+          if !is_known_unit_ext(n) {
             return Err(unknown_unit_msg(n))
           }
           match parse_unit_tail(p, n, p_peek(p)) {
@@ -2155,7 +2578,7 @@ pub fn analyze_number_names(
           let nt = toks[i + 1]
           match nt.tok {
             TIdent(nm, marker) => {
-              if !marker && is_known_unit(nm) {
+              if !marker && is_known_unit_ext(nm) {
                 let atoms = [UnitAtom::{ name: nm, power: 1, }]
                 let dk = match unit_dim_key(atoms) {
                   Ok(k) => k
@@ -2188,7 +2611,7 @@ pub fn analyze_number_names(
                 let ut = toks[i + 2]
                 match ut.tok {
                   TIdent(un, m2) => {
-                    if !m2 && is_known_unit(un) {
+                    if !m2 && is_known_unit_ext(un) {
                       let atoms = [UnitAtom::{ name: un, power: 1, }]
                       let dk = match unit_dim_key(atoms) {
                         Ok(k) => k

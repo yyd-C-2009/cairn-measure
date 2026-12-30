@@ -17,7 +17,10 @@ pub fn latex_of_source(
 fn lx_stmt(s : Stmt) -> String {
   match s {
     SAssign(n, e, _) => "\{lx_name(n)} = \{lx_expr(e)}"
-    SDef(n, ps, body, _) => {
+    SDef(dec) => {
+      let n = dec.name
+      let ps = dec.params.map(fn(p) { p.name })
+      let body = dec.body
       let b = StringBuilder()
       b.write_string("\\text{def}\\ ")
       b.write_string(lx_name(n))

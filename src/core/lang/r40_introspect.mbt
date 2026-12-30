@@ -112,7 +112,12 @@ fn r40_introspect_eval(
       Err(d) => return Err(d)
       Ok(v) => v
     }
-    return Ok(VString(value_kind(v)))
+    let k = match v {
+      VCallable(_) => "func"
+      VFormula(_) => "formula"
+      _ => value_kind(v)
+    }
+    return Ok(VString(k))
   }
   if lname == "val" || lname == "unit" || lname == "unc" || lname == "rel" || lname == "sources" {
     if args.length() != 1 {

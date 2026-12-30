@@ -665,7 +665,17 @@ fn handle_run(req : Map[String, @json.Json]) -> String {
                     if outcome.labels.length() > 0 {
                       fields.push(("labels", r21_labels_to_json(outcome.labels)))
                     }
-                    jobj(fields).stringify()
+                    if outcome.warnings.length() > 0 {
+                    fields.push(
+                      (
+                        "warnings",
+                        @json.Json::array(
+                          outcome.warnings.map(fn(d) { diag_to_json(d) }),
+                        ),
+                      ),
+                    )
+                  }
+                  jobj(fields).stringify()
                   } else {
                     run_failure_response(results, outcome.errors)
                   }

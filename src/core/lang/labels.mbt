@@ -20,6 +20,7 @@ priv struct R21RunState {
   options : RunOptions
   cell_ids : Array[String]
   static_labels : Map[String, String] // 名字→目标 cell(含后文 label 定义;仅用于前向诊断)
+  r41_warnings : Array[R41WarningRec] // R4.1:不确定度边界警告(聚合计数)
 }
 
 ///|
@@ -31,6 +32,7 @@ fn r21_empty_state() -> R21RunState {
     options: r2_run_options_default(),
     cell_ids: [],
     static_labels: Map([]),
+    r41_warnings: [],
   }
 }
 
@@ -160,7 +162,7 @@ fn r21_scan_expr(
 fn r21_scan_stmt(stmt : Stmt, refs : Array[String], labels : Array[String]) -> Unit {
   match stmt {
     SAssign(_, e, _) => r21_scan_expr(e, refs, labels)
-    SDef(_, _, body, _) => r21_scan_stmt(body, refs, labels)
+    SDef(dec) => r21_scan_stmt(dec.body, refs, labels)
     SDecl(_, _, _) => ()
     SExpr(e) => r21_scan_expr(e, refs, labels)
   }

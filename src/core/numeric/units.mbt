@@ -152,6 +152,114 @@ pub fn b_pow_double_checked(base : Double, exp : Int32) -> Double? {
 }
 
 ///|
+/// R4.1 扩展单位:语言层允许 km/h 等常用单位,同时保持历史 numeric API
+/// (is_known_unit/unit_factor/unit_dim_key/measure_make)对未知单位的既有行为,
+/// 由现有数值测试锁定。
+pub let b_r41_unit_defs : Array[(String, Double, String)] = [
+  ("km", 1000.0, "m"),
+  ("h", 3600.0, "s"),
+]
+
+///|
+pub fn b_unit_lookup_ext(name : String) -> (Double, String)? {
+  match b_unit_lookup(name) {
+    Some(v) => Some(v)
+    None => {
+      for i in 0..<b_r41_unit_defs.length() {
+        let (n, f, d) = b_r41_unit_defs[i]
+        if n == name {
+          return Some((f, d))
+        }
+      }
+      None
+    }
+  }
+}
+
+///|
+pub fn is_known_unit_ext(name : String) -> Bool {
+  b_unit_lookup_ext(name) is Some(_)
+}
+
+///|
+pub fn unit_factor_ext(atoms : Array[UnitAtom]) -> Result[Double, String] {
+  let mut f = 1.0
+  for i in 0..<atoms.length() {
+    let a = atoms[i]
+    match b_unit_lookup_ext(a.name) {
+      Some((fac, _)) =>
+        if a.power != 0 {
+          match b_pow_double_checked(fac, a.power) {
+            Some(v) => f = f * v
+            None =>
+              return Err(
+                "单位 " +
+                a.name +
+                "^" +
+                a.power.to_string() +
+                " 的换算倍率超出范围",
+              )
+          }
+        }
+      None => return Err("未知的单位 " + a.name + b_nearest_hint(a.name))
+    }
+    if !f.is_finite() {
+      return Err("单位换算倍率不是有限实数")
+    }
+  }
+  if !(f > 0.0) || !f.is_finite() {
+    return Err("单位换算倍率不是有限正数")
+  }
+  Ok(f)
+}
+
+///|
+pub fn b_unit_dim_vector_ext(
+  atoms : Array[UnitAtom],
+) -> Result[(Int64, Int64, Int64), String] {
+  let mut dm = 0L
+  let mut dk = 0L
+  let mut ds = 0L
+  for i in 0..<atoms.length() {
+    let a = atoms[i]
+    match b_unit_lookup_ext(a.name) {
+      Some((_, base)) => {
+        let p = a.power.to_int64()
+        if base == "m" {
+          dm = dm + p
+        } else if base == "kg" {
+          dk = dk + p
+        } else {
+          ds = ds + p
+        }
+      }
+      None => return Err("未知的单位 " + a.name + b_nearest_hint(a.name))
+    }
+  }
+  Ok((dm, dk, ds))
+}
+
+///|
+pub fn unit_dim_key_ext(atoms : Array[UnitAtom]) -> Result[String, String] {
+  match b_unit_dim_vector_ext(atoms) {
+    Err(e) => Err(e)
+    Ok((dm, dk, ds)) => {
+      let parts : Array[String] = []
+      if dm != 0L {
+        parts.push("m^" + dm.to_string())
+      }
+      if dk != 0L {
+        parts.push("kg^" + dk.to_string())
+      }
+      if ds != 0L {
+        parts.push("s^" + ds.to_string())
+      }
+      Ok(parts.join(" "))
+    }
+  }
+}
+
+///|
 pub fn unit_factor(atoms : Array[UnitAtom]) -> Result[Double, String] {
   let mut f = 1.0
   for i in 0..<atoms.length() {

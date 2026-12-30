@@ -10,6 +10,16 @@ pub(all) struct FormulaSig {
 }
 
 ///|
+/// R4.1 函数对象稳定身份:generation 区分文档求值代次,slot 为本次求值的槽号;
+/// name/params 仅用于公开签名展示,不暴露 AST/环境/指针。generation=0 表示内置纯函数。
+pub(all) struct CallableId {
+  generation : Int32
+  slot : Int32
+  name : String
+  params : Array[String]
+}
+
+///|
 pub(all) enum Value {
   VInt(Int64)
   VReal(Double)
@@ -30,6 +40,8 @@ pub(all) enum Value {
   // ---- R4.0 数据对象:Dict 与 String 基础值 ----
   VDict(DictData)
   VString(String)
+  // ---- R4.1 函数对象 ----
+  VCallable(CallableId)
 }
 
 ///|
@@ -86,6 +98,7 @@ pub(all) struct RunOutcome {
   results : Array[CellResult]
   errors : Array[Diagnostic]
   labels : Array[LabelInfo] // R2.1:本次 run 登记的标签(manifest + 表达式标签)
+  warnings : Array[Diagnostic] // R4.1:不确定度边界等非致命警告(聚合并计数)
 }
 
 // ======================= 诊断 =======================

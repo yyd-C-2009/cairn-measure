@@ -406,7 +406,7 @@ fn r2_pred_keep(
       ctx.depth += 1
       let r = match def.body {
         SExpr(body) => r2_pred_expr(ctx, body, s)
-        SAssign(_, _, _) | SDef(_, _, _, _) | SDecl(_, _, _) =>
+        SAssign(_, _, _) | SDef(_) | SDecl(_, _, _) =>
           Err(
             ctx_diag(
               ctx,
@@ -633,6 +633,8 @@ fn r2_eval_index(
     Err(d) => Err(d)
     Ok(v) =>
       match v {
+        VCallable(id) => r41_invoke_callable_exprs(ctx, id, args, span, scope)
+        VSolution(sol) => r2_solution_index(ctx, sol, args, span)
         VArray(_) | VIter(_) | VMissing | VDict(_) =>
           r2_index_value(ctx, v, args, span, scope)
         _ =>

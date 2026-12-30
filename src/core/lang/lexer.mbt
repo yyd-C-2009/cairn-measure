@@ -44,6 +44,8 @@ priv enum Tok {
   TAbsClose // r||
   TArrow // ->
   TAt // @
+  TDollar // R4.1 立即求值/冻结 $
+  TSemicolon // R4.1 联合定义域分隔 ;
   TMissing // _
   TEof
 }
@@ -675,6 +677,34 @@ fn lex_source(cell : String, src : String) -> Result[Array[Token], Diagnostic] {
             ),
           )
         }
+      }
+      0x24 => {
+        // R4.1 立即求值/冻结 $
+        st.pos += 1
+        st.col += 1
+        toks.push({
+          tok: TDollar,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
+      }
+      0x3B => {
+        // R4.1 联合定义域分隔 ;
+        st.pos += 1
+        st.col += 1
+        toks.push({
+          tok: TSemicolon,
+          line: tl,
+          col_start: tc,
+          col_end: st.col,
+          gap,
+          u_start: us,
+          u_end: st.pos,
+        })
       }
       0x40 => {
         st.pos += 1

@@ -309,24 +309,57 @@ fn fit_extract_model(
     Err(d) => return Err(d)
     Ok(v) => v
   }
-  let sig = match av {
-    VFormula(s) => s
+  let (sig, def) = match av {
+    VCallable(id) => {
+      if id.generation != ctx.callables.generation {
+        return Err(
+          ctx_diag(
+            ctx,
+            "params",
+            span_of(arg0),
+            "fitnl 模型函数句柄已失效或来自其他文档求值代次",
+            "请在当前文档中重新定义模型函数",
+          ),
+        )
+      }
+      match ctx.callables.entries.get(id.slot) {
+        Some(fd) => {
+          let s : FormulaSig = {
+            name: fd.legacy.name,
+            params: fd.legacy.params,
+            outputs: fd.legacy.outputs,
+          }
+          (s, fd.legacy)
+        }
+        None =>
+          return Err(
+            ctx_diag(
+              ctx,
+              "undefined",
+              span_of(arg0),
+              "找不到模型函数 \{id.name}",
+              "",
+            ),
+          )
+      }
+    }
+    VFormula(s) =>
+      match ctx.formulas.get(s.name) {
+        Some(d) => (s, d)
+        None =>
+          return Err(
+            ctx_diag(ctx, "undefined", span_of(arg0), "找不到模型公式 \{s.name}", ""),
+          )
+      }
     other =>
       return Err(
         ctx_diag(
           ctx,
           "params",
           span_of(arg0),
-          "fitnl 的第一个参数必须是已定义公式(模型),得到 \{describe_value_kind(other)}",
+          "fitnl 的第一个参数必须是已定义函数(模型),得到 \{describe_value_kind(other)}",
           "先定义 F[t] := A*exp[-k*t]+B,再写 fitnl[F, x, y, {初值}, \"params=A,k,B\"]",
         ),
-      )
-  }
-  let def = match ctx.formulas.get(sig.name) {
-    Some(d) => d
-    None =>
-      return Err(
-        ctx_diag(ctx, "undefined", span_of(arg0), "找不到模型公式 \{sig.name}", ""),
       )
   }
   let body = match def.body {
@@ -1178,6 +1211,9 @@ fn fit_run_dim_inference(
     r21: ctx.r21,
     doc_id: ctx.doc_id,
     propagation: ctx.propagation,
+    callables: ctx.callables,
+    call_ids: ctx.call_ids.copy(),
+    pure_depth: ctx.pure_depth,
   }
   let inf = match r2c_infer_dims(
     ictx, scope, var_names, [(model.body, y_expr)], extra,

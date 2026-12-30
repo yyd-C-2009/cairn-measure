@@ -24,6 +24,7 @@ pub fn value_kind(v : Value) -> String {
     VRef(_) => "ref"
     VDict(_) => "dict"
     VString(_) => "string"
+    VCallable(_) => "formula"
   }
 }
 
@@ -41,6 +42,11 @@ fn b_display_json(state : DisplayState, reason : String) -> @json.Json {
 /// 公式签名字符串,如 "rho[m, r]"。
 fn b_formula_signature(sig : FormulaSig) -> String {
   sig.name + "[" + sig.params.join(", ") + "]"
+}
+
+///|
+fn b_callable_signature(id : CallableId) -> String {
+  id.name + "[" + id.params.join(", ") + "]"
 }
 
 ///|
@@ -147,6 +153,11 @@ pub fn value_to_json(v : Value) -> @json.Json {
       @json.Json::object(obj)
     }
     VBool(b) => @json.Json::boolean(b)
+    VCallable(id) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["signature"] = @json.Json::string(b_callable_signature(id))
+      @json.Json::object(obj)
+    }
     VString(s) => @json.Json::string(s)
     VDict(d) => @json.Json::object(b_dict_payload(d))
     VMissing => {
@@ -460,6 +471,12 @@ fn b_typed_json(v : Value) -> @json.Json {
       obj["value"] = @json.Json::boolean(b)
       @json.Json::object(obj)
     }
+    VCallable(id) => {
+      let obj : Map[String, @json.Json] = Map([])
+      obj["kind"] = @json.Json::string("formula")
+      obj["signature"] = @json.Json::string(b_callable_signature(id))
+      @json.Json::object(obj)
+    }
     VString(s) => {
       let obj : Map[String, @json.Json] = Map([])
       obj["kind"] = @json.Json::string("string")
@@ -552,6 +569,7 @@ pub fn value_debug(v : Value) -> String {
     }
     VRef(h) => "ref[\"" + h.name + "\"]"
   VString(s) => "\"" + s + "\""
+    VCallable(id) => b_callable_signature(id)
   VDict(d) => {
     let parts : Array[String] = []
     for e in d.entries {

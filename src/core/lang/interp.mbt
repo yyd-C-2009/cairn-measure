@@ -17,6 +17,9 @@ priv struct Ctx {
   r21 : R21RunState // R2.1:标签/引用/图层选项的共享运行态
   doc_id : String // R4.0:内容寻址的文档身份(隔离源 ID)
   propagation : PropagationConfig // R4.0:本求值上下文启用的传播方法
+  callables : R41FuncStore // R4.1:本次 run 共享的函数对象表
+  call_ids : Array[CallableId] // R4.1:当前函数调用栈(按稳定身份检测环)
+  mut pure_depth : Int32 // R4.1:纯函数/约束谓词执行深度
 }
 
 ///|
@@ -72,6 +75,7 @@ fn describe_value_kind(v : Value) -> String {
     VRef(_) => "引用句柄"
     VDict(_) => "字典"
     VString(_) => "字符串"
+    VCallable(_) => "函数"
   }
 }
 
@@ -280,6 +284,7 @@ fn r40_run_cells_impl(
 ) -> RunOutcome {
   let env : Map[String, Value] = Map([])
   let formulas : Map[String, FormulaDef] = Map([])
+  let callables = r41_new_func_store()
   let results : Array[CellResult] = []
   let errors : Array[Diagnostic] = []
   match r40_validate_propagation(eval_options.propagation) {
@@ -298,7 +303,7 @@ fn r40_run_cells_impl(
         message: msg,
         hint: "当前阶段仅支持 linear_covariance;Taylor/MonteCarlo/Interval/Affine 为预留方法",
       })
-      return { results, errors, labels: [] }
+      return { results, errors, labels: [], warnings: [] }
     }
     Ok(_) => ()
   }
@@ -314,6 +319,7 @@ fn r40_run_cells_impl(
     options,
     cell_ids: cells.map(fn(c) { c.id }),
     static_labels: Map([]),
+    r41_warnings: [],
   }
   r21_register_manifest(st, options.labels)
   // 先解析全部 cell(仅用于计算依赖环检查;求值仍按序,遇错停止)。
@@ -366,7 +372,7 @@ fn r40_run_cells_impl(
     match r21_check_cycles(cells, label_cell, parsed_stmts) {
       Some(d) => {
         errors.push(d)
-        return { results, errors, labels: r21_collect_labels(st) }
+        return { results, errors, labels: r21_collect_labels(st), warnings: r41_collect_warnings(st) }
       }
       None => ()
     }
@@ -390,6 +396,9 @@ fn r40_run_cells_impl(
           r21: st,
           doc_id,
           propagation: eval_options.propagation,
+          callables,
+          call_ids: [],
+          pure_depth: 0,
         }
         match exec_stmt(ctx, stmt) {
           Ok(v) => {
@@ -418,7 +427,12 @@ fn r40_run_cells_impl(
       }
     }
   }
-  { results, errors, labels: r21_collect_labels(st) }
+  {
+    results,
+    errors,
+    labels: r21_collect_labels(st),
+    warnings: r41_collect_warnings(st),
+  }
 }
 
 ///|
@@ -490,7 +504,32 @@ fn exec_stmt(ctx : Ctx, stmt : Stmt) -> Result[Value, Diagnostic] {
           Ok(stored)
         }
       }
-    SDef(name, params, body, span) => {
+    SDef(dec) => {
+      let name = dec.name
+      let params : Array[String] = dec.params.map(fn(p) { p.name })
+      let body = dec.body
+      let span = dec.span
+      if body is SExpr(_) {
+        // R4.1 纯函数对象:声明只建立函数对象,不执行函数体。
+        return r41_define_func(ctx, dec)
+      }
+      // 旧版回写公式保留兼容入口,与纯 Func 分离;不支持参数约束。
+      for pd in dec.params {
+        if !(pd.type_desc is TDAny) ||
+          pd.has_unit ||
+          pd.range is Some(_) ||
+          pd.pred is Some(_) {
+          return Err(
+            ctx_diag(
+              ctx,
+              "params",
+              span,
+              "带回写公式不支持参数类型/定义域约束",
+              "请将回写公式保留为旧入口,纯计算函数使用表达式体",
+            ),
+          )
+        }
+      }
       // 定义时校验形参与左值
       let outputs : Array[String] = []
       match body {
@@ -510,7 +549,7 @@ fn exec_stmt(ctx : Ctx, stmt : Stmt) -> Result[Value, Diagnostic] {
           outputs.push(ln)
         }
         SExpr(_) => ()
-        SDef(_, _, _, _) => ()
+        SDef(_) => ()
         SDecl(_, _, _) => ()
       }
       let def : FormulaDef = { name, params, outputs, body, }
@@ -579,6 +618,15 @@ fn resolve_formula(ctx : Ctx, name : String) -> FormulaDef? {
     None =>
       match ctx.env.get(name) {
         Some(VFormula(sig)) => ctx.formulas.get(sig.name)
+        Some(VCallable(id)) =>
+          if id.generation == ctx.callables.generation {
+            match ctx.callables.entries.get(id.slot) {
+              Some(def) => Some(def.legacy)
+              None => None
+            }
+          } else {
+            None
+          }
         _ => None
       }
   }
@@ -607,7 +655,7 @@ fn eval_body_stmt(
         Ok(v) => Ok((v, []))
       }
     SDecl(_, _, _) => Ok((VInt(0L), [])) // 解析层已禁止,不会到达
-    SDef(_, _, _, _) => Ok((VInt(0L), [])) // 解析层已禁止,不会到达
+    SDef(_) => Ok((VInt(0L), [])) // 解析层已禁止,不会到达
   }
 }
 
@@ -643,8 +691,8 @@ fn eval_expr(
         base
       }
       let r = match sigma {
-        Some(s) => measure_make(center, s, atoms, src)
-        None => measure_make_plain(center, atoms, src)
+        Some(s) => measure_make_ext(center, s, atoms, src)
+        None => measure_make_ext(center, 0.0, atoms, src)
       }
       match r {
         Ok(m) => Ok(VMeasure(m))
@@ -665,6 +713,13 @@ fn eval_expr(
         }
         i -= 1
       }
+      // R4.1:函数调用帧的动态绑定快照(不污染调用者局部变量)
+      if scope.contains("$r41d$") {
+        match scope.get("$r41d$" + name) {
+          Some(v) => return Ok(v)
+          None => ()
+        }
+      }
       match ctx.env.get(name) {
         Some(VVar(info)) => {
           let _ = info
@@ -682,7 +737,18 @@ fn eval_expr(
         None => ()
       }
       match ctx.formulas.get(name) {
-        Some(def) =>
+        Some(def) => {
+          if ctx.pure_depth > 0 && def.outputs.length() > 0 {
+            return Err(
+              ctx_diag(
+                ctx,
+                "params",
+                span,
+                "纯函数不能引用带回写的旧公式「\{name}」",
+                "旧回写公式保留在顶层兼容入口,不能包装成纯 Func",
+              ),
+            )
+          }
           return Ok(
             VFormula(FormulaSig::{
               name: def.name,
@@ -690,6 +756,7 @@ fn eval_expr(
               outputs: def.outputs,
             }),
           )
+        }
         None => ()
       }
       if ascii_eq_ci(name, "pi") {
@@ -698,6 +765,12 @@ fn eval_expr(
       if ascii_eq_ci(name, "e") {
         // 欧拉常量(与 pi 同路径,忽略 ASCII 大小写);1e-3 词法不受影响
         return Ok(VReal(2.718281828459045))
+      }
+      if is_math_func_name(name) {
+        match r41_builtin_callable_id(name) {
+          Some(id) => return Ok(VCallable(id))
+          None => ()
+        }
       }
       match reserved_kind(name) {
         Some(kind) =>
@@ -850,6 +923,35 @@ fn eval_call(
   if name == "__dict__" {
     return r40_eval_dict_literal(ctx, args, span, scope)
   }
+  if name == "__capture__" {
+    if args.length() != 1 {
+      return Err(ctx_diag(ctx, "syntax", span, "$ 冻结表达式需要一个操作数", ""))
+    }
+    return r41_eval_call_arg(ctx, args[0], scope)
+  }
+  if name == "__in__" {
+    return r41_eval_in_call(ctx, args, span, scope)
+  }
+  if name == "__in_interval__" {
+    return r41_eval_in_interval(ctx, args, span, scope)
+  }
+  // R4.1 统一分派:先解析局部参数/动态快照/文档环境中的实际 Value。
+  let bound_value : Value? = match scope.get(name) {
+    Some(v) => Some(v)
+    None =>
+      if scope.contains("$r41d$") {
+        match scope.get("$r41d$" + name) {
+          Some(v) => Some(v)
+          None => ctx.env.get(name)
+        }
+      } else {
+        ctx.env.get(name)
+      }
+  }
+  match bound_value {
+    Some(v) => return r41_dispatch_call_value(ctx, v, name, args, span, scope)
+    None => ()
+  }
   // R4.0 新增内省/字典接口不保留为硬关键字:若旧文档已有同名变量/公式绑定,
   // 优先沿用旧绑定(局部遮蔽),未绑定时才走内省/字典内置。
   let shadowed = scope.contains(name) ||
@@ -857,6 +959,10 @@ fn eval_call(
     ctx.formulas.contains(name)
   if !shadowed {
     match r40_try_introspect_call(ctx, name, args, span, scope) {
+      Some(r) => return r
+      None => ()
+    }
+    match r41_try_func_introspect(ctx, name, args, span, scope) {
       Some(r) => return r
       None => ()
     }
@@ -2610,7 +2716,7 @@ fn poly_call(
                 ctx, "solve", span, "方程中不能使用带回写的公式", "",
               ),
             )
-          SDef(_, _, _, _) =>
+          SDef(_) =>
             Err(ctx_diag(ctx, "solve", span, "方程中出现非法结构", ""))
           SDecl(_, _, _) =>
             Err(ctx_diag(ctx, "solve", span, "方程中出现非法结构", ""))
