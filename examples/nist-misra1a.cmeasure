@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "language": "0.1",
+  "id": "nist-misra1a",
+  "title": "NIST Misra1a · 单分子层吸附实验",
+  "revision": 1,
+  "cells": [
+    {
+      "id": "data",
+      "source": "ds = dataset[\"Misra1a\"]"
+    },
+    {
+      "id": "pressure",
+      "source": "p = col[ds, \"pressure\"]"
+    },
+    {
+      "id": "volume",
+      "source": "v = col[ds, \"volume\"]"
+    },
+    {
+      "id": "model",
+      "source": "F[x] := A*(1-exp[-k*x])"
+    },
+    {
+      "id": "fit",
+      "source": "r = fitnl[F, p, v, {250, 0.0005}, \"params=A,k\"]"
+    },
+    {
+      "id": "capacity",
+      "source": "r.A"
+    },
+    {
+      "id": "rate",
+      "source": "r.k"
+    },
+    {
+      "id": "rss",
+      "source": "r.chi2"
+    },
+    {
+      "id": "dof",
+      "source": "r.dof"
+    },
+    {
+      "id": "resid",
+      "source": "r.resid"
+    }
+  ],
+  "settings": {
+    "uncertaintyDigits": 2,
+    "notation": "auto",
+    "docModelVersion": 2,
+    "datasets": {
+      "Misra1a": {
+        "format": "csv",
+        "delimiter": ",",
+        "hasHeader": true,
+        "missing": [],
+        "columns": [
+          {
+            "source": "volume",
+            "name": "volume",
+            "unit": "",
+            "errorOf": "",
+            "ignore": false
+          },
+          {
+            "source": "pressure",
+            "name": "pressure",
+            "unit": "",
+            "errorOf": "",
+            "ignore": false
+          }
+        ],
+        "text": "volume,pressure\n10.07,77.6\n14.73,114.9\n17.94,141.1\n23.93,190.8\n29.61,239.9\n35.18,289.0\n40.02,332.8\n44.82,378.4\n50.76,434.8\n55.05,477.3\n61.01,536.8\n66.40,593.1\n75.47,689.1\n81.78,760.0\n"
+      }
+    }
+  },
+  "labels": [],
+  "captions": {
+    "fit": "压力与吸附体积的关系。数据来自 NIST StRD Misra1a，使用第二组初值。"
+  },
+  "refBindings": {},
+  "view": {
+    "cell": null,
+    "cursor": 0,
+    "scroll": 0
+  }
+}

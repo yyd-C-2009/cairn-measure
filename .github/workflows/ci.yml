@@ -30,5 +30,7 @@ jobs:
         run: |
           node tests/acceptance/cli.mjs
           node tests/acceptance/r40.mjs
+          node tests/acceptance/r41.mjs
+          node tests/acceptance/nist.mjs
       - name: Verify package
         run: moon package
