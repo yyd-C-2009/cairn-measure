@@ -85,16 +85,21 @@ export function buildNativeBatch(targetDir = "_build") {
 }
 
 /** 启动一个只读静态服务器(默认服务 src/web),返回 {server,url,close}。 */
-export async function startStaticServer(webDir = WEB_DIR) {
+export async function startStaticServer(webDir = WEB_DIR, port = 0) {
   const server = http.createServer((req, res) => {
-    let p = decodeURIComponent(new URL(req.url, "http://x").pathname);
+    let p;
+    try { p = decodeURIComponent(new URL(req.url, "http://x").pathname); }
+    catch { res.writeHead(400); res.end(); return; }
     if (p === "/") p = "/index.html";
     const f = path.join(webDir, p);
-    if (!f.startsWith(webDir) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end("not found"); return; }
+    if ((!f.startsWith(webDir + path.sep) || f.includes("\0")) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end("not found"); return; }
     res.writeHead(200, { "content-type": MIME[path.extname(f).toLowerCase()] || "application/octet-stream" });
     fs.createReadStream(f).pipe(res);
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
   const url = "http://127.0.0.1:" + server.address().port + "/index.html";
   return { server, url, close: () => new Promise((r) => server.close(r)) };
 }

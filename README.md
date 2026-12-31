@@ -17,13 +17,9 @@ node scripts/build-kernel.mjs
 python -m http.server 8787 --bind 127.0.0.1 --directory src/web
 ```
 
-没有 Python 时，保留前面三条命令，将最后一条替换为以下命令，打开终端打印的本地网址。此方式每次分配临时端口，浏览器草稿不会跨端口共享。
+Windows 用户也可以直接双击仓库根目录的 `Start-Web.cmd`，自动构建内核并打开浏览器，无需 Python。请保留终端窗口，按 Ctrl+C 停止服务。
 
-```sh
-node --input-type=module -e "import {startStaticServer} from './tests/support/harness.mjs'; console.log((await startStaticServer()).url)"
-```
-
-保持终端运行。如果系统使用 `python3` 或 `py -3` 启动 Python，请替换最后一行的 `python`。
+如果系统使用 `python3` 或 `py -3` 启动 Python，请替换最后一行的 `python`。
 
 使用 Python 时打开 <http://127.0.0.1:8787/>，从「任务 → 导入 .cmeasure」选择仓库中的 `examples/nist-misra1a.cmeasure`。检查两组初值的拟合结果，吸附上限应均约为 **238.94213**。详见[认证值对照](docs/NIST-MISRA1A.md)。
 
