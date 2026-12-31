@@ -147,7 +147,7 @@ fn main {
       i = i + 1
     } else if a == "--help" || a == "-h" {
       println(
-        "用法: app.exe [文档.cmeasure]\n" +
+        "用法: app.exe [--open] [文档.cmeasure]\n" +
         "自动化: --open <in> [--set <cellId> <源码>]... [--save-as <out>] [--reload] [--screenshot <png>] [--dump <json>] [--quit-ms <ms>]",
       )
       return
@@ -158,8 +158,8 @@ fn main {
       i = i + 1
     }
   }
-  let auto_mode = initial_open != "" ||
-    auto_save_as != "" ||
+  // Opening a document alone is interactive and must not schedule auto-quit.
+  let auto_mode = auto_save_as != "" ||
     shot_path != "" ||
     dump_path != "" ||
     dump_raw_path != "" ||
@@ -167,7 +167,7 @@ fn main {
     quit_ms > 0 ||
     edits.length() > 0 ||
     late_edits.length() > 0 ||
-    import_path != "" || cancel_ms > 0 || rerun_ms > 0
+    scroll_px > 0 || import_path != "" || cancel_ms > 0 || rerun_ms > 0
 
   let app = match
     @ui.mount_window(
