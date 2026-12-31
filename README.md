@@ -4,7 +4,7 @@
 
 **首次体验和验收请使用网页版。** 网页在本机运行，无需安装桌面版或配置 C++ 编译器。本仓库包含 Web、CLI 和旧版 Windows 界面。R5 桌面应用在独立的 Cairn UI 仓库中。
 
-[启动网页版](#启动网页版) · [命令行](#命令行) · [复现检查](#复现检查) · [Windows 桌面版](#windows-桌面版)
+[基础使用指南](docs/GETTING-STARTED.md) · [启动网页版](#启动网页版) · **[Cairn UI 桌面版（R5）](#cairn-ui-r5)** · [旧版桌面应用（native-ui）](native-ui/README.md) · [命令行](#命令行) · [复现检查](#复现检查)
 
 ## 启动网页版
 
@@ -35,6 +35,16 @@ Windows 用户也可以直接双击仓库根目录的 `Start-Web.cmd`，自动�
 | 非线性回归 | [fitnl](examples/fitnl.cmeasure) | 模型参数与拟合结果 |
 | 光谱分析 | [r33-spectra](examples/r33-spectra.cmeasure) | 基线、寻峰、峰形拟合与半高宽 |
 | 测量对象 | [r40-data](examples/r40-data.cmeasure) | 来源、协方差、相关系数和单位 |
+
+### 网页数学公式展示
+
+导入 [web-tour.cmeasure](examples/web-tour.cmeasure)，滚到第 14 节查看单摆周期和重力加速度公式。在独立注释单元中输入以下内容即可离线排版。
+
+```text
+# $$T=2\pi\sqrt{\frac{L}{g}}$$
+```
+
+网页版使用浏览器原生 MathML，支持分式、根号、π 和单个上标或下标。公式仅供展示，不参与计算。无法解析时保留原文。
 
 ## 命令行
 
@@ -85,11 +95,26 @@ moon package
 
 ## 许可证
 
-自有代码采用 [Apache-2.0](LICENSE)。内置 MoonODR 及其上游许可见[来源清单](SOURCES.md)和[第三方声明](src/core/odr/THIRD_PARTY_NOTICES.md)。
+自有代码采用 [Apache-2.0](LICENSE)。双轴误差拟合直接编译 `src/core/odr` 中的 MoonODR 源码，无需另行安装。相关许可见[来源清单](SOURCES.md)和[第三方声明](src/core/odr/THIRD_PARTY_NOTICES.md)。
 
 ## Windows 桌面版
 
-以下命令仅启动旧版 native-ui，UIA 补丁也仅适用于旧版。R5 需要单独取得 Cairn UI 源码，目录布局为同一父目录下的 cairn-measure 和 cairnui/cairn-ui。在 cairnui/cairn-ui/apps/cairn-measure 中执行 `moon run --target native --release .` 启动 R5。
+### Cairn UI R5
+
+**查阅完整帮助**　点击工具栏「帮助」或选择「帮助 → 补全/帮助」。留空搜索框可浏览全部条目，输入函数名（如 `fitnl`）可筛选。用 ↑ / ↓ 选择条目，按 Page Up / Page Down 翻阅详情。Esc 关闭面板，Enter 会把可插入的模板写入当前编辑器。帮助内容来自[语言目录](src/web/config/language-catalog.json)。
+
+R5 使用独立的 Cairn UI 工程，提供 MathJax 公式演示。将 `cairn-measure` 与 `cairnui/cairn-ui` 放在同一父目录下，从该父目录运行以下命令。
+
+```sh
+cd cairnui/cairn-ui/apps/cairn-measure
+moon run --target native --release . -- --open mathjax-demo.cmeasure
+```
+
+[旧版 native-ui](native-ui/README.md) 随本仓库提供。下方的 UIA 补丁仅适用于旧版。
+
+### 为什么 R5 改用 Cairn UI
+
+旧版采用了 MoonBit 生态中的 `NoahLiu/native-gui@0.3.3`。我们在 Windows 无障碍接口遍历时发现崩溃，修复需要维护下文所述的依赖补丁。R5 还需要在长文档中协调文本编辑、图表裁剪、滚动和焦点切换，因此改用独立的 Cairn UI 管理布局和输入。旧版保留用于复现和回归测试。这里的故障结论仅针对上述版本。
 
 ### 旧版启动方式
 

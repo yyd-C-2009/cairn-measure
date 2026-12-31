@@ -1,7 +1,7 @@
 # Cairn Measure · 代码结构（结构整理后）
 
 本文记录 2026-12-26 结构整理后的目录、包/模块职责、统一接口与去重决策。功能语义、用户可见
-行为与数据格式保持与 R2.1 一致（版本标签 `r2.1-final`，历史见 `docs/archive/`、`devlog/`）。
+行为与数据格式保持与 R2.1 一致（版本标签 `r2.1-final`）。
 
 ## 1. 目录总览
 
@@ -17,13 +17,12 @@
 │  ├─ kernel/                  # MoonBit → JS 桥(globalThis.Cm*/window.CairnMeasure 适配前)
 │  ├─ batch/                   # 原生 CLI:参数分发/文本与 JSON 模式 + io.mbt(文件读取/BOM/分行)
 │  └─ web/                     # 零依赖前端(index.html、css/app.css、js/*.mjs、生成的 kernel.js)
-├─ examples/                   # 必要功能样例 + generated/ 实际导出产物
+├─ examples/                   # 必要功能样例（generated/ 由导出脚本生成）
 ├─ scripts/                    # build-kernel.mjs、export-demo.mjs、derive-trig-projection.py
 ├─ tests/
 │  ├─ support/harness.mjs      # 验收公共工具:路径、batch 定位、静态服务器、Chrome、until/idle
 │  └─ acceptance/              # 6 个功能验收套件(core/regression/ui/copy-group/store/cli)
 ├─ docs/                       # 当前架构、R2/R2.1 契约与验收、历史归档、任务书
-├─ devlog/                     # 开发记录与截图(历史)
 ├─ moon.mod / LICENSE / SOURCES.md / README.md / .gitignore
 ```
 
@@ -115,7 +114,7 @@ src/web/
 | 投影系数复现 | `python scripts/derive-trig-projection.py` |
 | 验收公共工具 | `tests/support/harness.mjs`(ROOT/WEB_DIR/KERNEL_JS/DEMO_FILE、findBatch、buildNativeBatch、startStaticServer、launchApp、makeUntil、waitRunIdle);统一静态服务器、Chrome、内核加载与 batch 定位,不再在各脚本内重复 |
 | 功能验收 | `tests/acceptance/{core,regression,ui,copy-group,store,cli}.mjs` |
-| 必要样例 | `examples/{demo,poles,bindings,t2-axis}.cmeasure`、`examples/batch.txt`、`examples/generated/` |
+| 必要样例 | `examples/{demo,poles,bindings,t2-axis}.cmeasure`、`examples/batch.txt` |
 
 样例精简：保留主演示 + 跨零断线 + 横轴绑定 + 表格/引用绑定四个功能样例与一个文本批处理样例；
 删除首轮旧演示(old r2-demo/ball-density/quintic/demo.txt)与旧导出 fixture。旧验收脚本与旧样例仍可从
@@ -156,4 +155,4 @@ MoonBit 白盒测试保留各层代表性功能用例(54 项,见各包 `*_wbtest
 
 > 全仓 `moon test --target js` 仍会碰 native-only 的 `src/batch`(异步文件读写);JS 目标只对
 > `src/core/*` 与 `src/kernel` 验证,原生入口走 native batch。浏览器证据只覆盖桌面 Chrome headless。
-> 历史 R2.1 验收(旧路径/旧测试数)保留在 `docs/ACCEPTANCE-R2.1.md` 与 `r2.1-final` 标签,不与本表混用。
+> 历史 R2.1 验收(旧路径/旧测试数)保留在 `r2.1-final` 标签,不与本表混用。

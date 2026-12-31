@@ -19,3 +19,5 @@ __pycache__/
 *.tar
 /.github/
 /docs/assets/
+
+/.openseek/
