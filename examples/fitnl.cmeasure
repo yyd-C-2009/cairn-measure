@@ -10,7 +10,7 @@
     { "id": "c_kt", "source": "kt = 0.4 s^-1" },
     { "id": "c_y", "source": "y = 3*exp[-kt*t]+2" },
     { "id": "c_fit", "source": "r = fitnl[F, t, y, {2, 0.2, 1}, \"params=A,k,B\"]" },
-    { "id": "c_pred", "source": "fitpred[ref[\"fitnl\"], 11 s]" },
+    { "id": "c_pred", "source": "fitpred[r, 11 s]" },
     { "id": "c_predarr", "source": "fitpred[r, {0 s, 5 s, 10 s}]" },
     { "id": "c_A", "source": "r.A" },
     { "id": "c_k", "source": "r.k" },
