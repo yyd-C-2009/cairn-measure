@@ -167,7 +167,7 @@ function resultCopyText(r) {
 
 /* ================= 常量与状态 ================= */
 
-const STORE_PROBE = "./store.mjs";
+const STORE_URL = "./store.mjs?v=r5-store2";
 const LAST_KEY = "cm:ui:lastTask";
 const PERSONAL_KEY = "cm:ui:settings";
 const DEFAULT_SETTINGS = { uncertaintyDigits: 2, notation: "auto", targetUnit: "", view: "compact" };
@@ -755,16 +755,16 @@ function handleRunResponse(res, explicit, payload) {
 
 /* ================= 持久化(store.mjs 存在性降级) ================= */
 
-async function tryLoadStore() {
+async function tryLoadStore(retry = false) {
   try {
-    const url = new URL(STORE_PROBE, import.meta.url);
-    const probe = await fetch(url, { method: "HEAD" });
-    if (!probe.ok) return null;
-  } catch (e) { return null; }
-  try {
-    const mod = await import(STORE_PROBE);
-    return (mod && mod.store) ? mod.store : null;
-  } catch (e) { return null; }
+    const { store } = await import(retry ? STORE_URL + "&retry=" + Date.now() : STORE_URL);
+    if (!store || typeof store.importCmeasure !== "function") throw Error("缺少 importCmeasure 接口");
+    return store;
+  } catch (error) {
+    state.lastStoreError = String(error.message || error);
+    console.warn("存储模块加载失败", error);
+    return null;
+  }
 }
 
 function storeCall(name) {
@@ -972,7 +972,7 @@ function setSaveStatus(kind, detail) {
   if (kind === "saving") { box.classList.add("busy"); text.textContent = "保存中…"; }
   else if (kind === "saved") { box.classList.add("ok"); state.lastSavedAt = Date.now(); text.textContent = "已保存" + (detail ? "(" + detail + ")" : "") + " " + fmtClock(state.lastSavedAt); }
   else if (kind === "error") { box.classList.add("err"); text.textContent = "保存失败" + (detail ? ":" + detail : ""); }
-  else { box.classList.add("off"); text.textContent = "未持久化(存储未接入)"; }
+  else { box.classList.add("off"); text.textContent = "存储加载失败（导入时重试）"; }
 }
 
 function setRunStatus(text, cancellable) {
@@ -1434,7 +1434,12 @@ async function onImportFile(ev) {
   if (!file) return;
   let text = "";
   try { text = await file.text(); } catch (e) { toast("文件读取失败"); return; }
-  if (!state.storeAvailable) { toast("存储未接入,无法导入"); return; }
+  if (!state.storeAvailable) {
+    const store = await tryLoadStore(true);
+    if (!store) { toast("存储模块加载失败，请按 Ctrl+F5 刷新：" + state.lastStoreError); return; }
+    state.store = store;
+    state.storeAvailable = true;
+  }
   const res = await storeCallAsync("importCmeasure", text);
   if (res && res.ok) {
     toast("导入成功");

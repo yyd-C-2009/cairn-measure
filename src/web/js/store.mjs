@@ -95,7 +95,7 @@ const SCHEMA = 1;
 const LANGUAGE = "0.1";
 const MAX_REVISIONS = 20;
 const DEFAULT_TITLE = "未命名任务";
-import { LANGUAGE_UNITS } from "./shared/units.mjs";
+import { LANGUAGE_UNITS } from "./shared/units.mjs?v=r5-units";
 const KNOWN_UNITS = new Set(LANGUAGE_UNITS);
 
 let idSeq = 0;
