@@ -1432,3 +1432,209 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
 .r2-mask-hint { font-size: 11.5px; color: #64748b; }
 .r2-residual-readout { max-width: 700px; }
 .r2-brush-rect { pointer-events: none; }
+
+/* ============================================================================
+ * 外部 JSON 语言功能目录(详情内可搜索、分组折叠、窄屏可读、不撑宽页面)
+ * ========================================================================== */
+
+.r2-sym-title { font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.cm-alias { flex-basis: 100%; color: var(--ink-3); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
+
+.catalog-panel {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.catalog-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; min-width: 0; }
+.catalog-meta { font-size: 11.5px; color: var(--ink-3); overflow-wrap: anywhere; }
+.catalog-search {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font-size: 13px;
+}
+.catalog-search:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.catalog-diagnostics {
+  margin: 5px 0;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--err) 35%, transparent);
+  border-left: 3px solid var(--err);
+  border-radius: 4px;
+  background: var(--err-soft);
+  color: var(--err);
+  font-size: 12px;
+  line-height: 1.45;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.catalog-diag-title { font-weight: 600; }
+.catalog-diag-item { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.catalog-empty { color: var(--ink-2); font-size: 12px; margin: 4px 0; }
+.catalog-empty.hidden { display: none; }
+.catalog-groups { min-width: 0; max-width: 100%; }
+.catalog-group {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin: 5px 0;
+  background: color-mix(in srgb, var(--paper) 35%, white);
+  min-width: 0;
+  max-width: 100%;
+}
+.catalog-group-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 8px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.catalog-group-summary:focus-visible { outline: 2px solid var(--accent-soft); outline-offset: -1px; }
+.catalog-group-label { min-width: 0; overflow-wrap: anywhere; }
+.catalog-group-count { font-weight: 400; color: var(--ink-3); font-size: 11.5px; }
+.catalog-items { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px 6px; min-width: 0; max-width: 100%; }
+.catalog-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 4px 6px;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.catalog-item[hidden] { display: none; }
+.catalog-item:hover, .catalog-item:focus-visible, .catalog-item[aria-selected="true"] { background: var(--accent-soft); }
+.catalog-item:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: -1px; }
+.catalog-item-name { font-family: var(--mono); font-weight: 600; font-size: 12.5px; overflow-wrap: anywhere; }
+.catalog-item-title { color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
+.catalog-item-kind {
+  font-size: 10.5px;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 3px;
+  padding: 0 4px;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.catalog-item-alias { flex-basis: 100%; color: var(--ink-3); font-size: 11px; overflow-wrap: anywhere; }
+.catalog-detail {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.catalog-hint { color: var(--ink-2); font-size: 12px; }
+.catalog-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.catalog-detail-name { font-family: var(--mono); font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.catalog-detail-title { color: var(--ink-2); font-size: 12.5px; overflow-wrap: anywhere; }
+.catalog-detail-kind, .catalog-detail-category {
+  font-size: 10.5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0 4px;
+  color: var(--ink-2);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.catalog-detail-summary { margin: 4px 0; font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.catalog-detail-meta { margin: 2px 0; font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.catalog-block { margin-top: 8px; min-width: 0; max-width: 100%; }
+.catalog-block-title { font-size: 11.5px; font-weight: 600; color: var(--ink-2); letter-spacing: 0.04em; margin-bottom: 3px; }
+.catalog-signature, .catalog-code {
+  margin: 4px 0;
+  padding: 6px 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  background: color-mix(in srgb, var(--paper) 70%, white);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+  min-width: 0;
+}
+.catalog-template-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; max-width: 100%; }
+.catalog-template-label { font-size: 11.5px; color: var(--ink-2); }
+.catalog-template-code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  background: color-mix(in srgb, var(--paper) 70%, white);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 1px 4px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.catalog-param, .catalog-option, .catalog-result-attr {
+  margin: 4px 0;
+  padding: 3px 6px;
+  border-left: 2px solid var(--line);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.catalog-param-head, .catalog-option-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; min-width: 0; }
+.catalog-param-name, .catalog-option-name, .catalog-result-attr-name { font-family: var(--mono); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.catalog-param-type, .catalog-option-sig, .catalog-option-default, .catalog-result-attr-type { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.catalog-param-required { font-size: 10.5px; color: var(--ink-2); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; white-space: nowrap; }
+.catalog-param-required.is-required { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.catalog-param-desc, .catalog-option-desc, .catalog-result-attr-desc, .catalog-return { font-size: 12px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.catalog-result-attr-desc { display: block; margin-top: 1px; color: var(--ink-2); }
+.catalog-limits { margin: 2px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.catalog-limits li { margin: 2px 0; overflow-wrap: anywhere; }
+.catalog-example { margin: 5px 0; min-width: 0; max-width: 100%; }
+.catalog-example-title { font-size: 12px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
+.catalog-example-result { font-size: 11.5px; color: var(--ink-2); margin-top: 2px; overflow-wrap: anywhere; }
+.catalog-example-note { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; overflow-wrap: anywhere; }
+.catalog-copy-btn { margin-top: 3px; min-height: 28px; }
+.catalog-ref-links { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 100%; }
+.catalog-related-btn {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  min-height: 28px;
+}
+@media (max-width: 719px) {
+  .catalog-panel { font-size: 12.5px; }
+  .catalog-search { font-size: 13px; min-height: 36px; padding: 7px 8px; }
+  .catalog-group-summary { padding: 7px 8px; }
+  .catalog-item { padding: 6px; }
+  .catalog-detail { padding: 7px 8px; }
+  .catalog-signature, .catalog-code { font-size: 11.5px; padding: 5px 6px; }
+  .catalog-copy-btn, .catalog-related-btn { min-height: 34px; }
+}

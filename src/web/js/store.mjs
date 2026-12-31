@@ -95,8 +95,12 @@ const SCHEMA = 1;
 const LANGUAGE = "0.1";
 const MAX_REVISIONS = 20;
 const DEFAULT_TITLE = "未命名任务";
-/** 首版已知单位(大小写精确;与内核单位表一致)。 */
-const KNOWN_UNITS = new Set(["m", "cm", "mm", "kg", "g", "s", "ms"]);
+import { CATALOG_ITEMS } from "./catalog.mjs";
+
+/** 已知单位(大小写精确)来自外部语言目录(单一来源);覆盖基础单位与 R4.1 扩展单位。 */
+const KNOWN_UNITS = new Set((Array.isArray(CATALOG_ITEMS) ? CATALOG_ITEMS : [])
+  .filter((it) => it.kind === "unit" && it.unit)
+  .map((it) => it.name));
 
 let idSeq = 0;
 

@@ -47,6 +47,18 @@ import { normalizeUnit } from "./shared/units.mjs";
 import { copyText, downloadText, safeFilename } from "./shared/io.mjs";
 import { el } from "./shared/dom.mjs";
 import {
+  CATALOG_ITEMS,
+  CATALOG_CATEGORIES,
+  CATALOG_DIAGNOSTICS,
+  CATALOG_OK,
+  CATALOG_VERSION,
+  catalogItemById,
+  catalogCategoryLabel,
+  catalogItemsByCategory,
+  searchCatalog,
+  catalogSummary,
+} from "./catalog.mjs";
+import {
   DOC_MODEL_VERSION,
   upgradeDocModel,
   patchScatterSource,
@@ -2914,6 +2926,384 @@ function locateError(cell, e) {
   objs.root.scrollIntoView({ block: "nearest" });
 }
 
+/* ---------- 外部 JSON 功能目录(可搜索/分组折叠/安全 textContent 渲染) ---------- */
+
+const catalogPanelStates = new Map();
+
+function catalogStateForCell(cellId) {
+  let st = catalogPanelStates.get(cellId);
+  if (!st || typeof st !== "object") { st = { query: "", selectedId: "", open: {} }; catalogPanelStates.set(cellId, st); }
+  if (typeof st.query !== "string") st.query = "";
+  if (typeof st.selectedId !== "string") st.selectedId = "";
+  if (!st.open || typeof st.open !== "object") st.open = {};
+  return st;
+}
+
+function catalogExampleText(ex) {
+  const setup = Array.isArray(ex && ex.setup) ? ex.setup : [];
+  const lines = setup.concat([ex && ex.code]).filter((x) => typeof x === "string" && x !== "");
+  return lines.join("\n");
+}
+
+function catalogItemLabel(id) {
+  const it = catalogItemById(id);
+  if (!it) return String(id);
+  return it.name + (it.title ? " · " + it.title : "");
+}
+
+function showCatalogDiagnosticsIfAny() {
+  const errs = (Array.isArray(CATALOG_DIAGNOSTICS) ? CATALOG_DIAGNOSTICS : []).filter((d) => d && d.level === "error");
+  if (!errs.length) return;
+  const box = el("div", "banner-err");
+  box.setAttribute("data-catalog-diagnostic", "1");
+  box.appendChild(el("div", "", "功能目录配置诊断（编辑与计算仍可用）:"));
+  for (const d of errs.slice(0, 8)) {
+    box.appendChild(el("div", "stray-err", "[" + String(d.code || "catalog") + "] " + String(d.message || "")));
+  }
+  if (errs.length > 8) box.appendChild(el("div", "stray-err", "… 另有 " + (errs.length - 8) + " 条诊断"));
+  showBanner("catalog", box);
+}
+
+function buildCatalogSection(host, cell) {
+  const st = catalogStateForCell(cell.id);
+  const panel = el("section", "catalog-panel");
+  panel.setAttribute("data-catalog-panel", "1");
+  panel.setAttribute("data-catalog-version", String(CATALOG_VERSION || 0));
+  panel.setAttribute("data-catalog-ok", CATALOG_OK ? "1" : "0");
+  panel.setAttribute("aria-label", "功能目录");
+  panel.dataset.selectedId = st.selectedId || "";
+
+  const head = el("div", "catalog-head");
+  head.appendChild(el("div", "det-title", "功能目录"));
+  const meta = el("div", "catalog-meta", "共 " + CATALOG_ITEMS.length + " 项 · " + CATALOG_CATEGORIES.length + " 个分类");
+  meta.setAttribute("data-catalog-meta", "1");
+  head.appendChild(meta);
+  panel.appendChild(head);
+
+  const errs = (Array.isArray(CATALOG_DIAGNOSTICS) ? CATALOG_DIAGNOSTICS : []).filter((d) => d && d.level === "error");
+  if (errs.length) {
+    const diag = el("div", "catalog-diagnostics");
+    diag.setAttribute("role", "alert");
+    diag.setAttribute("data-catalog-diagnostic", "1");
+    diag.appendChild(el("div", "catalog-diag-title", "功能目录配置诊断："));
+    for (const d of errs.slice(0, 10)) {
+      diag.appendChild(el("div", "catalog-diag-item", "[" + String(d.code || "catalog") + "] " + String(d.message || "")));
+    }
+    if (errs.length > 10) diag.appendChild(el("div", "catalog-diag-item", "… 另有 " + (errs.length - 10) + " 条诊断"));
+    panel.appendChild(diag);
+  }
+
+  const search = document.createElement("input");
+  search.type = "search";
+  search.className = "catalog-search";
+  search.placeholder = "搜索函数名、别名或中文关键词";
+  search.setAttribute("aria-label", "搜索功能目录");
+  search.setAttribute("data-catalog-search", "1");
+  search.value = st.query;
+  panel.appendChild(search);
+
+  const noMatch = el("div", "catalog-empty hidden", "没有匹配的功能项。");
+  noMatch.setAttribute("role", "status");
+  panel.appendChild(noMatch);
+
+  const groupsWrap = el("div", "catalog-groups");
+  const groups = [];
+  for (const cat of CATALOG_CATEGORIES) {
+    const all = catalogItemsByCategory(cat.id);
+    if (!all.length) continue;
+    const details = document.createElement("details");
+    details.className = "catalog-group";
+    details.setAttribute("data-category", cat.id);
+    details.open = !!st.open[cat.id];
+    const summary = document.createElement("summary");
+    summary.className = "catalog-group-summary";
+    summary.appendChild(el("span", "catalog-group-label", cat.label));
+    const count = el("span", "catalog-group-count", "(" + all.length + ")");
+    summary.appendChild(count);
+    details.appendChild(summary);
+    const itemWrap = el("div", "catalog-items");
+    itemWrap.setAttribute("role", "listbox");
+    itemWrap.setAttribute("aria-label", cat.label);
+    const buttons = [];
+    for (const it of all) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "catalog-item";
+      b.setAttribute("data-catalog-id", it.id);
+      b.setAttribute("data-category", it.category);
+      b.setAttribute("data-kind", it.kind);
+      b.setAttribute("role", "option");
+      b.setAttribute("aria-selected", st.selectedId === it.id ? "true" : "false");
+      b.appendChild(el("span", "catalog-item-name", it.name));
+      if (it.title) b.appendChild(el("span", "catalog-item-title", it.title));
+      const kl = it.kindLabel || it.kind || "";
+      if (kl) b.appendChild(el("span", "catalog-item-kind", kl));
+      if (Array.isArray(it.aliases) && it.aliases.length) b.appendChild(el("span", "catalog-item-alias", it.aliases.join("、")));
+      b.title = it.name + (it.title ? " · " + it.title : "") + (it.summary ? " — " + it.summary : "");
+      buttons.push({ el: b, item: it });
+      itemWrap.appendChild(b);
+    }
+    details.appendChild(itemWrap);
+    details.addEventListener("toggle", () => { if (!st.query.trim()) st.open[cat.id] = details.open; });
+    groupsWrap.appendChild(details);
+    groups.push({ cat, details, summary, count, buttons });
+  }
+  panel.appendChild(groupsWrap);
+
+  const detailBox = el("div", "catalog-detail");
+  detailBox.setAttribute("data-catalog-detail", "1");
+  detailBox.setAttribute("aria-live", "polite");
+  panel.appendChild(detailBox);
+
+  function visibleButtons() {
+    const out = [];
+    for (const g of groups) {
+      if (g.details.hidden || !g.details.open) continue;
+      for (const b of g.buttons) if (!b.el.hidden) out.push(b.el);
+    }
+    return out;
+  }
+
+  function highlightSelected() {
+    for (const g of groups) {
+      for (const b of g.buttons) b.el.setAttribute("aria-selected", b.item.id === st.selectedId ? "true" : "false");
+    }
+    panel.dataset.selectedId = st.selectedId || "";
+  }
+
+  function ensureGroupOpen(categoryId) {
+    const g = groups.find((x) => x.cat.id === categoryId);
+    if (!g) return;
+    g.details.hidden = false;
+    g.details.open = true;
+    st.open[categoryId] = true;
+  }
+
+  function addBlock(titleText) {
+    const block = el("div", "catalog-block");
+    if (titleText) block.appendChild(el("div", "catalog-block-title", titleText));
+    return block;
+  }
+
+  function renderDetail() {
+    detailBox.textContent = "";
+    const it = catalogItemById(st.selectedId);
+    if (!it) {
+      detailBox.appendChild(el("div", "catalog-hint", "选择一项查看签名、示例与限制。"));
+      return;
+    }
+    detailBox.dataset.selectedId = it.id;
+    const dhead = el("div", "catalog-detail-head");
+    dhead.appendChild(el("span", "catalog-detail-name", it.name));
+    if (it.title) dhead.appendChild(el("span", "catalog-detail-title", it.title));
+    dhead.appendChild(el("span", "catalog-detail-kind", it.kindLabel || it.kind || ""));
+    dhead.appendChild(el("span", "catalog-detail-category", catalogCategoryLabel(it.category)));
+    detailBox.appendChild(dhead);
+    detailBox.appendChild(el("div", "catalog-detail-summary", it.summary));
+    if (Array.isArray(it.aliases) && it.aliases.length) {
+      detailBox.appendChild(el("div", "catalog-detail-meta", "别名：" + it.aliases.join("、")));
+    }
+    if (Array.isArray(it.keywords) && it.keywords.length) {
+      detailBox.appendChild(el("div", "catalog-detail-meta", "关键词：" + it.keywords.join("、")));
+    }
+
+    const sigBlock = addBlock("签名");
+    const sigs = Array.isArray(it.signatures) && it.signatures.length ? it.signatures : [it.name];
+    for (const s of sigs) sigBlock.appendChild(el("pre", "catalog-signature", s));
+    if (it.insert !== undefined && it.insert !== null && it.insert !== "") {
+      const tplRow = el("div", "catalog-template-row");
+      tplRow.appendChild(el("span", "catalog-template-label", "插入模板："));
+      tplRow.appendChild(el("code", "catalog-template-code", String(it.insert)));
+      const cpTpl = el("button", "mini-btn catalog-copy-btn", "复制模板");
+      cpTpl.type = "button";
+      cpTpl.setAttribute("data-copy-key", it.id + ":insert");
+      cpTpl.setAttribute("aria-label", "复制模板 " + it.name);
+      cpTpl.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); copyText(String(it.insert), toast); });
+      tplRow.appendChild(cpTpl);
+      sigBlock.appendChild(tplRow);
+    }
+    detailBox.appendChild(sigBlock);
+
+    if (Array.isArray(it.params) && it.params.length) {
+      const pBlock = addBlock("参数");
+      for (const p of it.params) {
+        const row = el("div", "catalog-param");
+        const ph = el("div", "catalog-param-head");
+        ph.appendChild(el("span", "catalog-param-name", p.name));
+        if (p.type) ph.appendChild(el("span", "catalog-param-type", p.type));
+        ph.appendChild(el("span", "catalog-param-required" + (p.required ? " is-required" : ""), p.required ? "必选" : "可选"));
+        row.appendChild(ph);
+        if (p.description) row.appendChild(el("div", "catalog-param-desc", p.description));
+        pBlock.appendChild(row);
+      }
+      detailBox.appendChild(pBlock);
+    }
+
+    const retBlock = addBlock("返回值");
+    retBlock.appendChild(el("div", "catalog-return", it.returns || "—"));
+    detailBox.appendChild(retBlock);
+
+    if (Array.isArray(it.options) && it.options.length) {
+      const oBlock = addBlock("选项");
+      for (const o of it.options) {
+        const row = el("div", "catalog-option");
+        const oh = el("div", "catalog-option-head");
+        oh.appendChild(el("span", "catalog-option-name", o.name));
+        if (o.signature) oh.appendChild(el("span", "catalog-option-sig", o.signature));
+        if (o.default !== undefined) oh.appendChild(el("span", "catalog-option-default", "默认 " + o.default));
+        if (o.required === true) oh.appendChild(el("span", "catalog-param-required is-required", "必填"));
+        row.appendChild(oh);
+        if (o.description) row.appendChild(el("div", "catalog-option-desc", o.description));
+        oBlock.appendChild(row);
+      }
+      detailBox.appendChild(oBlock);
+    }
+
+    if (Array.isArray(it.limits) && it.limits.length) {
+      const lBlock = addBlock("限制");
+      const ul = el("ul", "catalog-limits");
+      for (const lim of it.limits) ul.appendChild(el("li", "", lim));
+      lBlock.appendChild(ul);
+      detailBox.appendChild(lBlock);
+    }
+
+    const exs = Array.isArray(it.examples) ? it.examples : [];
+    if (exs.length) {
+      const eBlock = addBlock("示例");
+      exs.forEach((ex, idx) => {
+        const wrap = el("div", "catalog-example");
+        if (ex.title) wrap.appendChild(el("div", "catalog-example-title", ex.title));
+        const fullText = catalogExampleText(ex);
+        wrap.appendChild(el("pre", "catalog-code", fullText));
+        if (ex.result) wrap.appendChild(el("div", "catalog-example-result", "结果：" + ex.result));
+        if (ex.note) wrap.appendChild(el("div", "catalog-example-note", ex.note));
+        const cp = el("button", "mini-btn catalog-copy-btn", "复制示例");
+        cp.type = "button";
+        cp.setAttribute("data-copy-key", it.id + ":ex:" + String(idx));
+        cp.setAttribute("aria-label", "复制示例 " + it.name + " #" + String(idx + 1));
+        cp.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); copyText(fullText, toast); });
+        wrap.appendChild(cp);
+        eBlock.appendChild(wrap);
+      });
+      detailBox.appendChild(eBlock);
+    }
+
+    if (Array.isArray(it.resultAttributes) && it.resultAttributes.length) {
+      const rBlock = addBlock("结果属性");
+      for (const r of it.resultAttributes) {
+        const row = el("div", "catalog-result-attr");
+        row.appendChild(el("span", "catalog-result-attr-name", r.name));
+        if (r.type) row.appendChild(el("span", "catalog-result-attr-type", r.type));
+        if (r.description) row.appendChild(el("span", "catalog-result-attr-desc", r.description));
+        rBlock.appendChild(row);
+      }
+      detailBox.appendChild(rBlock);
+    }
+
+    const refIds = [];
+    for (const id of [].concat(it.dependencies || [], it.related || [])) {
+      if (typeof id === "string" && id && id !== it.id && !refIds.includes(id) && catalogItemById(id)) refIds.push(id);
+    }
+    if (refIds.length) {
+      const rBlock = addBlock("依赖与相关");
+      const links = el("div", "catalog-ref-links");
+      for (const id of refIds) {
+        const b = el("button", "mini-btn catalog-related-btn", catalogItemLabel(id));
+        b.type = "button";
+        b.setAttribute("data-target-id", id);
+        b.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          const target = catalogItemById(id);
+          if (!target) return;
+          ensureGroupOpen(target.category);
+          selectItem(id);
+        });
+        links.appendChild(b);
+      }
+      rBlock.appendChild(links);
+      detailBox.appendChild(rBlock);
+    }
+  }
+
+  function selectItem(id) {
+    if (!catalogItemById(id)) return;
+    st.selectedId = id;
+    highlightSelected();
+    renderDetail();
+  }
+
+  function applyFilter() {
+    st.query = search.value || "";
+    const q = st.query.trim();
+    const matched = q ? searchCatalog(q) : null;
+    const ids = matched ? new Set(matched.map((it) => it.id)) : null;
+    let visibleCount = 0;
+    for (const g of groups) {
+      let c = 0;
+      for (const b of g.buttons) {
+        const show = !ids || ids.has(b.item.id);
+        b.el.hidden = !show;
+        if (show) c++;
+      }
+      visibleCount += c;
+      g.details.hidden = !!ids && c === 0;
+      if (ids) g.details.open = c > 0;
+      else g.details.open = !!st.open[g.cat.id];
+      g.count.textContent = ids ? "(" + c + "/" + g.buttons.length + ")" : "(" + g.buttons.length + ")";
+    }
+    if (q) meta.textContent = "匹配 " + visibleCount + " / " + CATALOG_ITEMS.length + " 项";
+    else meta.textContent = "共 " + CATALOG_ITEMS.length + " 项 · " + CATALOG_CATEGORIES.length + " 个分类";
+    noMatch.classList.toggle("hidden", !(q && visibleCount === 0));
+  }
+
+  search.addEventListener("input", () => { applyFilter(); });
+  search.addEventListener("keydown", (ev) => {
+    if (ev.isComposing || ev.keyCode === 229) return;
+    if (ev.key === "ArrowDown") {
+      let vis = visibleButtons();
+      if (!vis.length) {
+        const g = groups.find((x) => !x.details.hidden);
+        if (g) { g.details.open = true; vis = visibleButtons(); }
+      }
+      if (vis.length) { ev.preventDefault(); vis[0].focus(); }
+    } else if (ev.key === "Enter") {
+      const vis = visibleButtons();
+      if (vis.length) {
+        ev.preventDefault();
+        const first = vis[0];
+        selectItem(first.getAttribute("data-catalog-id"));
+        first.focus();
+      }
+    }
+  });
+  panel.addEventListener("keydown", (ev) => {
+    const t = ev.target;
+    if (!t || !t.classList || !t.classList.contains("catalog-item")) return;
+    if (ev.isComposing || ev.keyCode === 229) return;
+    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp" && ev.key !== "Home" && ev.key !== "End") return;
+    const vis = visibleButtons();
+    if (!vis.length) return;
+    const idx = vis.indexOf(t);
+    if (idx < 0) return;
+    let next = idx;
+    if (ev.key === "ArrowDown") next = Math.min(vis.length - 1, idx + 1);
+    else if (ev.key === "ArrowUp") next = Math.max(0, idx - 1);
+    else if (ev.key === "Home") next = 0;
+    else if (ev.key === "End") next = vis.length - 1;
+    ev.preventDefault();
+    vis[next].focus();
+  });
+  for (const g of groups) {
+    for (const b of g.buttons) {
+      b.el.addEventListener("click", () => selectItem(b.item.id));
+    }
+  }
+
+  applyFilter();
+  renderDetail();
+  host.appendChild(panel);
+}
+
 /* ---------- 详情面板(R2-E:Ctrl+D 当前行详情 + 旧结果详情合一) ---------- */
 
 function saveOriginForCell(cell, objs) {
@@ -3047,10 +3437,53 @@ function effectiveDetailsLine(cell) {
   return ne ? ne.index : 1;
 }
 
+function captureCatalogFocus(box) {
+  const a = document.activeElement;
+  if (!a || !box.contains(a)) return null;
+  if (a.getAttribute && a.getAttribute("data-catalog-search") === "1") {
+    return { type: "search", start: a.selectionStart, end: a.selectionEnd };
+  }
+  if (a.classList && a.classList.contains("catalog-item")) {
+    return { type: "item", id: a.getAttribute("data-catalog-id") || "" };
+  }
+  if (a.classList && a.classList.contains("catalog-copy-btn")) {
+    return { type: "copy", key: a.getAttribute("data-copy-key") || "" };
+  }
+  if (a.classList && a.classList.contains("catalog-related-btn")) {
+    return { type: "related", id: a.getAttribute("data-target-id") || "" };
+  }
+  return null;
+}
+
+function restoreCatalogFocus(box, info) {
+  if (!info) return;
+  let target = null;
+  if (info.type === "search") {
+    target = box.querySelector(".catalog-search");
+    if (target) {
+      try { target.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+      try { target.setSelectionRange(info.start || 0, info.end || 0); } catch (e) { /* 忽略 */ }
+      return;
+    }
+  } else if (info.type === "item" || info.type === "related") {
+    const list = box.querySelectorAll(".catalog-item, .catalog-related-btn");
+    for (const b of list) {
+      const id = b.getAttribute(info.type === "item" ? "data-catalog-id" : "data-target-id");
+      if (id === info.id) { target = b; break; }
+    }
+  } else if (info.type === "copy") {
+    for (const b of box.querySelectorAll(".catalog-copy-btn")) {
+      if (b.getAttribute("data-copy-key") === info.key) { target = b; break; }
+    }
+  }
+  if (target) { try { target.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ } }
+}
+
 function buildDetails(cell) {
   const objs = state.cellEls.get(cell.id);
   if (!objs) return;
   const box = objs.details;
+  const catalogFocus = captureCatalogFocus(box);
   box.textContent = "";
   const line = effectiveDetailsLine(cell);
   box.setAttribute("data-cell-id", cell.id);
@@ -3068,6 +3501,11 @@ function buildDetails(cell) {
   try { buildRefsSection(box, cell); } catch (e) {
     box.appendChild(el("div", "det-note r2-refs-error", "标签与引用区域生成失败:" + String((e && e.message) || e)));
   }
+  // 外部 JSON 配置驱动的完整功能目录(可搜索、分组折叠、可复制示例);保留当前行结果与上下文
+  try { buildCatalogSection(box, cell); } catch (e) {
+    box.appendChild(el("div", "det-note r2-catalog-error", "功能目录区域生成失败:" + String((e && e.message) || e)));
+  }
+  restoreCatalogFocus(box, catalogFocus);
 }
 
 /* 符号卡片:注释/签名/值或未赋值/类型/量纲/形状/定义位置/解释/改写与跳转。
@@ -3096,8 +3534,11 @@ function appendSymbolCard(host, doc, opts) {
   card.dataset.shape = doc.shape || "";
   card.dataset.defLine = doc.defLine ? String(doc.defLine) : "";
   card.dataset.defCellId = doc.defCellId || "";
+  if (Array.isArray(doc.aliases) && doc.aliases.length) card.dataset.aliases = doc.aliases.join(",");
+  if (doc.catalogId) card.dataset.catalogId = doc.catalogId;
   const head = el("div", "r2-sym-head");
   head.appendChild(el("span", "r2-sym-name", doc.name || "?"));
+  if (doc.title) head.appendChild(el("span", "r2-sym-title", doc.title));
   head.appendChild(el("span", "r2-sym-kind", doc.kindLabel || doc.kind || ""));
   if (stateLabel) head.appendChild(el("span", "r2-sym-state", stateLabel));
   card.appendChild(head);
@@ -3115,6 +3556,7 @@ function appendSymbolCard(host, doc, opts) {
     card.appendChild(row);
     return row;
   };
+  if (Array.isArray(doc.aliases) && doc.aliases.length) kv("别名", doc.aliases.join("、"), "alias");
   if (doc.signature && !(doc.kind === "variable" && doc.signature === doc.name)) kv("签名", doc.signature, "sig");
   kv("类型", doc.typeLabel || "—");
   if (valueText) kv(doc.kind === "unit" ? "说明" : "值/状态", valueText + (stateLabel ? " · " + stateLabel : ""), "value");
@@ -6258,6 +6700,7 @@ function handleZoomRefine(cell, uiNow, range) {
 
 async function boot() {
   buildShell();
+  try { showCatalogDiagnosticsIfAny(); } catch (e) { /* 目录诊断失败不影响编辑/计算 */ }
   loadPersonal();
   state.runTimer = debounce(() => performRun(false), RUN_DEBOUNCE_MS);
   state.cells = [makeCell("")];
@@ -6350,4 +6793,13 @@ export const __test = {
   refreshLabelsManager,
   commentProseInfo,
   chartLayersFor,
+  // ---- 外部功能目录(供验收/调试) ----
+  catalogSummary,
+  catalogItemById,
+  searchCatalog,
+  catalogItems: CATALOG_ITEMS,
+  catalogCategories: CATALOG_CATEGORIES,
+  catalogDiagnostics: CATALOG_DIAGNOSTICS,
+  catalogOk: CATALOG_OK,
+  catalogVersion: CATALOG_VERSION,
 };

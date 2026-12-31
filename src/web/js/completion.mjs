@@ -18,7 +18,11 @@ import { BUILTIN_DOCS, BUILTIN_NAMES, KEYWORD_DOCS, KEYWORD_NAMES } from "./anal
 export const BUILTINS = {};
 for (const k of BUILTIN_NAMES) {
   const b = BUILTIN_DOCS[k];
-  BUILTINS[k] = { params: b.params || null, desc: b.desc, func: !!b.func };
+  BUILTINS[k] = {
+    params: b.params || null, desc: b.desc, func: !!b.func,
+    insert: b.insert, aliases: Array.isArray(b.aliases) ? b.aliases.slice() : [],
+    title: b.title || "", catalogId: b.catalogId || "",
+  };
 }
 export const builtinNames = Object.keys(BUILTINS);
 
@@ -247,7 +251,12 @@ export function attachCompletion(ta, ctx) {
     if (m && m[1].length >= 1 && !/^[0-9.]/.test(m[1])) {
       const prefix = m[1];
       const lower = prefix.toLowerCase();
-      const names = builtinNames.filter((n) => n.toLowerCase().startsWith(lower) && n.toLowerCase() !== lower);
+      const names = builtinNames.filter((n) => {
+        const b = BUILTINS[n];
+        const byName = n.toLowerCase().startsWith(lower) && n.toLowerCase() !== lower;
+        const byAlias = (b.aliases || []).some((a) => String(a).toLowerCase().startsWith(lower));
+        return byName || byAlias;
+      });
       if (names.length) {
         state.kind = "name";
         state.mode = "name";
@@ -256,7 +265,12 @@ export function attachCompletion(ta, ctx) {
         state.active = 0;
         state.items = names.map((n) => {
           const b = BUILTINS[n];
-          return { name: n, insert: n + (b.func ? "[" : ""), desc: b.desc, sig: b.params ? n + "[" + b.params.join(", ") + "]" : n };
+          return {
+            name: n,
+            insert: b.insert !== undefined ? b.insert : (n + (b.func ? "[" : "")),
+            desc: b.desc, sig: b.params ? n + "[" + b.params.join(", ") + "]" : n,
+            aliases: b.aliases || [], title: b.title || "", catalogId: b.catalogId || "",
+          };
         });
         render();
         position();
@@ -269,6 +283,8 @@ export function attachCompletion(ta, ctx) {
   function lookupCallable(name) {
     const lower = name.toLowerCase();
     if (lower in BUILTINS) { const b = BUILTINS[lower]; return { name: lower, params: b.params, builtin: true, desc: b.desc }; }
+    const aliasHit = builtinNames.find((n) => (BUILTINS[n].aliases || []).some((a) => String(a).toLowerCase() === lower));
+    if (aliasHit) { const b = BUILTINS[aliasHit]; return { name: aliasHit, params: b.params, builtin: true, desc: b.desc }; }
     const formulas = ctx.getFormulas ? ctx.getFormulas() : [];
     const f = formulas.find((x) => x.name === name);
     if (f) return { name: f.name, params: f.params.map((p) => p.name), outputs: f.params.map((p) => p.output), builtin: false, desc: "页面定义的公式" };
@@ -320,6 +336,12 @@ export function attachCompletion(ta, ctx) {
         sg.textContent = it.sig || "";
         row.appendChild(nm);
         row.appendChild(sg);
+        if (Array.isArray(it.aliases) && it.aliases.length) {
+          const al = document.createElement("span");
+          al.className = "cm-alias";
+          al.textContent = "别名:" + it.aliases.join("、");
+          row.appendChild(al);
+        }
         if (it.desc) {
           const ds = document.createElement("span");
           ds.className = "cm-desc";
@@ -389,9 +411,10 @@ export function attachCompletion(ta, ctx) {
       const it = state.items[state.active];
       if (!it) return false;
       const end = Math.max(ta.selectionStart, state.prefixStart);
+      const bmeta = BUILTINS[it.name];
       const insert = it.insert !== undefined
         ? it.insert
-        : (it.name + (BUILTINS[it.name] && BUILTINS[it.name].func ? "[" : ""));
+        : (bmeta && bmeta.insert !== undefined ? bmeta.insert : (it.name + (bmeta && bmeta.func ? "[" : "")));
       // 只替换 [prefixStart, caret) 当前前缀;光标后已有内容原样保留
       ta.setRangeText(insert, state.prefixStart, Math.min(end, ta.value.length), "end");
       hide();

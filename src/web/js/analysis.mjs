@@ -27,63 +27,145 @@
  *   summarizeResult(result) → {valueText, typeLabel, dim, shape, ...}
  */
 
-/* ================= 单位 / 内置 / 关键字 文档 ================= */
+/* ================= 单位 / 内置 / 关键字 文档(单一来源: config/language-catalog.json) ================= */
 
-/* 与 src/core/units.mbt 的 b_unit_defs 同步(精确大小写)。 */
-export const UNITS = [
-  { name: "m", factor: 1, base: "m", label: "米", desc: "长度单位「米」,长度的基准单位。" },
-  { name: "cm", factor: 0.01, base: "m", label: "厘米", desc: "长度单位「厘米」,1 cm = 0.01 m。" },
-  { name: "mm", factor: 0.001, base: "m", label: "毫米", desc: "长度单位「毫米」,1 mm = 0.001 m。" },
-  { name: "kg", factor: 1, base: "kg", label: "千克", desc: "质量单位「千克」,质量的基准单位。" },
-  { name: "g", factor: 0.001, base: "kg", label: "克", desc: "质量单位「克」,1 g = 0.001 kg。" },
-  { name: "s", factor: 1, base: "s", label: "秒", desc: "时间单位「秒」,时间的基准单位。" },
-  { name: "ms", factor: 0.001, base: "s", label: "毫秒", desc: "时间单位「毫秒」,1 ms = 0.001 s。" },
-];
+import {
+  CATALOG_ITEMS,
+  CATALOG_CATEGORIES,
+  CATALOG_DIAGNOSTICS,
+  CATALOG_OK,
+  catalogItemById,
+  catalogCategoryLabel,
+} from "./catalog.mjs";
+
+const CATALOG_LIST = Array.isArray(CATALOG_ITEMS) ? CATALOG_ITEMS : [];
+
+function catalogKindLabel(it) {
+  if (it.kindLabel) return it.kindLabel;
+  switch (it.kind) {
+    case "function": return "内置函数";
+    case "constant": return "内置常量";
+    case "keyword": return "保留字";
+    case "syntax": return "语法";
+    case "type": return "类型";
+    case "attribute": return "属性";
+    case "option": return "选项";
+    case "unit": return "单位";
+    default: return it.kind || "";
+  }
+}
+
+function catalogTypeLabel(it) {
+  if (it.typeLabel) return it.typeLabel;
+  const c = catalogCategoryLabel(it.category);
+  return c || it.kind || "";
+}
+
+function catalogSignature(it) {
+  return (it.signatures || []).join(" / ");
+}
+
+function catalogParams(it) {
+  const list = Array.isArray(it.params) ? it.params : [];
+  if (it.name === "table" || it.name === "scatter") return null;
+  return list.length ? list.map((p) => p.name) : null;
+}
+
+function builtinDocFromItem(it) {
+  const doc = {
+    name: it.name,
+    kindLabel: catalogKindLabel(it),
+    typeLabel: catalogTypeLabel(it),
+    signature: catalogSignature(it),
+    signatures: (it.signatures || []).slice(),
+    params: catalogParams(it),
+    paramsInfo: (it.params || []).slice(),
+    func: it.kind === "function",
+    desc: it.summary,
+    aliases: (it.aliases || []).slice(),
+    keywords: (it.keywords || []).slice(),
+    title: it.title || "",
+    insert: it.insert !== undefined ? it.insert : (it.kind === "function" ? it.name + "[" : it.name),
+    catalogId: it.id,
+    catalogKind: it.kind,
+    shadowable: !!it.shadowable,
+    limits: (it.limits || []).slice(),
+    options: (it.options || []).slice(),
+    resultAttributes: (it.resultAttributes || []).slice(),
+    related: (it.related || []).slice(),
+    examples: (it.examples || []).slice(),
+  };
+  return doc;
+}
+
+function keywordDocFromItem(it) {
+  return {
+    name: it.name,
+    kindLabel: catalogKindLabel(it),
+    typeLabel: catalogTypeLabel(it),
+    signature: catalogSignature(it),
+    signatures: (it.signatures || []).slice(),
+    desc: it.summary,
+    aliases: (it.aliases || []).slice(),
+    keywords: (it.keywords || []).slice(),
+    title: it.title || "",
+    insert: it.insert !== undefined ? it.insert : it.name,
+    catalogId: it.id,
+    catalogKind: it.kind,
+    limits: (it.limits || []).slice(),
+    related: (it.related || []).slice(),
+    examples: (it.examples || []).slice(),
+  };
+}
+
+/* 单位来自目录 kind="unit";保留原有 7 个基础单位顺序并追加 R4.1 语言层扩展单位 km/h。 */
+const UNIT_ITEMS = CATALOG_LIST.filter((it) => it.kind === "unit" && it.unit);
+export const UNITS = UNIT_ITEMS.map((it) => ({
+  name: it.name, factor: it.unit.factor, base: it.unit.base, label: it.unit.label,
+  desc: it.summary, aliases: (it.aliases || []).slice(), title: it.title || "",
+  catalogId: it.id,
+}));
 export const UNIT_NAMES = UNITS.map((u) => u.name);
 const UNIT_BY_NAME = new Map(UNITS.map((u) => [u.name, u]));
+const UNIT_ITEM_BY_NAME = new Map(UNIT_ITEMS.map((it) => [it.name, it]));
 
-/* 内置名/保留字与 src/core/parser.mbt 的 is_builtin_func_name / is_r2_keyword 同步。 */
-export const BUILTIN_DOCS = {
-  pi: { name: "pi", kindLabel: "内置常量", typeLabel: "实数常量", signature: "pi", params: null, func: false, desc: "圆周率 π ≈ 3.141592653589793,无量纲实数常量。" },
-  e: { name: "e", kindLabel: "内置常量", typeLabel: "实数常量", signature: "e", params: null, func: false, desc: "自然常数 e ≈ 2.718281828459045,无量纲实数常量(自然对数 ln 的底)。" },
-  sqrt: { name: "sqrt", kindLabel: "内置函数", typeLabel: "数学函数", signature: "sqrt[x]", params: ["x"], func: true, desc: "平方根;要求 x 的量纲指数全为偶数,保留单位。" },
-  sin: { name: "sin", kindLabel: "内置函数", typeLabel: "数学函数", signature: "sin[x]", params: ["x"], func: true, desc: "正弦;x 须为无量纲角度(弧度)。" },
-  cos: { name: "cos", kindLabel: "内置函数", typeLabel: "数学函数", signature: "cos[x]", params: ["x"], func: true, desc: "余弦;x 须为无量纲角度(弧度)。" },
-  tan: { name: "tan", kindLabel: "内置函数", typeLabel: "数学函数", signature: "tan[x]", params: ["x"], func: true, desc: "正切;x 须为无量纲角度(弧度),检查定义域。" },
-  asin: { name: "asin", kindLabel: "内置函数", typeLabel: "数学函数", signature: "asin[x]", params: ["x"], func: true, desc: "反正弦(返回弧度);要求无量纲 x ∈ [-1, 1]。" },
-  acos: { name: "acos", kindLabel: "内置函数", typeLabel: "数学函数", signature: "acos[x]", params: ["x"], func: true, desc: "反余弦(返回弧度);要求无量纲 x ∈ [-1, 1]。" },
-  atan: { name: "atan", kindLabel: "内置函数", typeLabel: "数学函数", signature: "atan[x]", params: ["x"], func: true, desc: "反正切(返回弧度);x 须无量纲。" },
-  ln: { name: "ln", kindLabel: "内置函数", typeLabel: "数学函数", signature: "ln[x]", params: ["x"], func: true, desc: "自然对数;x 须为正的无量纲数。" },
-  exp: { name: "exp", kindLabel: "内置函数", typeLabel: "数学函数", signature: "exp[x]", params: ["x"], func: true, desc: "指数函数 e^x;x 须无量纲。" },
-  abs: { name: "abs", kindLabel: "内置函数", typeLabel: "数学函数", signature: "abs[x] 或 ||x||", params: ["x"], func: true, desc: "绝对值;保留单位,也可写 ||x||。" },
-  min: { name: "min", kindLabel: "内置函数", typeLabel: "数学函数", signature: "min[...]", params: ["..."], func: true, desc: "最小值;接受非空一维数列或多个同量纲参数,返回选中项并保留测量源。" },
-  max: { name: "max", kindLabel: "内置函数", typeLabel: "数学函数", signature: "max[...]", params: ["..."], func: true, desc: "最大值;接受非空一维数列或多个同量纲参数,返回选中项并保留测量源。" },
-  solve: { name: "solve", kindLabel: "内置函数", typeLabel: "求解", signature: "solve[方程, 未知量] / solve[{方程,…}, {未知量,…}]", params: ["方程", "未知量"], func: true, desc: "方程求解:保留一至五次单变量多项式 solve;新增线性方程组(唯一解/欠定/无解/病态),先做符号量纲检查。多变量唯一解返回解结构,可写 s[x] 取分量。" },
-  deming: { name: "deming", kindLabel: "内置函数", typeLabel: "回归", signature: "deming[x, y, sx, sy]", params: ["横轴数组","纵轴数组","横轴标准差","纵轴标准差"], func: true, desc: "双轴独立等方差误差直线拟合，输入纯数，返回 {斜率, 截距}。每个轴各用一个正标准差。" },
-  nsolve: { name: "nsolve", kindLabel: "内置函数", typeLabel: "求解", signature: "nsolve[方程, {x, 初值}] / nsolve[{方程,…}, {{x,x0},{y,y0}}]", params: ["方程", "未知量/初值"], func: true, desc: "非线性数值求解(阻尼 Newton/信赖域);默认相对+归一化绝对容差 1e-8、最多 100 次迭代;初值相关,只保证局部数值解,逐式检查残差。" },
-  each: { name: "each", kindLabel: "内置函数", typeLabel: "迭代", signature: "each[表达式, 迭代] / each[表达式, 索引, 次数]", params: ["表达式", "迭代"], func: true, desc: "对迭代器/范围/数组逐项求值,支持旧三参数 each[表达式, 索引, 次数];迭代变量只在局部绑定,不泄漏。" },
-  table: { name: "table", kindLabel: "表格环境", typeLabel: "表格", signature: "table[↵  域↵  表达式[, 约束]↵  …↵]", params: null, func: true, desc: "表格环境:首行定义域(如 n in 1..12),后续每行一列(表达式[, 约束]);缺测/未选中保留原行键;支持列显隐/标题/格式/LaTeX。" },
-  scatter: { name: "scatter", kindLabel: "散点图", typeLabel: "散点图", signature: "scatter[{{x,y},…}] / scatter[x表达式, y表达式, 选集]", params: null, func: true, desc: "散点图:手动逐点 scatter[{{1,2},…}];公式模式 scatter[x[n], y[n], n in 1..12];支持表格数据源、缩放、导出 SVG/PNG。" },
-  // R2.1 新增内置名(与 src/core/parser.mbt is_builtin_func_name 同步)
-  label: { name: "label", kindLabel: "标签", typeLabel: "标签登记", signature: "label[\"名称\", 表达式]", params: null, func: true, desc: "表达式标签:原样返回表达式的值(只求值一次),并在本次 run 登记 {name, cell, kind};kind 由返回值决定(table/chart/formula/result)。标签名支持中文、字母、数字、-、_;重名且不同目标报 params 诊断。也可从行详情给已有对象添加编辑器标签。" },
-  ref: { name: "ref", kindLabel: "引用", typeLabel: "标签句柄", signature: "ref[\"名称\"]", params: null, func: true, desc: "计算引用:表达式位置求值为指向已求值目标的类型句柄(不复制数据、不重算、不是数值);curve 的目标须为图形。文字引用可写在注释/图注/表注/正文中,由前端按标签 ID 渲染为可点击的「表 1/图 1」等编号。" },
-  plot: { name: "plot", kindLabel: "连续曲线图", typeLabel: "图形", signature: "plot[表达式 / {e1,e2,…}, 变量 in 集合]", params: null, func: true, desc: "连续曲线图:横轴直接是迭代参数本身,在参数域内按实数自适应采样(不只取离散参数点);支持范围/选集/筛选/单位;返回 VChart(chart_kind=plot),可导出 TikZ/LaTeX。" },
-  curve: { name: "curve", kindLabel: "派生曲线图", typeLabel: "图形", signature: "curve[ref[\"图标签\"], 表达式 / {e1,e2,…}]", params: null, func: true, desc: "在已求值的图形上叠加连续曲线:目标必须 can_curve(横轴直接绑定当前参数);继承目标图的参数、定义域、单位、散点;返回派生的新图(不修改目标图);目标不合法报 params 诊断。" },
-  fit: { name: "fit", kindLabel: "OLS 拟合", typeLabel: "图形", signature: "fit[ref[\"图标签\"], 1 | 2]", params: null, func: true, desc: "从目标图实际散点做普通最小二乘(OLS):1=直线、2=二次多项式;按原行键成对使用有效点(散点阶段已跳过缺测),横轴为 x[n] 也可拟合;输出系数与量纲、有效/跳过点数、RSS、数据区间与拟合曲线;不把 OLS 标成 ODR。" },
-};
+/* 内置/关键字与 parser.mbt 的 is_builtin_func_name / is_r2_keyword 对齐;
+ * 内省名(kind/val/unit/.../keys/values)在 catalog 中标记 shadowable,可被同名用户绑定遮蔽。 */
+const BUILTIN_ITEMS = CATALOG_LIST.filter((it) => it.kind === "function" || it.kind === "constant");
+export const BUILTIN_DOCS = {};
+for (const it of BUILTIN_ITEMS) BUILTIN_DOCS[it.name.toLowerCase()] = builtinDocFromItem(it);
 export const BUILTIN_NAMES = Object.keys(BUILTIN_DOCS);
 
-export const KEYWORD_DOCS = {
-  var: { name: "var", kindLabel: "保留字", typeLabel: "预声明语句", signature: "var x / var d @m / var t @s", desc: "变量预声明:可后赋值或作求解未知量;未赋值不等于零;量纲声明持续约束后续赋值(可换算不可改量纲)。" },
-  true: { name: "true", kindLabel: "保留字", typeLabel: "布尔常量", signature: "true", desc: "布尔真值;保留字,不能作变量/形参/公式/迭代名。" },
-  false: { name: "false", kindLabel: "保留字", typeLabel: "布尔常量", signature: "false", desc: "布尔假值;保留字,不能作变量/形参/公式/迭代名。" },
-  in: { name: "in", kindLabel: "保留字", typeLabel: "迭代语法", signature: "变量 in 集合 / 范围", desc: "迭代器绑定,如 n in 1..12;迭代变量局部绑定,不泄漏。" },
-  and: { name: "and", kindLabel: "保留字", typeLabel: "逻辑运算", signature: "a and b(同 &&)", desc: "逻辑与(短路):a 为 false 时不再求值 b。" },
-  or: { name: "or", kindLabel: "保留字", typeLabel: "逻辑运算", signature: "a or b(同 ||)", desc: "逻辑或(短路):a 为 true 时不再求值 b。" },
-  xor: { name: "xor", kindLabel: "保留字", typeLabel: "逻辑运算", signature: "a xor b", desc: "逻辑异或(二元,不短路);两侧都求值。" },
-  not: { name: "not", kindLabel: "保留字", typeLabel: "逻辑运算", signature: "not a(同 !a)", desc: "逻辑非;优先级高于 and/xor/or。" },
-};
+const KEYWORD_ITEMS = CATALOG_LIST.filter((it) => it.kind === "keyword");
+export const KEYWORD_DOCS = {};
+for (const it of KEYWORD_ITEMS) KEYWORD_DOCS[it.name] = keywordDocFromItem(it);
 export const KEYWORD_NAMES = Object.keys(KEYWORD_DOCS);
+
+const ATTRIBUTE_ITEMS = CATALOG_LIST.filter((it) => it.kind === "attribute");
+function catalogAttributeItems(receiverKinds, nonBare) {
+  const wanted = new Set(receiverKinds || []);
+  const out = [];
+  for (const it of ATTRIBUTE_ITEMS) {
+    const applies = Array.isArray(it.appliesTo) && it.appliesTo.length ? it.appliesTo : ["any"];
+    if (!applies.some((x) => wanted.has(x) || wanted.has("any"))) continue;
+    if (it.id === "attr.clear" && nonBare) continue;
+    const nm = String(it.name || "").replace(/^\./, "");
+    if (!nm) continue;
+    out.push({
+      name: nm,
+      insert: nm,
+      kind: "property",
+      kindLabel: catalogKindLabel(it),
+      sig: "." + nm,
+      desc: it.summary,
+      aliases: (it.aliases || []).slice(),
+      catalogId: it.id,
+    });
+  }
+  return out;
+}
+
+export { CATALOG_DIAGNOSTICS, CATALOG_OK };
 
 /* ================= 标识符与文本扫描工具 ================= */
 
@@ -904,6 +986,29 @@ function scanScopes(mask, topDef) {
     from = arrowEnd;
   }
 
+  // R4.2 for (变量 in ...) { 语句 }: 循环变量在循环体内局部只读,退出后不可见
+  const forHeadRe = /(?<![\p{L}\p{N}_])for[ \t]*\(/gu;
+  let fh;
+  while ((fh = forHeadRe.exec(masked)) !== null) {
+    const openParen = fh.index + fh[0].length - 1;
+    const closeParen = findMatching(masked, openParen);
+    if (closeParen < 0) continue;
+    const header = masked.slice(openParen + 1, closeParen);
+    const hm = /^\s*([\p{L}][\p{L}\p{N}_]*)\s+in\b/u.exec(header);
+    if (!hm) continue;
+    const name = hm[1];
+    if (Object.prototype.hasOwnProperty.call(KEYWORD_DOCS, name)) continue;
+    let b = closeParen + 1;
+    while (b < masked.length && /\s/.test(masked[b])) b++;
+    if (masked[b] !== "{") continue;
+    const closeBrace = findMatching(masked, b);
+    const bodyEnd = closeBrace >= 0 ? closeBrace : masked.length;
+    const nameStart = openParen + 1 + hm[0].indexOf(name);
+    scopes.push(makeScope(masked, name, nameStart, nameStart + name.length, b + 1, bodyEnd, "iter-local", {
+      priority: 2, origin: "for 循环变量:只在循环体内局部绑定且只读,退出后不可见。",
+    }));
+  }
+
   // 其余 `x in collection` 迭代表达式(迭代器 RHS / 顶层表达式)
   const inRe = /(?<![\p{L}\p{N}_])([\p{L}][\p{L}\p{N}_]*)[ \t]+in\b/gu;
   let im;
@@ -1182,8 +1287,17 @@ function describeTopDef(index, def, opts) {
     doc.kind = def.kind;
     doc.kindLabel = def.kind === "table" ? "表格定义" : "散点图定义";
     doc.typeLabel = def.kind === "table" ? "表格" : "散点图";
-    doc.signature = BUILTIN_DOCS[def.kind].signature;
-    doc.notes.push(BUILTIN_DOCS[def.kind].desc);
+    const bd = Object.prototype.hasOwnProperty.call(BUILTIN_DOCS, def.kind) ? BUILTIN_DOCS[def.kind] : null;
+    doc.signature = bd ? bd.signature : (def.kind === "table" ? "table[…]" : "scatter[…]");
+    doc.notes.push(bd ? bd.desc : "功能目录暂不可用:无法读取 " + def.kind + " 文档;编辑与计算仍可用。");
+    if (bd) {
+      doc.aliases = (bd.aliases || []).slice();
+      doc.keywords = (bd.keywords || []).slice();
+      doc.title = bd.title || "";
+      doc.catalogId = bd.catalogId || "";
+      doc.catalogKind = bd.catalogKind || "";
+      doc.limits = (bd.limits || []).slice();
+    }
     const sum = result ? summarizeResult(result) : null;
     doc.valueKind = result ? result.kind : "";
     doc.valueState = executed && result ? "assigned" : (errs.length ? "error" : "pending");
@@ -1379,11 +1493,19 @@ function describeBuiltin(low, occ, analysis) {
   const d = baseDoc();
   const loc = locationOf(analysis.mask, occ.start);
   d.name = b.name; d.kind = "builtin"; d.kindLabel = b.kindLabel;
-  d.signature = b.signature; d.params = b.params ? b.params.map((p) => ({ name: p })) : null;
+  d.signature = b.signature; d.signatures = (b.signatures || []).slice();
+  d.params = b.params ? b.params.map((p) => ({ name: p })) : null;
+  d.paramsInfo = (b.paramsInfo || []).slice();
   d.typeLabel = b.typeLabel; d.valueState = "builtin"; d.stateLabel = b.kindLabel;
   d.valueText = "—"; d.dim = b.name === "pi" || b.name === "e" ? "无量纲" : "见签名"; d.shape = b.name === "pi" || b.name === "e" ? "标量" : "函数";
   d.comment = ""; d.notes = [b.desc];
-  if (b.name === "pi" || b.name === "e") d.notes.push("内置常量(ASCII 大小写不敏感)。");
+  d.aliases = (b.aliases || []).slice(); d.keywords = (b.keywords || []).slice();
+  d.title = b.title || ""; d.catalogId = b.catalogId || ""; d.catalogKind = b.catalogKind || "";
+  d.limits = (b.limits || []).slice(); d.options = (b.options || []).slice();
+  d.resultAttributes = (b.resultAttributes || []).slice(); d.related = (b.related || []).slice();
+  d.examples = (b.examples || []).slice(); d.insert = b.insert || b.name;
+  if (b.shadowable) d.notes.push("内省内置名(ASCII 大小写不敏感);若当前作用域已定义同名变量/公式则优先使用用户绑定,否则调用内置内省。");
+  else if (b.name === "pi" || b.name === "e") d.notes.push("内置常量(ASCII 大小写不敏感)。");
   else d.notes.push("内置名(ASCII 大小写不敏感),不能用作变量/形参/公式/迭代名。");
   d.line = loc.line; d.col = loc.col;
   d.defLocation = "内置(非用户定义)";
@@ -1395,10 +1517,14 @@ function describeKeyword(name, occ, analysis) {
   const d = baseDoc();
   const loc = locationOf(analysis.mask, occ.start);
   d.name = k.name; d.kind = "keyword"; d.kindLabel = k.kindLabel;
-  d.signature = k.signature; d.typeLabel = k.typeLabel;
-  d.valueState = "keyword"; d.stateLabel = k.kindLabel;
+  d.signature = k.signature; d.signatures = (k.signatures || []).slice();
+  d.typeLabel = k.typeLabel; d.valueState = "keyword"; d.stateLabel = k.kindLabel;
   d.valueText = "—"; d.dim = name === "true" || name === "false" ? "—" : "—"; d.shape = name === "true" || name === "false" ? "标量" : "—";
   d.notes = [k.desc];
+  d.aliases = (k.aliases || []).slice(); d.keywords = (k.keywords || []).slice();
+  d.title = k.title || ""; d.catalogId = k.catalogId || ""; d.catalogKind = k.catalogKind || "";
+  d.limits = (k.limits || []).slice(); d.related = (k.related || []).slice();
+  d.examples = (k.examples || []).slice(); d.insert = k.insert || k.name;
   d.line = loc.line; d.col = loc.col; d.defLocation = "保留字(非用户定义)";
   return d;
 }
@@ -1412,6 +1538,12 @@ function describeUnit(name, analysis, atom, bindingDoc) {
   d.typeLabel = "单位"; d.dim = dimensionOfUnit(name); d.unit = name; d.shape = "标量";
   d.valueState = "unit"; d.stateLabel = "单位"; d.valueText = "单位「" + u.label + "」";
   d.comment = u.desc;
+  const uItem = UNIT_ITEM_BY_NAME.get(name);
+  if (uItem) {
+    d.aliases = (uItem.aliases || []).slice(); d.keywords = (uItem.keywords || []).slice();
+    d.title = uItem.title || ""; d.catalogId = uItem.id || ""; d.catalogKind = "unit";
+    d.limits = (uItem.limits || []).slice();
+  }
   d.notes = ["单位名按大小写精确匹配;只出现在数值后缀或 @ 显式单位位置时读作单位。"];
   if (atom.kind === "explicit") d.notes.push("本处是 @ 显式单位,强制读作单位「" + u.label + "」,不会当作变量。");
   else d.notes.push("本处是数值后缀单位(`2 " + name + "` 形式),按核心规则读作单位「" + u.label + "」。");
@@ -1626,6 +1758,7 @@ function completionItemFromDoc(doc, sourceKind) {
     name: doc.name, insert: doc.name, kind: doc.kind, kindLabel: doc.kindLabel || "",
     sig: doc.signature || "", desc: "", detail: doc, source: sourceKind || doc.kind,
   };
+  if (doc.aliases && doc.aliases.length) item.aliases = doc.aliases.slice();
   const parts = [];
   if (doc.kind === "formula") {
     parts.push(doc.signature || doc.name);
@@ -1748,17 +1881,16 @@ export function completeAt(index, cellId, offset) {
     }
     let props = null;
     let propKind = "unknown";
+    let recDoc = null;
     if (receiver) {
-      let recDoc = null;
       try { recDoc = resolveNameDoc(index, analysis, cell, { name: receiver.name, start: receiver.start, end: receiver.end }, { forceName: true }); } catch (err) { recDoc = null; }
       const vk = recDoc ? recDoc.valueKind : "";
       if (vk === "sequence") {
         propKind = "array";
-        props = [
-          { name: "len", sig: ".len", desc: "首轴长度" + (recDoc.shape ? "(当前 " + recDoc.shape + ")" : "") },
-          { name: "shape", sig: ".shape", desc: "形状序列" + (recDoc.shape ? "(当前 " + recDoc.shape + ")" : "") },
-        ];
-        if (!nonBare) props.push({ name: "clear", sig: ".clear", desc: "清空首轴并保留元素类型/单位/尾形状(可撤销;仅裸名可写)" });
+        props = catalogAttributeItems(["sequence", "array", "any"], nonBare);
+      } else if (vk === "dict") {
+        propKind = "dict";
+        props = catalogAttributeItems(["dict", "any"], nonBare);
       } else if (vk === "solution") {
         propKind = "solution";
       } else if (vk === "table" || vk === "scatter" || vk === "formula" || vk === "iterator" || vk === "declaration" || vk === "measure" || vk === "int" || vk === "real" || vk === "bool" || vk === "missing") {
@@ -1768,17 +1900,15 @@ export function completeAt(index, cellId, offset) {
     if (!props) {
       if (propKind === "solution") return null; // 解结构:核心无 . 属性;用 s[x] 索引(见方括号补全)
       if (propKind === "table" || propKind === "scatter" || propKind === "formula" || propKind === "iterator") return null;
-      // 未解析/未知接收者:给出数组属性提示
-      props = [
-        { name: "len", sig: ".len", desc: "数组属性:首轴长度(仅当接收者为数组/数列)" },
-        { name: "shape", sig: ".shape", desc: "数组属性:形状序列(仅当接收者为数组/数列)" },
-        { name: "clear", sig: ".clear", desc: "数组属性:清空首轴(仅裸名数组可写)" },
-      ];
+      // 未解析/未知接收者:给出目录中的数组/字典通用属性(不另维护手写列表)
+      props = catalogAttributeItems(["sequence", "array", "dict", "any"], nonBare);
     }
+    if (props.length && recDoc && recDoc.shape && propKind === "array") {
+      props = props.map((x) => x.name === "len" || x.name === "shape" ? Object.assign({}, x, { desc: x.desc + "(当前形状 " + recDoc.shape + ")" }) : x);
+    }
+    if (!props.length) return null;
     if (prefix && props.some((x) => x.name === prefix)) return null;
-    const items = props.filter((x) => !prefix || x.name.startsWith(prefix)).map((x) => ({
-      name: x.name, insert: x.name, kind: "property", kindLabel: "属性", sig: x.sig, desc: x.desc,
-    }));
+    const items = props.filter((x) => !prefix || x.name.startsWith(prefix));
     if (!items.length) return null;
     return { kind: "items", mode: "property", prefixStart, prefix, items, line: loc.line };
   }
@@ -1878,11 +2008,13 @@ export function completeAt(index, cellId, offset) {
   };
 
   // 4a) 局部名(优先)
+  const shadowedBuiltinNames = new Set();
   const locals = localsAt(index, analysis, pos);
   for (const sc of locals) {
     let doc;
     try { doc = describeLocal(index, analysis, sc, { name: sc.name, start: sc.nameStart, end: sc.nameEnd }); } catch (e) { doc = null; }
     if (!doc) continue;
+    shadowedBuiltinNames.add(doc.name);
     const it = completionItemFromDoc(doc, "local");
     if (!it.desc) it.desc = doc.kindLabel || "局部名";
     pushItem(it, "l:" + doc.name);
@@ -1900,6 +2032,7 @@ export function completeAt(index, cellId, offset) {
   }
   globals.sort((a, b) => a.name.localeCompare(b.name));
   for (const doc of globals) {
+    shadowedBuiltinNames.add(doc.name);
     if (doc.kind === "formula") {
       if (!doc.name.startsWith(prefix)) continue;
       pushItem(completionItemFromDoc(doc, "formula"), "g:" + doc.name);
@@ -1911,25 +2044,39 @@ export function completeAt(index, cellId, offset) {
     }
   }
 
-  // 4c) 内置名(ASCII 大小写不敏感)与关键字(精确)
+  // 4c) 内置名(ASCII 大小写不敏感)与关键字(精确);别名搜索来自同一目录
   const lowPrefix = prefix.toLowerCase();
   for (const bname of BUILTIN_NAMES) {
-    if (!bname.startsWith(lowPrefix)) continue;
-    if (bname === lowPrefix) continue; // 已输入完整内置名:不弹层
+    if (shadowedBuiltinNames.has(bname)) continue;
     const b = BUILTIN_DOCS[bname];
+    const matchName = bname.startsWith(lowPrefix);
+    const aliases = Array.isArray(b.aliases) ? b.aliases : [];
+    const matchAlias = aliases.some((a) => String(a).toLowerCase().startsWith(lowPrefix));
+    if (!matchName && !matchAlias) continue;
+    if (bname === lowPrefix) continue; // 已输入完整内置名:不弹层
     pushItem({
-      name: b.name, insert: b.func ? b.name + "[" : b.name, kind: "builtin", kindLabel: b.kindLabel,
-      sig: b.params ? b.name + "[" + b.params.join(", ") + "]" : b.name, desc: b.desc,
+      name: b.name,
+      insert: b.insert !== undefined ? b.insert : (b.func ? b.name + "[" : b.name),
+      kind: "builtin", kindLabel: b.kindLabel, title: b.title || "",
+      sig: b.params ? b.name + "[" + b.params.join(", ") + "]" : b.name,
+      desc: b.desc, aliases: aliases.slice(), catalogId: b.catalogId || "",
+      matchedAlias: !matchName && matchAlias,
     }, "b:" + b.name);
   }
   for (const kname of KEYWORD_NAMES) {
-    if (!kname.startsWith(prefix)) continue;
-    if (kname === prefix) continue;
     const k = KEYWORD_DOCS[kname];
-    let insert = kname;
-    if (kname === "var") insert = "var ";
-    else if (kname === "and" || kname === "or" || kname === "xor" || kname === "in") insert = kname + " ";
-    pushItem({ name: k.name, insert, kind: "keyword", kindLabel: k.kindLabel, sig: k.signature, desc: k.desc }, "k:" + k.name);
+    const matchName = kname.startsWith(prefix);
+    const aliases = Array.isArray(k.aliases) ? k.aliases : [];
+    const matchAlias = aliases.some((a) => String(a).toLowerCase().startsWith(lowPrefix));
+    if (!matchName && !matchAlias) continue;
+    if (kname === prefix) continue;
+    pushItem({
+      name: k.name,
+      insert: k.insert !== undefined ? k.insert : kname,
+      kind: "keyword", kindLabel: k.kindLabel, sig: k.signature, desc: k.desc,
+      title: k.title || "", aliases: aliases.slice(), catalogId: k.catalogId || "",
+      matchedAlias: !matchName && matchAlias,
+    }, "k:" + k.name);
   }
 
   // 若前缀本身是完整名称(局部/全局/内置/关键字),不弹层、不覆盖已输入表达式
