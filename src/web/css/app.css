@@ -1638,3 +1638,5 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
   .catalog-signature, .catalog-code { font-size: 11.5px; padding: 5px 6px; }
   .catalog-copy-btn, .catalog-related-btn { min-height: 34px; }
 }
+
+.r2-comment-refs-text math[display="block"] { font-size: 1.35rem; padding: .5rem 0; overflow-x: auto; }

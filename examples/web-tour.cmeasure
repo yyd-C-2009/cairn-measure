@@ -776,6 +776,18 @@
     {
       "id": "tour192",
       "source": "# 选中首组图表调整样式和图注，再试导出表格 LaTeX、图形 TikZ 和整篇报告。"
+    },
+    {
+      "id": "pendulum_note",
+      "source": "# 14 ｜ 数学公式 · 单摆的小角度近似。由周期 T 和摆长 L 求重力加速度 g。"
+    },
+    {
+      "id": "pendulum_period",
+      "source": "# $$T=2\\pi\\sqrt{\\frac{L}{g}}$$"
+    },
+    {
+      "id": "pendulum_gravity",
+      "source": "# $$g=\\frac{4\\pi^2 L}{T^2}$$"
     }
   ],
   "settings": {

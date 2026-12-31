@@ -1,3 +1,4 @@
+import { displayMath } from "./display-math.mjs";
 /*
  * Cairn Measure 0.1 · 本地计算页主逻辑(app.mjs)
  * ----------------------------------------------
@@ -6446,6 +6447,12 @@ function renderCommentRefsBlock(box, cell, info) {
   else wrap.appendChild(el("span", "r2-comment-refs-label", "注释引用"));
   const textHost = el("div", "r2-comment-refs-text");
   wrap.appendChild(textHost);
+  const math = info.pure && displayMath(cell.source);
+  if (math) {
+    textHost.append(math);
+    box.appendChild(wrap);
+    return;
+  }
   const mapping = mapExcerptTokens(info.excerpt, cell.source);
   const allResolved = resolveTokensFor(blockKey, cell.source);
   const fullIdx = (i) => { const m = mapping[i]; return (typeof m === "number" && m >= 0) ? m : i; };
