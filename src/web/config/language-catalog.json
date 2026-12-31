@@ -1,0 +1,6726 @@
+{
+  "version": 1,
+  "language": "0.1",
+  "title": "Cairn Measure 语言功能目录",
+  "description": "纯数据功能目录：由网页 F1/Ctrl+D 详情/补全共享；只描述功能，不执行脚本。",
+  "categories": [
+    {
+      "id": "math",
+      "label": "数学常量与函数",
+      "description": "内置数学常量、数学函数与运算语义。"
+    },
+    {
+      "id": "logic_iter",
+      "label": "布尔和迭代",
+      "description": "布尔常量/逻辑运算、范围、箭头谓词与迭代。"
+    },
+    {
+      "id": "variables_functions",
+      "label": "变量与函数",
+      "description": "变量声明/赋值、函数定义/调用/捕获与函数内省。"
+    },
+    {
+      "id": "types_domains",
+      "label": "类型和定义域",
+      "description": "类型描述符与参数约束、成员判断。"
+    },
+    {
+      "id": "arrays_dicts",
+      "label": "数组字典",
+      "description": "数组/列表、字典、索引、容器属性与字符串。"
+    },
+    {
+      "id": "missing",
+      "label": "缺测",
+      "description": "缺测字面量与传播规则。"
+    },
+    {
+      "id": "measure",
+      "label": "测量来源及误差",
+      "description": "测量字面量、单位、误差内省与相关性。"
+    },
+    {
+      "id": "solve",
+      "label": "方程求解",
+      "description": "多项式/线性方程组、非线性数值求解与解结构。"
+    },
+    {
+      "id": "tables_charts",
+      "label": "表格图形与引用",
+      "description": "表格、散点、连续曲线、标签与引用。"
+    },
+    {
+      "id": "import_clean",
+      "label": "数据导入和清洗",
+      "description": "CSV/TSV 数据集、掩码、列提取与排序。"
+    },
+    {
+      "id": "calculus",
+      "label": "插值差分积分",
+      "description": "线性插值、非均匀微分与梯形积分。"
+    },
+    {
+      "id": "regression",
+      "label": "回归预测",
+      "description": "OLS、非线性加权拟合与预测。"
+    },
+    {
+      "id": "odr",
+      "label": "ODR",
+      "description": "双轴误差直线与正交距离回归模式。"
+    },
+    {
+      "id": "spectra",
+      "label": "光谱",
+      "description": "背景扣除、寻峰与多峰联合拟合。"
+    }
+  ],
+  "items": [
+    {
+      "id": "const.pi",
+      "category": "math",
+      "kind": "constant",
+      "name": "pi",
+      "title": "圆周率",
+      "aliases": [
+        "π",
+        "圆周率"
+      ],
+      "keywords": [
+        "圆周率",
+        "pi",
+        "常量"
+      ],
+      "signatures": [
+        "pi"
+      ],
+      "params": [],
+      "returns": "实数常量（无量纲）",
+      "summary": "圆周率 π ≈ 3.141592653589793，无量纲实数常量。",
+      "insert": "pi",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "pi",
+          "result": "3.141592653589793"
+        }
+      ],
+      "related": [
+        "const.e",
+        "syntax.arithmetic"
+      ],
+      "kindLabel": "内置常量",
+      "typeLabel": "实数常量",
+      "limits": [
+        "ASCII 大小写不敏感；保留名，不能用作变量、形参、公式或迭代名。"
+      ]
+    },
+    {
+      "id": "const.e",
+      "category": "math",
+      "kind": "constant",
+      "name": "e",
+      "title": "自然常数",
+      "aliases": [
+        "自然常数",
+        "欧拉数"
+      ],
+      "keywords": [
+        "自然常数",
+        "e",
+        "自然对数",
+        "常量"
+      ],
+      "signatures": [
+        "e"
+      ],
+      "params": [],
+      "returns": "实数常量（无量纲）",
+      "summary": "自然常数 e ≈ 2.718281828459045，无量纲实数常量（自然对数 ln 的底）。",
+      "insert": "e",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "e",
+          "result": "2.718281828459045"
+        }
+      ],
+      "related": [
+        "const.pi",
+        "fn.ln",
+        "fn.exp"
+      ],
+      "kindLabel": "内置常量",
+      "typeLabel": "实数常量",
+      "limits": [
+        "ASCII 大小写不敏感；保留名，不能用作变量、形参、公式或迭代名。"
+      ]
+    },
+    {
+      "id": "fn.sqrt",
+      "category": "math",
+      "kind": "function",
+      "name": "sqrt",
+      "title": "平方根",
+      "aliases": [
+        "开方"
+      ],
+      "keywords": [
+        "平方根",
+        "开方",
+        "根号",
+        "sqrt"
+      ],
+      "signatures": [
+        "sqrt[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "被开方数；要求量纲指数全为偶数。"
+        }
+      ],
+      "returns": "与 x 同量纲的平方根（纯数返回实数）。",
+      "summary": "平方根；要求 x 的量纲指数全为偶数，保留单位。",
+      "insert": "sqrt[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "sqrt[4]",
+          "result": "2"
+        }
+      ],
+      "related": [
+        "fn.exp",
+        "fn.abs",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "x 的量纲指数必须全为偶数，否则报 dimension；负数报 domain。"
+      ]
+    },
+    {
+      "id": "fn.sin",
+      "category": "math",
+      "kind": "function",
+      "name": "sin",
+      "title": "正弦",
+      "aliases": [
+        "正弦函数"
+      ],
+      "keywords": [
+        "正弦",
+        "sin",
+        "三角函数"
+      ],
+      "signatures": [
+        "sin[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "无量纲数值或测量量",
+          "required": true,
+          "description": "角度（弧度），必须无量纲。"
+        }
+      ],
+      "returns": "与 x 数值同型的正弦值（无量纲）。",
+      "summary": "正弦；x 须为无量纲角度（弧度）。",
+      "insert": "sin[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "sin[0]",
+          "result": "0"
+        }
+      ],
+      "related": [
+        "fn.cos",
+        "fn.tan",
+        "const.pi"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "x 带量纲报 dimension；测量量按一阶传播传播不确定度。"
+      ]
+    },
+    {
+      "id": "fn.cos",
+      "category": "math",
+      "kind": "function",
+      "name": "cos",
+      "title": "余弦",
+      "aliases": [
+        "余弦函数"
+      ],
+      "keywords": [
+        "余弦",
+        "cos",
+        "三角函数"
+      ],
+      "signatures": [
+        "cos[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "无量纲数值或测量量",
+          "required": true,
+          "description": "角度（弧度），必须无量纲。"
+        }
+      ],
+      "returns": "与 x 数值同型的余弦值（无量纲）。",
+      "summary": "余弦；x 须为无量纲角度（弧度）。",
+      "insert": "cos[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "cos[0]",
+          "result": "1"
+        }
+      ],
+      "related": [
+        "fn.sin",
+        "fn.tan",
+        "const.pi"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "x 带量纲报 dimension；测量量按一阶传播传播不确定度。"
+      ]
+    },
+    {
+      "id": "fn.tan",
+      "category": "math",
+      "kind": "function",
+      "name": "tan",
+      "title": "正切",
+      "aliases": [
+        "正切函数"
+      ],
+      "keywords": [
+        "正切",
+        "tan",
+        "三角函数"
+      ],
+      "signatures": [
+        "tan[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "无量纲数值或测量量",
+          "required": true,
+          "description": "角度（弧度），必须无量纲。"
+        }
+      ],
+      "returns": "与 x 数值同型的正切值（无量纲）。",
+      "summary": "正切；x 须为无量纲角度（弧度），检查定义域。",
+      "insert": "tan[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "tan[0]",
+          "result": "0"
+        }
+      ],
+      "related": [
+        "fn.sin",
+        "fn.cos",
+        "const.pi"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "接近或位于 π/2 极点报 domain；测量量在极点附近可能触发传播失败诊断。"
+      ]
+    },
+    {
+      "id": "fn.asin",
+      "category": "math",
+      "kind": "function",
+      "name": "asin",
+      "title": "反正弦",
+      "aliases": [
+        "反正弦函数"
+      ],
+      "keywords": [
+        "反正弦",
+        "asin",
+        "反三角函数"
+      ],
+      "signatures": [
+        "asin[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "无量纲数值或测量量",
+          "required": true,
+          "description": "必须满足 x ∈ [-1, 1]。"
+        }
+      ],
+      "returns": "弧度值（无量纲）。",
+      "summary": "反正弦（返回弧度）；要求无量纲 x ∈ [-1, 1]。",
+      "insert": "asin[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "asin[0]",
+          "result": "0"
+        }
+      ],
+      "related": [
+        "fn.sin",
+        "fn.acos",
+        "fn.atan"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "定义域 [-1, 1]，越界报 domain；带量纲报 dimension。"
+      ]
+    },
+    {
+      "id": "fn.acos",
+      "category": "math",
+      "kind": "function",
+      "name": "acos",
+      "title": "反余弦",
+      "aliases": [
+        "反余弦函数"
+      ],
+      "keywords": [
+        "反余弦",
+        "acos",
+        "反三角函数"
+      ],
+      "signatures": [
+        "acos[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "无量纲数值或测量量",
+          "required": true,
+          "description": "必须满足 x ∈ [-1, 1]。"
+        }
+      ],
+      "returns": "弧度值（无量纲）。",
+      "summary": "反余弦（返回弧度）；要求无量纲 x ∈ [-1, 1]。",
+      "insert": "acos[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "acos[1]",
+          "result": "0"
+        }
+      ],
+      "related": [
+        "fn.sin",
+        "fn.asin",
+        "fn.atan"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "定义域 [-1, 1]，越界报 domain；带量纲报 dimension。"
+      ]
+    },
+    {
+      "id": "fn.atan",
+      "category": "math",
+      "kind": "function",
+      "name": "atan",
+      "title": "反正切",
+      "aliases": [
+        "反正切函数"
+      ],
+      "keywords": [
+        "反正切",
+        "atan",
+        "反三角函数"
+      ],
+      "signatures": [
+        "atan[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "无量纲数值或测量量",
+          "required": true,
+          "description": "任意实数，必须无量纲。"
+        }
+      ],
+      "returns": "弧度值（无量纲）。",
+      "summary": "反正切（返回弧度）；x 须无量纲。",
+      "insert": "atan[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "atan[1]",
+          "result": "0.7853981633974483"
+        }
+      ],
+      "related": [
+        "fn.sin",
+        "fn.cos",
+        "const.pi"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "带量纲报 dimension。"
+      ]
+    },
+    {
+      "id": "fn.ln",
+      "category": "math",
+      "kind": "function",
+      "name": "ln",
+      "title": "自然对数",
+      "aliases": [
+        "自然对数函数"
+      ],
+      "keywords": [
+        "自然对数",
+        "ln",
+        "对数"
+      ],
+      "signatures": [
+        "ln[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "正的无量纲数值或测量量",
+          "required": true,
+          "description": "必须为正且无量纲。"
+        }
+      ],
+      "returns": "与 x 数值同型的自然对数（无量纲）。",
+      "summary": "自然对数；x 须为正的无量纲数。",
+      "insert": "ln[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "ln[e]",
+          "result": "1"
+        }
+      ],
+      "related": [
+        "const.e",
+        "fn.exp"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "x ≤ 0 报 domain；带量纲报 dimension。"
+      ]
+    },
+    {
+      "id": "fn.exp",
+      "category": "math",
+      "kind": "function",
+      "name": "exp",
+      "title": "指数函数",
+      "aliases": [
+        "指数函数"
+      ],
+      "keywords": [
+        "指数",
+        "exp",
+        "e 的幂"
+      ],
+      "signatures": [
+        "exp[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "无量纲数值或测量量",
+          "required": true,
+          "description": "指数，必须无量纲。"
+        }
+      ],
+      "returns": "e^x（无量纲）。",
+      "summary": "指数函数 e^x；x 须无量纲。",
+      "insert": "exp[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "exp[1]",
+          "result": "2.718281828459045"
+        }
+      ],
+      "related": [
+        "const.e",
+        "fn.ln"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "溢出等非有限结果报 domain；带量纲报 dimension。"
+      ]
+    },
+    {
+      "id": "fn.abs",
+      "category": "math",
+      "kind": "function",
+      "name": "abs",
+      "title": "绝对值",
+      "aliases": [
+        "绝对值函数"
+      ],
+      "keywords": [
+        "绝对值",
+        "abs",
+        "absvalue"
+      ],
+      "signatures": [
+        "abs[x] 或 ||x||"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "取绝对值的表达式。"
+        }
+      ],
+      "returns": "保留单位与类型的绝对值。",
+      "summary": "绝对值；保留单位，也可写 ||x||。",
+      "insert": "abs[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "abs[-3]",
+          "result": "3"
+        }
+      ],
+      "related": [
+        "syntax.arithmetic",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "不能对带量纲表达式直接使用 ||...|| 之外的非法拼接；测量量在不可导零点报 domain。"
+      ]
+    },
+    {
+      "id": "fn.min",
+      "category": "math",
+      "kind": "function",
+      "name": "min",
+      "title": "最小值",
+      "aliases": [
+        "最小值",
+        "min函数"
+      ],
+      "keywords": [
+        "最小值",
+        "min",
+        "极值"
+      ],
+      "signatures": [
+        "min[...]"
+      ],
+      "params": [
+        {
+          "name": "...",
+          "type": "非空一维数列或多个同量纲参数",
+          "required": true,
+          "description": "候选集合；至少一个元素或参数。"
+        }
+      ],
+      "returns": "选中项的值，保留单位与测量来源。",
+      "summary": "最小值；接受非空一维数列或多个同量纲参数，返回选中项并保留测量源。",
+      "insert": "min[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "min[{3, 1, 2}]",
+          "result": "1"
+        }
+      ],
+      "related": [
+        "fn.max",
+        "syntax.list_literal",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "数组必须非空且元素同量纲；多个参数必须同量纲（或纯数）。",
+        "返回选中项本身，保留其测量来源；不是新造独立来源。"
+      ]
+    },
+    {
+      "id": "fn.max",
+      "category": "math",
+      "kind": "function",
+      "name": "max",
+      "title": "最大值",
+      "aliases": [
+        "最大值",
+        "max函数"
+      ],
+      "keywords": [
+        "最大值",
+        "max",
+        "极值"
+      ],
+      "signatures": [
+        "max[...]"
+      ],
+      "params": [
+        {
+          "name": "...",
+          "type": "非空一维数列或多个同量纲参数",
+          "required": true,
+          "description": "候选集合；至少一个元素或参数。"
+        }
+      ],
+      "returns": "选中项的值，保留单位与测量来源。",
+      "summary": "最大值；接受非空一维数列或多个同量纲参数，返回选中项并保留测量源。",
+      "insert": "max[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "max[{3, 1, 2}]",
+          "result": "3"
+        }
+      ],
+      "related": [
+        "fn.min",
+        "syntax.list_literal",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数学函数",
+      "limits": [
+        "数组必须非空且元素同量纲；多个参数必须同量纲（或纯数）。",
+        "返回选中项本身，保留其测量来源；不是新造独立来源。"
+      ]
+    },
+    {
+      "id": "syntax.arithmetic",
+      "category": "math",
+      "kind": "syntax",
+      "name": "+ - * / ^",
+      "title": "四则与幂运算",
+      "aliases": [
+        "算术运算",
+        "运算符"
+      ],
+      "keywords": [
+        "运算",
+        "加减乘除",
+        "幂",
+        "优先级",
+        "算术"
+      ],
+      "signatures": [
+        "a + b",
+        "a - b",
+        "a * b",
+        "a / b",
+        "a ^ b"
+      ],
+      "params": [
+        {
+          "name": "a, b",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "运算数；同量纲才能加减，乘除按量纲合并。"
+        }
+      ],
+      "returns": "数值、测量量或数组（标量广播）。",
+      "summary": "四则与幂运算：整数保持整数精确语义，除法与负幂转实数/测量量；^ 右结合；异量纲加减报 dimension。",
+      "insert": "+",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "2 + 3 * 4",
+          "result": "14"
+        }
+      ],
+      "related": [
+        "syntax.measurement_literal",
+        "syntax.list_broadcast",
+        "fn.sqrt"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "运算",
+      "limits": [
+        "除零、非有限结果、整数溢出报 domain；异量纲加减报 dimension；^-2 右结合且 -2^2 = -4。"
+      ]
+    },
+    {
+      "id": "syntax.compare",
+      "category": "math",
+      "kind": "syntax",
+      "name": "== != < <= > >=",
+      "title": "比较运算",
+      "aliases": [
+        "比较",
+        "关系运算"
+      ],
+      "keywords": [
+        "比较",
+        "等于",
+        "小于",
+        "大于",
+        "布尔"
+      ],
+      "signatures": [
+        "a == b",
+        "a != b",
+        "a < b <= c"
+      ],
+      "params": [
+        {
+          "name": "a, b, …",
+          "type": "可比较值",
+          "required": true,
+          "description": "数值/测量量/字符串等；缺测参与比较为 false。"
+        }
+      ],
+      "returns": "布尔值（true/false）。",
+      "summary": "比较与同向链式比较；== 在 solve 第一实参中表示方程等号，其他位置为相等比较。",
+      "insert": " == ",
+      "dependencies": [
+        "kw.and"
+      ],
+      "examples": [
+        {
+          "code": "2 < 3 and 3 <= 3",
+          "result": "true"
+        }
+      ],
+      "related": [
+        "kw.true",
+        "kw.false",
+        "fn.solve",
+        "syntax.missing"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "运算",
+      "limits": [
+        "链式比较必须同向；!= 只能单独作为二元比较；缺测操作数按 false 处理。"
+      ]
+    },
+    {
+      "id": "kw.true",
+      "category": "logic_iter",
+      "kind": "keyword",
+      "name": "true",
+      "title": "布尔真值",
+      "aliases": [
+        "真值"
+      ],
+      "keywords": [
+        "布尔",
+        "真",
+        "true"
+      ],
+      "signatures": [
+        "true"
+      ],
+      "params": [],
+      "returns": "布尔值",
+      "summary": "布尔真值；保留字，不能作变量/形参/公式/迭代名。",
+      "insert": "true ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "true",
+          "result": "true"
+        }
+      ],
+      "related": [
+        "kw.false",
+        "syntax.compare"
+      ],
+      "kindLabel": "保留字",
+      "typeLabel": "布尔常量 / 逻辑运算",
+      "limits": [
+        "按完整词、区分大小写；保留字不能用作变量/形参/公式/迭代名。"
+      ]
+    },
+    {
+      "id": "kw.false",
+      "category": "logic_iter",
+      "kind": "keyword",
+      "name": "false",
+      "title": "布尔假值",
+      "aliases": [
+        "假值"
+      ],
+      "keywords": [
+        "布尔",
+        "假",
+        "false"
+      ],
+      "signatures": [
+        "false"
+      ],
+      "params": [],
+      "returns": "布尔值",
+      "summary": "布尔假值；保留字，不能作变量/形参/公式/迭代名。",
+      "insert": "false ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "false",
+          "result": "false"
+        }
+      ],
+      "related": [
+        "kw.true",
+        "syntax.compare"
+      ],
+      "kindLabel": "保留字",
+      "typeLabel": "布尔常量 / 逻辑运算",
+      "limits": [
+        "按完整词、区分大小写；保留字不能用作变量/形参/公式/迭代名。"
+      ]
+    },
+    {
+      "id": "kw.and",
+      "category": "logic_iter",
+      "kind": "keyword",
+      "name": "and",
+      "title": "逻辑与",
+      "aliases": [
+        "逻辑与"
+      ],
+      "keywords": [
+        "逻辑与",
+        "and",
+        "短路"
+      ],
+      "signatures": [
+        "a and b（同 &&）"
+      ],
+      "params": [],
+      "returns": "布尔值",
+      "summary": "逻辑与（短路）：a 为 false 时不再求值 b。",
+      "insert": "and ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "true and false",
+          "result": "false"
+        }
+      ],
+      "related": [
+        "kw.or",
+        "kw.not",
+        "syntax.compare"
+      ],
+      "kindLabel": "保留字",
+      "typeLabel": "布尔常量 / 逻辑运算",
+      "limits": [
+        "按完整词、区分大小写；保留字不能用作变量/形参/公式/迭代名。"
+      ]
+    },
+    {
+      "id": "kw.or",
+      "category": "logic_iter",
+      "kind": "keyword",
+      "name": "or",
+      "title": "逻辑或",
+      "aliases": [
+        "逻辑或"
+      ],
+      "keywords": [
+        "逻辑或",
+        "or",
+        "短路"
+      ],
+      "signatures": [
+        "a or b（同 ||）"
+      ],
+      "params": [],
+      "returns": "布尔值",
+      "summary": "逻辑或（短路）：a 为 true 时不再求值 b。",
+      "insert": "or ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "true or false",
+          "result": "true"
+        }
+      ],
+      "related": [
+        "kw.and",
+        "kw.xor",
+        "kw.not"
+      ],
+      "kindLabel": "保留字",
+      "typeLabel": "布尔常量 / 逻辑运算",
+      "limits": [
+        "按完整词、区分大小写；保留字不能用作变量/形参/公式/迭代名。"
+      ]
+    },
+    {
+      "id": "kw.xor",
+      "category": "logic_iter",
+      "kind": "keyword",
+      "name": "xor",
+      "title": "逻辑异或",
+      "aliases": [
+        "逻辑异或"
+      ],
+      "keywords": [
+        "逻辑异或",
+        "xor"
+      ],
+      "signatures": [
+        "a xor b"
+      ],
+      "params": [],
+      "returns": "布尔值",
+      "summary": "逻辑异或（二元、不短路）；两侧都求值。",
+      "insert": "xor ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "true xor true",
+          "result": "false"
+        }
+      ],
+      "related": [
+        "kw.and",
+        "kw.or",
+        "kw.not"
+      ],
+      "kindLabel": "保留字",
+      "typeLabel": "布尔常量 / 逻辑运算",
+      "limits": [
+        "按完整词、区分大小写；保留字不能用作变量/形参/公式/迭代名。"
+      ]
+    },
+    {
+      "id": "kw.not",
+      "category": "logic_iter",
+      "kind": "keyword",
+      "name": "not",
+      "title": "逻辑非",
+      "aliases": [
+        "逻辑非"
+      ],
+      "keywords": [
+        "逻辑非",
+        "not",
+        "取反"
+      ],
+      "signatures": [
+        "not a（同 !a）"
+      ],
+      "params": [],
+      "returns": "布尔值",
+      "summary": "逻辑非；优先级高于 and/xor/or。",
+      "insert": "not ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "not false",
+          "result": "true"
+        }
+      ],
+      "related": [
+        "kw.and",
+        "kw.or",
+        "kw.xor"
+      ],
+      "kindLabel": "保留字",
+      "typeLabel": "布尔常量 / 逻辑运算",
+      "limits": [
+        "按完整词、区分大小写；保留字不能用作变量/形参/公式/迭代名。"
+      ]
+    },
+    {
+      "id": "kw.in",
+      "category": "logic_iter",
+      "kind": "keyword",
+      "name": "in",
+      "title": "成员与迭代绑定",
+      "aliases": [
+        "成员判断"
+      ],
+      "keywords": [
+        "成员",
+        "in",
+        "迭代",
+        "索引绑定"
+      ],
+      "signatures": [
+        "变量 in 集合 / 范围 / 成员判断"
+      ],
+      "params": [],
+      "returns": "迭代器或布尔值（按上下文）",
+      "summary": "既用于迭代器绑定（如 n in 1..12），也用于成员判断（列表、区间、字典键、Bool 谓词）；上下文决定语义。",
+      "insert": "in ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "2 in {1, 2, 3}",
+          "result": "true"
+        }
+      ],
+      "related": [
+        "kw.for",
+        "syntax.range",
+        "syntax.membership"
+      ],
+      "kindLabel": "保留字",
+      "typeLabel": "保留字 / 成员运算",
+      "limits": [
+        "按完整词、区分大小写；保留字不能用作变量/形参/公式/迭代名。"
+      ]
+    },
+    {
+      "id": "kw.for",
+      "category": "logic_iter",
+      "kind": "keyword",
+      "name": "for",
+      "title": "for 语句循环",
+      "aliases": [
+        "循环语句",
+        "for循环"
+      ],
+      "keywords": [
+        "循环",
+        "for",
+        "遍历",
+        "迭代",
+        "累加"
+      ],
+      "signatures": [
+        "for (变量 in 范围/集合) {\n  语句\n}"
+      ],
+      "params": [
+        {
+          "name": "变量",
+          "type": "标识符",
+          "required": true,
+          "description": "循环变量；每轮局部绑定且只读，退出后不可见。"
+        },
+        {
+          "name": "范围/集合",
+          "type": "范围或集合表达式",
+          "required": true,
+          "description": "如 1..10、1..10..2、数组或 each 结果。"
+        }
+      ],
+      "returns": "循环体最后一条语句的值；无有效语句时为空。",
+      "summary": "语句级 for 循环：头部写 for (变量 in 可迭代对象) { 语句列表 }；循环体可含赋值、var 声明、表达式和嵌套 for，语句用换行或 ; 分隔。",
+      "insert": "for (",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "for (i in 1..3) {\n  s = s + i\n}",
+          "setup": [
+            "s = 0"
+          ]
+        }
+      ],
+      "related": [
+        "kw.in",
+        "syntax.range",
+        "syntax.assignment",
+        "fn.each",
+        "kw.var"
+      ],
+      "kindLabel": "保留字",
+      "typeLabel": "控制流语法",
+      "limits": [
+        "每个顶层 for 最多 10000 次迭代，嵌套 for 共享同一预算，超限报 limit。",
+        "循环变量只读（赋值报 params）；循环内的局部变量与循环变量退出作用域后不可见。",
+        "定义（f[x] := …）只能出现在顶层，循环体内只允许赋值、var 声明、表达式和嵌套 for。",
+        "循环体出错立即停止后续循环与单元格执行，不提交该单元格的部分结果。"
+      ]
+    },
+    {
+      "id": "syntax.range",
+      "category": "logic_iter",
+      "kind": "syntax",
+      "name": "起..终..步",
+      "title": "范围语法",
+      "aliases": [
+        "范围表达式",
+        "等差数列"
+      ],
+      "keywords": [
+        "范围",
+        "区间生成",
+        "步长",
+        "迭代"
+      ],
+      "signatures": [
+        "起点..终点",
+        "起点..终点..步长"
+      ],
+      "params": [
+        {
+          "name": "起点, 终点",
+          "type": "整数",
+          "required": true,
+          "description": "闭区间端点，含可达终点。"
+        },
+        {
+          "name": "步长",
+          "type": "整数",
+          "required": false,
+          "description": "缺省为 1；步长为 0、实数边界报 domain。"
+        }
+      ],
+      "returns": "可迭代的整数序列（方向不符为空序列）。",
+      "summary": "范围表达式 起..终..步：包含可达终点，缺省步长 1；可用于 each、table 定义域、scatter 选集、plot 选集和 for。",
+      "insert": "..",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "each[i, i in 1..5..2]"
+        }
+      ],
+      "related": [
+        "kw.in",
+        "kw.for",
+        "fn.each",
+        "fn.scatter",
+        "fn.plot"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "迭代范围",
+      "limits": [
+        "遍历/范围展开超过 10000 项报 limit；步长 0、实数边界、负次数报 domain。"
+      ]
+    },
+    {
+      "id": "syntax.arrow_filter",
+      "category": "logic_iter",
+      "kind": "syntax",
+      "name": "x -> 条件",
+      "title": "箭头谓词",
+      "aliases": [
+        "谓词表达式",
+        "箭头函数"
+      ],
+      "keywords": [
+        "谓词",
+        "筛选",
+        "箭头",
+        "箭头谓词"
+      ],
+      "signatures": [
+        "x -> 条件",
+        "{u, v, w} -> 条件"
+      ],
+      "params": [
+        {
+          "name": "x / {u,v,w}",
+          "type": "局部变量名",
+          "required": true,
+          "description": "谓词形参，只在谓词体内局部绑定。"
+        },
+        {
+          "name": "条件",
+          "type": "布尔表达式",
+          "required": true,
+          "description": "必须返回 Bool；用于筛选/谓词判断。"
+        }
+      ],
+      "returns": "谓词值（只能用于数组筛选、索引条件或参数谓词，不能单独求值）。",
+      "summary": "箭头谓词 x -> body / {u,v,w} -> body；用于数组筛选、下标条件、scatter/plot 选集筛选或函数参数的布尔谓词。",
+      "insert": " -> ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "a[x -> x > 2]",
+          "setup": [
+            "a = {1, 2, 3, 4}"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.list_filter",
+        "syntax.predicate_constraint",
+        "kw.in"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "谓词",
+      "limits": [
+        "箭头谓词不能单独求值，也不能作为纯函数值传递或调用（本版未实现箭头闭包）。",
+        "谓词表达式必须返回 Bool；缺测条件在筛选中不保留。"
+      ]
+    },
+    {
+      "id": "fn.each",
+      "category": "logic_iter",
+      "kind": "function",
+      "name": "each",
+      "title": "逐项求值",
+      "aliases": [
+        "迭代求值",
+        "each函数"
+      ],
+      "keywords": [
+        "迭代",
+        "遍历",
+        "each",
+        "序列"
+      ],
+      "signatures": [
+        "each[表达式, 迭代]",
+        "each[表达式, 索引, 次数]"
+      ],
+      "params": [
+        {
+          "name": "表达式",
+          "type": "任意表达式",
+          "required": true,
+          "description": "对每一项求值的表达式；可使用迭代变量或索引。"
+        },
+        {
+          "name": "迭代",
+          "type": "迭代器 / 范围 / 集合",
+          "required": true,
+          "description": "两参形式：如 n in 1..12 或已定义迭代器。"
+        },
+        {
+          "name": "索引, 次数",
+          "type": "标识符, 整数或范围",
+          "required": false,
+          "description": "旧三参形式；索引从 1 开始且只在表达式内可见。"
+        }
+      ],
+      "returns": "按输入顺序得到的结果序列（每项保留类型、单位与来源）。",
+      "summary": "对迭代器/范围/数组逐项求值，支持旧三参数 each[表达式, 索引, 次数]；迭代变量只在局部绑定，不泄漏。",
+      "insert": "each[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "each[i^2, i in 1..4]",
+          "result": "{1, 4, 9, 16}"
+        }
+      ],
+      "related": [
+        "syntax.range",
+        "kw.in",
+        "kw.for",
+        "syntax.arrow_filter"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "迭代",
+      "limits": [
+        "展开/遍历上限 10000 项，超限报 limit；未闭合调用报 params。",
+        "索引变量不泄漏到外层环境；每次迭代保留各自测量来源。"
+      ]
+    },
+    {
+      "id": "kw.var",
+      "category": "variables_functions",
+      "kind": "keyword",
+      "name": "var",
+      "title": "变量预声明",
+      "aliases": [
+        "预声明",
+        "声明变量"
+      ],
+      "keywords": [
+        "变量",
+        "声明",
+        "预声明",
+        "var",
+        "量纲"
+      ],
+      "signatures": [
+        "var x",
+        "var d @m",
+        "var t @s"
+      ],
+      "params": [
+        {
+          "name": "name",
+          "type": "标识符",
+          "required": true,
+          "description": "变量名，不能是保留名。"
+        },
+        {
+          "name": "@unit",
+          "type": "单位",
+          "required": false,
+          "description": "可选量纲声明；后续赋值只能换算不能改量纲。"
+        }
+      ],
+      "returns": "声明语句；变量初始“未赋值”（未赋值不等于零）。",
+      "summary": "变量预声明：可后赋值或作求解未知量；未赋值不等于零；量纲声明持续约束后续赋值（可换算不可改量纲）。",
+      "insert": "var ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "var x"
+        }
+      ],
+      "related": [
+        "syntax.assignment",
+        "syntax.unit_suffix",
+        "fn.solve",
+        "type.measure"
+      ],
+      "kindLabel": "保留字",
+      "typeLabel": "预声明语句",
+      "limits": [
+        "未赋值参与运算报 undefined；带量纲声明的变量后续赋值不可改变量纲。"
+      ]
+    },
+    {
+      "id": "syntax.assignment",
+      "category": "variables_functions",
+      "kind": "syntax",
+      "name": "name = 表达式",
+      "title": "变量赋值",
+      "aliases": [
+        "赋值",
+        "绑定"
+      ],
+      "keywords": [
+        "赋值",
+        "变量",
+        "绑定",
+        "等于"
+      ],
+      "signatures": [
+        "name = 表达式"
+      ],
+      "params": [
+        {
+          "name": "name",
+          "type": "标识符",
+          "required": true,
+          "description": "变量名（不能是保留名；单位名可作变量名）。"
+        },
+        {
+          "name": "表达式",
+          "type": "任意表达式",
+          "required": true,
+          "description": "求值一次后绑定到变量；支持标量/数组/图形/函数句柄。"
+        }
+      ],
+      "returns": "绑定的结果值（同时更新当前文档环境）。",
+      "summary": "变量赋值：对右侧表达式求值一次并绑定到变量；重复赋值会覆盖当前绑定，供后续单元格引用。",
+      "insert": " = ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "x = 2 + 3",
+          "result": "5"
+        }
+      ],
+      "related": [
+        "kw.var",
+        "syntax.function_def",
+        "syntax.dict_literal"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "语句",
+      "limits": [
+        "赋值目标必须是裸标识符；== 只在 solve 第一实参作为方程等号。"
+      ]
+    },
+    {
+      "id": "syntax.function_def",
+      "category": "variables_functions",
+      "kind": "syntax",
+      "name": "f[参数] := 表达式",
+      "title": "纯函数定义",
+      "aliases": [
+        "公式定义",
+        "函数定义"
+      ],
+      "keywords": [
+        "函数",
+        "定义",
+        "公式",
+        "纯函数",
+        "别名",
+        "高阶"
+      ],
+      "signatures": [
+        "name[p1, p2] := 表达式",
+        "name[] := 表达式"
+      ],
+      "params": [
+        {
+          "name": "name",
+          "type": "标识符",
+          "required": true,
+          "description": "函数名（不能是保留名）。"
+        },
+        {
+          "name": "p1, p2, …",
+          "type": "参数声明",
+          "required": false,
+          "description": "可带类型/单位/区间/谓词/@kσ 约束；末尾可写 ; 联合定义域。"
+        },
+        {
+          "name": "表达式",
+          "type": "表达式",
+          "required": true,
+          "description": "纯表达式体；建立一等 Func 对象并返回其句柄。"
+        }
+      ],
+      "returns": "Func 对象句柄（可赋给变量别名、传参、放入 List/Dict 并调用）。",
+      "summary": "表达式体定义一等纯函数：定义时静态检查纯性并创建不可变句柄；同名重定义不影响旧别名；支持高阶与内置函数作为值。",
+      "insert": " := ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x] := x^2"
+        }
+      ],
+      "related": [
+        "syntax.function_call",
+        "syntax.writeback_formula",
+        "syntax.capture",
+        "type.func",
+        "fn.callable",
+        "fn.arity",
+        "fn.params",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "定义语句",
+      "limits": [
+        "纯函数体内禁止 label、fitnl、.clear 等副作用入口；不能调用旧回写公式。",
+        "参数可用旧式尾随 _ 标记（如 f[x_]），解析为同名形参；约束参数不允许回写体。",
+        "递归按函数对象身份检测，直接/间接/别名递归在进入前报 limit，展开深度上限 64。"
+      ]
+    },
+    {
+      "id": "syntax.writeback_formula",
+      "category": "variables_functions",
+      "kind": "syntax",
+      "name": "f[参数] := 语句",
+      "title": "回写兼容公式",
+      "aliases": [
+        "回写公式",
+        "旧公式"
+      ],
+      "keywords": [
+        "回写",
+        "旧公式",
+        "兼容",
+        "输出形参"
+      ],
+      "signatures": [
+        "name[x_] := x = 表达式"
+      ],
+      "params": [
+        {
+          "name": "x_",
+          "type": "形参",
+          "required": true,
+          "description": "旧式公式形参；体内对形参/输出变量赋值表示回写。"
+        },
+        {
+          "name": "语句",
+          "type": "赋值或表达式",
+          "required": true,
+          "description": "带回写体的调用只能作为独立语句，成功后原子提交。"
+        }
+      ],
+      "returns": "调用结果；回写成功时把输出写回调用方变量。",
+      "summary": "旧回写公式兼容入口：体内含赋值的 name[参数] := 语句 仍走 FormulaDef 分支，不能作为纯 Func 值调用。",
+      "insert": " := ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "w[x_] := x = x + 1"
+        }
+      ],
+      "related": [
+        "syntax.function_def",
+        "syntax.function_call",
+        "fn.fit"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "兼容定义",
+      "limits": [
+        "回写调用只能作为独立语句；任何失败不产生部分写入；纯函数内引用回写公式报 params。"
+      ]
+    },
+    {
+      "id": "syntax.function_call",
+      "category": "variables_functions",
+      "kind": "syntax",
+      "name": "f[实参]",
+      "title": "函数调用与高阶",
+      "aliases": [
+        "调用",
+        "高阶函数"
+      ],
+      "keywords": [
+        "调用",
+        "高阶",
+        "别名",
+        "函数值",
+        "容器"
+      ],
+      "signatures": [
+        "f[a, b]",
+        "fs[1][x]"
+      ],
+      "params": [
+        {
+          "name": "f",
+          "type": "函数对象或可索引值",
+          "required": true,
+          "description": "用户函数、内置函数值、公式或容器索引结果。"
+        },
+        {
+          "name": "实参",
+          "type": "按声明顺序",
+          "required": true,
+          "description": "参数个数必须匹配；函数参数不自动调用。"
+        }
+      ],
+      "returns": "函数体求值结果（保留测量来源与单位）。",
+      "summary": "统一方括号调用/索引：支持用户函数、内置函数作为值、别名、高阶传参、连续调用与 List/Dict 中保存的函数。",
+      "insert": "[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "apply[sq, 3]",
+          "setup": [
+            "sq[x] := x^2",
+            "apply[f, x] := f[x]"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.function_def",
+        "syntax.dict_access",
+        "fn.callable",
+        "fn.arity"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "调用",
+      "limits": [
+        "非函数/错元数/跨 run 失效句柄报 params 或 undefined；函数值不能参与算术或单位换算。"
+      ]
+    },
+    {
+      "id": "syntax.capture",
+      "category": "variables_functions",
+      "kind": "syntax",
+      "name": "$表达式",
+      "title": "定义期冻结捕获",
+      "aliases": [
+        "冻结捕获",
+        "$捕获"
+      ],
+      "keywords": [
+        "捕获",
+        "冻结",
+        "闭包",
+        "$",
+        "定义期求值"
+      ],
+      "signatures": [
+        "$expr",
+        "$f",
+        "$k * x"
+      ],
+      "params": [
+        {
+          "name": "expr",
+          "type": "表达式或函数对象",
+          "required": true,
+          "description": "在函数定义期求值一次并冻结；不能引用当前函数形参。"
+        }
+      ],
+      "returns": "定义期冻结值的引用（在函数体内读取）。",
+      "summary": "$ 是函数定义体内的冻结捕获：在定义期求值一次存入捕获槽，之后变量重定义或调用者局部同名不影响它。",
+      "insert": "$",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "frz[2]",
+          "setup": [
+            "k = 3",
+            "frz[x] := $k * x"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.function_def",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "捕获",
+      "limits": [
+        "只能出现在函数定义体内；引用当前形参定义期报 params；冻结函数句柄不递归冻结其内部动态自由名。"
+      ]
+    },
+    {
+      "id": "syntax.comment",
+      "category": "variables_functions",
+      "kind": "syntax",
+      "name": "#",
+      "title": "注释",
+      "aliases": [
+        "注释行",
+        "行尾注释"
+      ],
+      "keywords": [
+        "注释",
+        "#",
+        "文档"
+      ],
+      "signatures": [
+        "# 注释文本",
+        "表达式 # 行尾注释"
+      ],
+      "params": [
+        {
+          "name": "注释文本",
+          "type": "任意文本",
+          "required": true,
+          "description": "从 # 到行尾；注释绑定到下一行定义，可用于 F1/行详情展示。"
+        }
+      ],
+      "returns": "无计算语义；纯注释单元格显示为正文。",
+      "summary": "以 # 到行尾为注释；注释可绑定紧邻的定义并在 F1/Ctrl+D 详情中显示，注释里的 ref[\"名\"] 由前端渲染为文字引用。",
+      "insert": "# ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "x = 1 # 行尾注释"
+        }
+      ],
+      "related": [
+        "syntax.text_reference",
+        "syntax.assignment"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "注释",
+      "limits": [
+        "# 之后整行忽略，不能通过注释关闭多行结构；注释内标识符不参与 F1 悬停解析。"
+      ]
+    },
+    {
+      "id": "fn.callable",
+      "category": "variables_functions",
+      "kind": "function",
+      "name": "callable",
+      "title": "是否可调用",
+      "aliases": [
+        "是否函数",
+        "callable内省"
+      ],
+      "keywords": [
+        "内省",
+        "函数",
+        "可调用",
+        "callable"
+      ],
+      "signatures": [
+        "callable[v]"
+      ],
+      "params": [
+        {
+          "name": "v",
+          "type": "任意值",
+          "required": true,
+          "description": "待查询的值或函数对象。"
+        }
+      ],
+      "returns": "布尔值：VCallable 为 true，其余为 false。",
+      "summary": "判断值是否为函数对象（Func）；不执行函数体，不暴露内部句柄。",
+      "insert": "callable[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "callable[f]",
+          "setup": [
+            "f[x] := x^2"
+          ]
+        }
+      ],
+      "related": [
+        "fn.kind",
+        "fn.arity",
+        "fn.params",
+        "syntax.function_def"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "内省",
+      "limits": [
+        "若当前作用域已有同名变量/公式绑定，优先使用用户绑定；该名字不是硬保留字。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.arity",
+      "category": "variables_functions",
+      "kind": "function",
+      "name": "arity",
+      "title": "函数元数",
+      "aliases": [
+        "参数个数",
+        "元数"
+      ],
+      "keywords": [
+        "内省",
+        "函数",
+        "参数个数",
+        "arity"
+      ],
+      "signatures": [
+        "arity[f]"
+      ],
+      "params": [
+        {
+          "name": "f",
+          "type": "函数对象",
+          "required": true,
+          "description": "可调用值或公式。"
+        }
+      ],
+      "returns": "整数参数个数；min/max 返回 -1 表示可变元数（至少 1）。",
+      "summary": "返回函数声明参数个数；内置 min/max 返回 -1（可变元数至少 1）。",
+      "insert": "arity[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "arity[f]",
+          "setup": [
+            "f[x, y] := x + y"
+          ]
+        }
+      ],
+      "related": [
+        "fn.callable",
+        "fn.params",
+        "fn.kind"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "内省",
+      "limits": [
+        "非函数值报 params；用户同名绑定优先于内省内置。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.params",
+      "category": "variables_functions",
+      "kind": "function",
+      "name": "params",
+      "title": "函数参数描述",
+      "aliases": [
+        "参数描述",
+        "参数元数据"
+      ],
+      "keywords": [
+        "内省",
+        "函数",
+        "参数",
+        "params",
+        "定义域"
+      ],
+      "signatures": [
+        "params[f]"
+      ],
+      "params": [
+        {
+          "name": "f",
+          "type": "函数对象",
+          "required": true,
+          "description": "可调用值或公式。"
+        }
+      ],
+      "returns": "只读数组，每项为描述字典 {name, type, unit, range, predicate, sigma, constraint}。",
+      "summary": "返回函数参数描述字典数组；不执行函数体、不泄露 generation/slot/AST/捕获值。",
+      "insert": "params[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "params[f]",
+          "setup": [
+            "f[x: Real in [0, 1]] := x^2"
+          ]
+        }
+      ],
+      "related": [
+        "fn.callable",
+        "fn.arity",
+        "syntax.parameter_constraints",
+        "type.dict"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "内省",
+      "limits": [
+        "非函数值报 params；内置函数返回占位参数描述，constraint 为空；同名用户绑定优先。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.kind",
+      "category": "types_domains",
+      "kind": "function",
+      "name": "kind",
+      "title": "类型内省",
+      "aliases": [
+        "类型查询",
+        "类型名"
+      ],
+      "keywords": [
+        "类型",
+        "内省",
+        "kind",
+        "数据类型"
+      ],
+      "signatures": [
+        "kind[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "任意值",
+          "required": true,
+          "description": "待查询的值。"
+        }
+      ],
+      "returns": "稳定类型名字符串：int/real/measure/sequence/dict/table/scatter/bool/string/missing/formula/iterator/solution/declaration/ref；函数对象为 func。",
+      "summary": "返回值的公开类型名（与协议 value_kind 一致）；函数对象返回 func，缺测返回 missing。",
+      "insert": "kind[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "kind[a]",
+          "setup": [
+            "a = 3 ± 0.1 m"
+          ]
+        }
+      ],
+      "related": [
+        "type.any",
+        "type.int",
+        "type.measure",
+        "syntax.missing",
+        "fn.callable"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "内省",
+      "limits": [
+        "缺测之外的特殊不确定度状态不影响 kind；用户同名绑定优先；ASCII 大小写不敏感。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "type.any",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Any",
+      "title": "任意类型",
+      "aliases": [
+        "任意类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Any"
+      ],
+      "signatures": [
+        ": Any"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "任意值不受限制。",
+      "insert": ": Any",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Any] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.int",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Int",
+      "title": "整数类型",
+      "aliases": [
+        "整数类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Int"
+      ],
+      "signatures": [
+        ": Int"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "仅接受 VInt（整数）；不会自动把实数转成整数。",
+      "insert": ": Int",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Int] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.real",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Real",
+      "title": "实数类型",
+      "aliases": [
+        "实数类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Real"
+      ],
+      "signatures": [
+        ": Real"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "仅接受 VReal（实数）；Int 不满足 Real。",
+      "insert": ": Real",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Real] := x^2"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.number",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Number",
+      "title": "数值类型",
+      "aliases": [
+        "数值类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Number"
+      ],
+      "signatures": [
+        ": Number"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "接受 int、real 或 measure 测量量。",
+      "insert": ": Number",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Number] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.bool",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Bool",
+      "title": "布尔类型",
+      "aliases": [
+        "布尔类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Bool"
+      ],
+      "signatures": [
+        ": Bool"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "仅接受布尔值 true/false。",
+      "insert": ": Bool",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Bool] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.string",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "String",
+      "title": "字符串类型",
+      "aliases": [
+        "字符串类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "String"
+      ],
+      "signatures": [
+        ": String"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "仅接受 VString（通常来自字典键/值或 API）；独立字符串字面量仍受旧限制。",
+      "insert": ": String",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: String] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.measure",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Measure",
+      "title": "测量量类型",
+      "aliases": [
+        "测量量类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Measure"
+      ],
+      "signatures": [
+        ": Measure"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "接受测量量；写成 Measure[单位] 时再检查量纲，可带同量纲不同显示单位。",
+      "insert": ": Measure",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Measure] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.list",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "List",
+      "title": "列表类型",
+      "aliases": [
+        "列表类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "List"
+      ],
+      "signatures": [
+        ": List"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "接受 VArray 或旧 VSeq 序列。",
+      "insert": ": List",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: List] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.dict",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Dict",
+      "title": "字典类型",
+      "aliases": [
+        "字典类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Dict"
+      ],
+      "signatures": [
+        ": Dict"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "接受字典对象 VDict。",
+      "insert": ": Dict",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Dict] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.table",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Table",
+      "title": "表格类型",
+      "aliases": [
+        "表格类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Table"
+      ],
+      "signatures": [
+        ": Table"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "接受表格对象 VTable。",
+      "insert": ": Table",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Table] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.chart",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Chart",
+      "title": "图形类型",
+      "aliases": [
+        "图形类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Chart"
+      ],
+      "signatures": [
+        ": Chart"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "接受图形对象 VChart。",
+      "insert": ": Chart",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Chart] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "type.func",
+      "category": "types_domains",
+      "kind": "type",
+      "name": "Func",
+      "title": "函数类型",
+      "aliases": [
+        "函数类型"
+      ],
+      "keywords": [
+        "类型",
+        "类型描述符",
+        "Func"
+      ],
+      "signatures": [
+        ": Func"
+      ],
+      "params": [],
+      "returns": "类型描述符（用于参数声明 name: Type）。",
+      "summary": "接受纯函数对象 VCallable 或旧公式 VFormula（旧公式不能作为纯回调执行）。",
+      "insert": ": Func",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Func] := x"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.parameter_constraints"
+      ],
+      "kindLabel": "类型",
+      "typeLabel": "参数类型",
+      "limits": [
+        "类型注释是运行时契约，不自动转换对象；ASCII 大小写不敏感。"
+      ]
+    },
+    {
+      "id": "syntax.type_annotation",
+      "category": "types_domains",
+      "kind": "syntax",
+      "name": "name: Type",
+      "title": "参数类型标注",
+      "aliases": [
+        "类型标注",
+        "参数类型"
+      ],
+      "keywords": [
+        "类型",
+        "参数",
+        "定义域",
+        "类型标注"
+      ],
+      "signatures": [
+        "参数名: 类型",
+        "参数名: Measure[单位]"
+      ],
+      "params": [
+        {
+          "name": "Type",
+          "type": "类型描述符",
+          "required": true,
+          "description": "Any/Int/Real/Number/Bool/String/Measure/List/Dict/Table/Chart/Func。"
+        }
+      ],
+      "returns": "约束参数接受的值类型；不匹配报 params（量纲不匹配报 dimension）。",
+      "summary": "函数定义参数后可写 : Type 声明类型契约，例如 x: Real 或 v: Measure[m/s]。",
+      "insert": ": ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x: Real] := x^2"
+        }
+      ],
+      "related": [
+        "type.any",
+        "type.int",
+        "type.real",
+        "type.number",
+        "type.measure",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "参数约束",
+      "limits": [
+        "Int 与 Real 严格区分；Number 接受测量量；Measure[单位] 才带量纲约束。"
+      ]
+    },
+    {
+      "id": "syntax.unit_constraint",
+      "category": "types_domains",
+      "kind": "syntax",
+      "name": "Measure[单位]",
+      "title": "量纲约束",
+      "aliases": [
+        "单位约束",
+        "量纲约束"
+      ],
+      "keywords": [
+        "量纲",
+        "单位",
+        "参数",
+        "定义域",
+        "Measure"
+      ],
+      "signatures": [
+        "v: Measure[m/s]",
+        "v: Measure[m/s] in [0, 100 m/s]"
+      ],
+      "params": [
+        {
+          "name": "单位",
+          "type": "单位表达式",
+          "required": true,
+          "description": "如 m/s、m^2、1/s；声明量纲指纹。"
+        }
+      ],
+      "returns": "接受同量纲测量量并保留实参显示单位与来源。",
+      "summary": "Measure[单位] 参数约束按量纲指纹检查；同量纲不同显示单位可通过（如 36 km/h 通过 Measure[m/s] 保留 km/h 显示）。",
+      "insert": "Measure[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "speed[v: Measure[m/s]] := v"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "type.measure",
+        "syntax.range_constraint",
+        "syntax.unit_suffix",
+        "unit.km",
+        "unit.h"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "参数约束",
+      "limits": [
+        "无量纲普通数传入有量纲参数报 dimension；有量纲输入缺少带量纲区间时明确拒绝，不猜测量纲。"
+      ]
+    },
+    {
+      "id": "syntax.range_constraint",
+      "category": "types_domains",
+      "kind": "syntax",
+      "name": "in [a, b]",
+      "title": "区间定义域约束",
+      "aliases": [
+        "区间约束",
+        "定义域区间"
+      ],
+      "keywords": [
+        "定义域",
+        "区间",
+        "范围约束",
+        "开闭区间",
+        "无穷"
+      ],
+      "signatures": [
+        "x in [a, b]",
+        "x in (a, b]",
+        "x in [0, +inf)"
+      ],
+      "params": [
+        {
+          "name": "a, b",
+          "type": "表达式或 ±inf/∞",
+          "required": true,
+          "description": "端点：支持开闭括号、动态表达式、+inf/-inf；下界不能是 +inf，上界不能是 -inf。"
+        }
+      ],
+      "returns": "约束中心值落在区间内；越界报 domain，且不执行函数体。",
+      "summary": "参数区间声明用 in [a,b] / (a,b] 等；端点可为动态表达式，支持无穷端点与单位换算；定义期检查反向/空区间。",
+      "insert": " in [",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x in [0, 1]] := x^2"
+        }
+      ],
+      "related": [
+        "syntax.predicate_constraint",
+        "syntax.joint_domain",
+        "syntax.sigma_bound",
+        "kw.in",
+        "syntax.membership"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "参数约束",
+      "limits": [
+        "中心值必须满足开闭端点；端点量纲不一致报 dimension；有量纲参数需给带量纲端点。"
+      ]
+    },
+    {
+      "id": "syntax.predicate_constraint",
+      "category": "types_domains",
+      "kind": "syntax",
+      "name": "in 谓词",
+      "title": "谓词定义域约束",
+      "aliases": [
+        "谓词约束",
+        "自定义定义域"
+      ],
+      "keywords": [
+        "定义域",
+        "谓词",
+        "约束",
+        "参数"
+      ],
+      "signatures": [
+        "x in Positive",
+        "x in (x -> x > 0)"
+      ],
+      "params": [
+        {
+          "name": "谓词",
+          "type": "布尔函数/谓词表达式",
+          "required": true,
+          "description": "可为已定义公式、箭头谓词或成员容器；返回 false 报 domain。"
+        }
+      ],
+      "returns": "只接受谓词为 true 的实参；false 报 domain，谓词内部错误原样传播。",
+      "summary": "参数约束 x in <Bool 谓词>：谓词可为自定义函数名或 Bool 表达式；非 Bool 报 params，false 报 domain。",
+      "insert": " in ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[x in Positive] := sqrt[x]",
+          "setup": [
+            "Positive[x] := x > 0"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.range_constraint",
+        "syntax.arrow_filter",
+        "syntax.joint_domain",
+        "fn.callable"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "参数约束",
+      "limits": [
+        "谓词内部已有诊断原样传播，不吞成 false；谓词在形参绑定后求值。"
+      ]
+    },
+    {
+      "id": "syntax.sigma_bound",
+      "category": "types_domains",
+      "kind": "syntax",
+      "name": "@ kσ",
+      "title": "不确定度边界警告",
+      "aliases": [
+        "sigma边界",
+        "不确定度边界"
+      ],
+      "keywords": [
+        "不确定度",
+        "sigma",
+        "边界",
+        "警告",
+        "定义域"
+      ],
+      "signatures": [
+        "v in [0, 100] @ 2σ",
+        "v in [0, 100] @ 2 sigma"
+      ],
+      "params": [
+        {
+          "name": "k",
+          "type": "非负有限实数",
+          "required": false,
+          "description": "倍数，缺省 1；仅产生边界警告，不改变中心值合法性。"
+        }
+      ],
+      "returns": "边界触碰时返回正常结果并附带 warnings（code=domain）。",
+      "summary": "参数区间后写 @ kσ / @ k sigma：对已知不确定度状态检查 x-kσ≤L 或 x+kσ≥U，触界给警告而非失败。",
+      "insert": " @ ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[99.95 ± 0.05 s]",
+          "setup": [
+            "f[v: Measure[s] in [0, 100 s] @ 2σ] := v^2"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.range_constraint",
+        "syntax.measurement_literal",
+        "fn.unc"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "参数约束",
+      "limits": [
+        "只检查中心值是否合法；Unknown/Excluded/Invalid 状态给不可检查警告并保留状态；重复警告聚合计数。"
+      ]
+    },
+    {
+      "id": "syntax.joint_domain",
+      "category": "types_domains",
+      "kind": "syntax",
+      "name": "; 联合定义域",
+      "title": "联合定义域",
+      "aliases": [
+        "联合约束",
+        "多参数定义域"
+      ],
+      "keywords": [
+        "定义域",
+        "联合",
+        "多参数",
+        "约束"
+      ],
+      "signatures": [
+        "f[x: Real, y: Real; Disk[x, y]] := …"
+      ],
+      "params": [
+        {
+          "name": "expr",
+          "type": "布尔表达式或谓词",
+          "required": true,
+          "description": "在参数表末尾分号后写；必须返回 Bool。"
+        }
+      ],
+      "returns": "所有参数绑定后检查联合条件；false 报 domain，不执行函数体。",
+      "summary": "参数表末尾用分号写联合定义域：如 diskf[x, y; Disk[x,y]]；用于跨参数约束。",
+      "insert": "; ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "diskf[0.0, 1.0]",
+          "setup": [
+            "Disk[x, y] := x^2 + y^2 <= 1",
+            "diskf[x: Real, y: Real; Disk[x,y]] := sqrt[1 - x^2 - y^2]"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.predicate_constraint",
+        "syntax.range_constraint",
+        "syntax.function_def"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "参数约束",
+      "limits": [
+        "联合表达式必须返回 Bool，否则报 params/domain；失败时不执行函数体。"
+      ]
+    },
+    {
+      "id": "syntax.membership",
+      "category": "types_domains",
+      "kind": "syntax",
+      "name": "x in B",
+      "title": "成员判断",
+      "aliases": [
+        "成员运算",
+        "属于"
+      ],
+      "keywords": [
+        "成员",
+        "包含",
+        "区间",
+        "字典键",
+        "谓词"
+      ],
+      "signatures": [
+        "a in {…}",
+        "x in [a, b]",
+        "key in dict",
+        "x in Predicate"
+      ],
+      "params": [
+        {
+          "name": "B",
+          "type": "列表/字典/区间/谓词",
+          "required": true,
+          "description": "右侧容器或谓词；缺测不相等。"
+        }
+      ],
+      "returns": "布尔值。",
+      "summary": "in 成员判断：右侧可为 List/Seq（逐元素相等）、Dict（判断字符串键存在）、区间字面量（按开闭与量纲）或一元 Bool 谓词。",
+      "insert": " in ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "2 in [0, 3]",
+          "result": "true"
+        }
+      ],
+      "related": [
+        "kw.in",
+        "syntax.predicate_constraint",
+        "syntax.range",
+        "type.dict"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "成员运算",
+      "limits": [
+        "右侧其他类型报 params；缺测参与相等比较为 false；字典键必须是字符串。"
+      ]
+    },
+    {
+      "id": "syntax.parameter_constraints",
+      "category": "types_domains",
+      "kind": "syntax",
+      "name": "参数约束组合",
+      "title": "参数约束顺序与组合",
+      "aliases": [
+        "参数声明顺序",
+        "参数约束语法"
+      ],
+      "keywords": [
+        "参数",
+        "类型",
+        "单位",
+        "区间",
+        "谓词",
+        "sigma",
+        "联合"
+      ],
+      "signatures": [
+        "name: Type in Range @ kσ",
+        "name: Measure[unit] in [lo, hi]"
+      ],
+      "params": [
+        {
+          "name": "约束项",
+          "type": "可选组合",
+          "required": false,
+          "description": "按顺序：name → : Type → Measure[单位] → in 区间/谓词 → @ kσ；末尾可 ; 联合定义域。"
+        }
+      ],
+      "returns": "定义期生成参数计划并在调用期按顺序检查。",
+      "summary": "参数声明可由名字、类型、Measure[单位]、in 区间或谓词、@ kσ 依次组合；定义期预计算量纲/倍率/静态端点，调用期逐项检查。",
+      "insert": ": ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "f[v: Measure[m/s] in [0, 100 m/s] @ 2σ] := v"
+        }
+      ],
+      "related": [
+        "syntax.type_annotation",
+        "syntax.unit_constraint",
+        "syntax.range_constraint",
+        "syntax.predicate_constraint",
+        "syntax.sigma_bound",
+        "syntax.joint_domain"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "参数约束",
+      "limits": [
+        "约束只能用于表达式体纯函数；旧回写公式拒绝约束；定义期对静态端点做规范化与检查。"
+      ]
+    },
+    {
+      "id": "syntax.list_literal",
+      "category": "arrays_dicts",
+      "kind": "syntax",
+      "name": "{…}",
+      "title": "数组/列表字面量",
+      "aliases": [
+        "列表字面量",
+        "数组构造"
+      ],
+      "keywords": [
+        "数组",
+        "列表",
+        "构造",
+        "矩阵"
+      ],
+      "signatures": [
+        "{1, 2, 3}",
+        "{{1, 2}, {3, 4}}",
+        "{}"
+      ],
+      "params": [
+        {
+          "name": "元素",
+          "type": "表达式",
+          "required": false,
+          "description": "逗号分隔；嵌套花括号构成多维数组；{} 是空列表，{:} 是空字典。"
+        }
+      ],
+      "returns": "数组/序列值（保留元素类型、单位与来源）。",
+      "summary": "花括号构造数组/列表：支持嵌套矩阵、缺测 _、测量量与函数对象；数组元素同列量纲必须一致。",
+      "insert": "{",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "{1, 2, 3}"
+        }
+      ],
+      "related": [
+        "syntax.dict_literal",
+        "syntax.list_index",
+        "syntax.list_broadcast",
+        "syntax.missing"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "容器",
+      "limits": [
+        "空花括号 {} 保持空列表语义，空字典写作 {:}；各列元素量纲不一致报 dimension；闭合数组后尾逗号按旧规则处理。"
+      ]
+    },
+    {
+      "id": "syntax.list_index",
+      "category": "arrays_dicts",
+      "kind": "syntax",
+      "name": "a[i]",
+      "title": "数组索引与切片",
+      "aliases": [
+        "索引",
+        "切片"
+      ],
+      "keywords": [
+        "索引",
+        "下标",
+        "切片",
+        "数组",
+        "位置"
+      ],
+      "signatures": [
+        "a[i]",
+        "b[i][j]",
+        "a[2..3]",
+        "a[x -> 条件]"
+      ],
+      "params": [
+        {
+          "name": "i",
+          "type": "整数位置（1 起）或范围",
+          "required": true,
+          "description": "位置越界/空数组报 params/domain；范围保留原行键。"
+        }
+      ],
+      "returns": "选中元素/子数组；缺测位置保留 _。",
+      "summary": "一维与链式索引（1 起）、区间切片与谓词筛选；保留原行键、单位与来源身份。",
+      "insert": "[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "a[2]",
+          "setup": [
+            "a = {10, 20, 30, 40}"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.list_filter",
+        "syntax.list_broadcast",
+        "syntax.dict_access",
+        "syntax.solution_index"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "索引",
+      "limits": [
+        "索引从 1 开始；缺测不能作为索引；数组为空或位置越界报 params；标量不能继续索引。"
+      ]
+    },
+    {
+      "id": "syntax.list_filter",
+      "category": "arrays_dicts",
+      "kind": "syntax",
+      "name": "a[谓词]",
+      "title": "数组谓词筛选",
+      "aliases": [
+        "筛选",
+        "过滤"
+      ],
+      "keywords": [
+        "筛选",
+        "过滤",
+        "谓词",
+        "数组",
+        "行键"
+      ],
+      "signatures": [
+        "a[x -> 条件]",
+        "a[{u, v} -> 条件]"
+      ],
+      "params": [
+        {
+          "name": "谓词",
+          "type": "箭头谓词",
+          "required": true,
+          "description": "逐元素求值必须返回 Bool；缺测元素不保留。"
+        }
+      ],
+      "returns": "满足条件的子数组，保留原行键；不分别过滤两轴。",
+      "summary": "数组谓词筛选：a[x -> x > 0]；支持 {u, v} 解构；筛选保持剩余元素顺序与原始行键。",
+      "insert": "[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "a[x -> x > 2]",
+          "setup": [
+            "a = {1, 2, 3, 4}"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.arrow_filter",
+        "syntax.list_index",
+        "fn.scatter",
+        "syntax.missing"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "筛选",
+      "limits": [
+        "谓词结果必须为 Bool，缺测条件按 false；行解构要求元素是子数组；不改变原数组。"
+      ]
+    },
+    {
+      "id": "syntax.list_broadcast",
+      "category": "arrays_dicts",
+      "kind": "syntax",
+      "name": "数组逐项运算",
+      "title": "数组广播运算",
+      "aliases": [
+        "广播",
+        "逐项运算"
+      ],
+      "keywords": [
+        "广播",
+        "数组",
+        "逐项",
+        "标量",
+        "配对"
+      ],
+      "signatures": [
+        "数组 + 标量",
+        "数组 * 数组"
+      ],
+      "params": [
+        {
+          "name": "运算数",
+          "type": "同形数组或标量",
+          "required": true,
+          "description": "标量对数组逐项广播；数组间必须等长/同形。"
+        }
+      ],
+      "returns": "逐项结果数组（保留行键与各自来源）。",
+      "summary": "标量与数组逐项运算，等长/同形数组逐项配对；无隐式笛卡尔积（矩阵乘法需显式索引/each）。",
+      "insert": "",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "a + 1",
+          "setup": [
+            "a = {1, 2, 3}"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.arithmetic",
+        "syntax.list_literal",
+        "syntax.list_index"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "运算",
+      "limits": [
+        "形状不一致报 params；遍历/广播一次提交上限 10000 项；不做隐式笛卡尔积。"
+      ]
+    },
+    {
+      "id": "syntax.dict_literal",
+      "category": "arrays_dicts",
+      "kind": "syntax",
+      "name": "{键: 值}",
+      "title": "字典字面量",
+      "aliases": [
+        "字典构造",
+        "键值字典"
+      ],
+      "keywords": [
+        "字典",
+        "键值",
+        "容器",
+        "构造",
+        "空字典"
+      ],
+      "signatures": [
+        "{\"mass\": m, \"time\": t}",
+        "{mass: m}",
+        "{:}"
+      ],
+      "params": [
+        {
+          "name": "键",
+          "type": "字符串字面量或裸标识符",
+          "required": true,
+          "description": "键唯一，重复键在解析期报 params；值可为任意表达式（含字符串值）。"
+        }
+      ],
+      "returns": "字典值 VDict（保序、键唯一、不可变）。",
+      "summary": "字典字面量：字符串或裸标识符键 + 值；保留插入顺序与值身份；空字典写 {:}，{} 仍是空列表。",
+      "insert": "{",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "d = {\"a\": 1, b: 2}"
+        }
+      ],
+      "related": [
+        "syntax.dict_access",
+        "fn.keys",
+        "fn.values",
+        "syntax.list_literal",
+        "attr.len"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "容器",
+      "limits": [
+        "重复键报 params；末尾不能有逗号；字典不可修改，{} 保持空列表。"
+      ]
+    },
+    {
+      "id": "syntax.dict_access",
+      "category": "arrays_dicts",
+      "kind": "syntax",
+      "name": "d[\"key\"] / d.key",
+      "title": "字典访问",
+      "aliases": [
+        "字典索引",
+        "字典属性"
+      ],
+      "keywords": [
+        "字典",
+        "索引",
+        "属性",
+        "键",
+        "缺测"
+      ],
+      "signatures": [
+        "d[\"mass\"]",
+        "d.mass"
+      ],
+      "params": [
+        {
+          "name": "key",
+          "type": "字符串",
+          "required": true,
+          "description": "键名；缺失键报 undefined，键存在但值为 _ 返回缺测。"
+        }
+      ],
+      "returns": "键对应的值（保留原类型、单位与来源）。",
+      "summary": "字典通过 d[\"key\"] 或 d.key 访问；缺失键与键存在但值为缺测有明确区别。",
+      "insert": "[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "d[\"mass\"]",
+          "setup": [
+            "d = {\"mass\": 3 ± 0.1 m}"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.dict_literal",
+        "fn.keys",
+        "fn.values",
+        "type.dict",
+        "syntax.missing"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "索引",
+      "limits": [
+        "缺失键报 undefined 并列出可用键；键必须为字符串（VString）；d.len 返回条目数。"
+      ]
+    },
+    {
+      "id": "fn.keys",
+      "category": "arrays_dicts",
+      "kind": "function",
+      "name": "keys",
+      "title": "字典键列表",
+      "aliases": [
+        "键列表",
+        "keys函数"
+      ],
+      "keywords": [
+        "字典",
+        "键",
+        "列表",
+        "内省",
+        "keys"
+      ],
+      "signatures": [
+        "keys[d]"
+      ],
+      "params": [
+        {
+          "name": "d",
+          "type": "字典",
+          "required": true,
+          "description": "待取键的字典。"
+        }
+      ],
+      "returns": "VArray，按稳定插入顺序返回字符串键列表。",
+      "summary": "返回字典的键名列表（VString 元素），保持插入顺序；非字典报 params。",
+      "insert": "keys[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "keys[d]",
+          "setup": [
+            "d = {\"a\": 1, \"b\": 2}"
+          ]
+        }
+      ],
+      "related": [
+        "fn.values",
+        "syntax.dict_literal",
+        "syntax.dict_access",
+        "type.dict"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "容器内省",
+      "limits": [
+        "非字典参数报 params；用户同名变量/公式优先于内置 keys；结果行键即键名。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.values",
+      "category": "arrays_dicts",
+      "kind": "function",
+      "name": "values",
+      "title": "字典值列表",
+      "aliases": [
+        "值列表",
+        "values函数"
+      ],
+      "keywords": [
+        "字典",
+        "值",
+        "列表",
+        "内省",
+        "values"
+      ],
+      "signatures": [
+        "values[d]"
+      ],
+      "params": [
+        {
+          "name": "d",
+          "type": "字典",
+          "required": true,
+          "description": "待取值列表的字典。"
+        }
+      ],
+      "returns": "VArray，按键顺序返回值列表，保留每个值的类型、单位与来源。",
+      "summary": "返回字典的值列表，保持插入顺序与完整 Value 身份（单位、来源、缺测均保留）。",
+      "insert": "values[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "values[d]",
+          "setup": [
+            "d = {\"a\": 3 ± 0.1 m, \"b\": 2}"
+          ]
+        }
+      ],
+      "related": [
+        "fn.keys",
+        "syntax.dict_literal",
+        "syntax.dict_access",
+        "type.dict"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "容器内省",
+      "limits": [
+        "非字典参数报 params；用户同名变量/公式优先于内置 values。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "attr.len",
+      "category": "arrays_dicts",
+      "kind": "attribute",
+      "name": ".len",
+      "title": "长度属性",
+      "aliases": [
+        "len",
+        "首轴长度",
+        "长度"
+      ],
+      "keywords": [
+        "属性",
+        "长度",
+        "数组",
+        "字典",
+        "len"
+      ],
+      "signatures": [
+        "a.len",
+        "d.len"
+      ],
+      "params": [],
+      "returns": "整数：数组首轴长度；字典条目数。",
+      "summary": ".len：数组/序列首轴长度，或字典条目数；只读属性。",
+      "insert": ".len",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "a.len",
+          "setup": [
+            "a = {1, 2, 3}"
+          ]
+        }
+      ],
+      "related": [
+        "attr.shape",
+        "attr.clear",
+        "syntax.list_index",
+        "syntax.dict_access",
+        "type.dict"
+      ],
+      "kindLabel": "属性",
+      "typeLabel": "只读属性",
+      "limits": [
+        "仅数组/序列/字典支持；标量、表格、图形等报 params；表与图形长度需用 col/curve 或元数据属性。"
+      ],
+      "appliesTo": [
+        "sequence",
+        "dict",
+        "array"
+      ]
+    },
+    {
+      "id": "attr.shape",
+      "category": "arrays_dicts",
+      "kind": "attribute",
+      "name": ".shape",
+      "title": "形状属性",
+      "aliases": [
+        "shape",
+        "数组形状"
+      ],
+      "keywords": [
+        "属性",
+        "形状",
+        "维度",
+        "数组",
+        "shape"
+      ],
+      "signatures": [
+        "a.shape"
+      ],
+      "params": [],
+      "returns": "整数序列，表示各轴长度。",
+      "summary": ".shape：数组/序列形状序列（例如二维 {2, 3}）；只读属性。",
+      "insert": ".shape",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "a.shape",
+          "setup": [
+            "a = {{1, 2}, {3, 4}}"
+          ]
+        }
+      ],
+      "related": [
+        "attr.len",
+        "attr.clear",
+        "syntax.list_literal"
+      ],
+      "kindLabel": "属性",
+      "typeLabel": "只读属性",
+      "limits": [
+        "仅数组/序列支持；字典有 .len 而无 .shape；未知接收者报 params。"
+      ],
+      "appliesTo": [
+        "sequence",
+        "array"
+      ]
+    },
+    {
+      "id": "attr.clear",
+      "category": "arrays_dicts",
+      "kind": "attribute",
+      "name": ".clear",
+      "title": "清空数组",
+      "aliases": [
+        "clear",
+        "清空首轴"
+      ],
+      "keywords": [
+        "属性",
+        "清空",
+        "数组",
+        "可变",
+        "clear"
+      ],
+      "signatures": [
+        "a.clear"
+      ],
+      "params": [],
+      "returns": "清空首轴后的新数组（保留元素类型/单位/尾形状，可撤销恢复）。",
+      "summary": ".clear：清空可写变量数组的首轴并写回变量；保留元素类型、单位与尾形状；仅裸名可写。",
+      "insert": ".clear",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "a.clear",
+          "setup": [
+            "a = {1, 2, 3}"
+          ]
+        }
+      ],
+      "related": [
+        "attr.len",
+        "attr.shape",
+        "syntax.assignment"
+      ],
+      "kindLabel": "属性",
+      "typeLabel": "可变属性",
+      "limits": [
+        "只能作用于可写变量（局部名、非裸名索引表达式不能写）；已清空数组再次 clear 报 params；纯函数内禁止 .clear。"
+      ],
+      "appliesTo": [
+        "sequence",
+        "array"
+      ]
+    },
+    {
+      "id": "syntax.string_literal",
+      "category": "arrays_dicts",
+      "kind": "syntax",
+      "name": "\"文本\"",
+      "title": "字符串值",
+      "aliases": [
+        "字符串",
+        "文本值"
+      ],
+      "keywords": [
+        "字符串",
+        "文本",
+        "字典",
+        "标签",
+        "引用"
+      ],
+      "signatures": [
+        "\"文本\""
+      ],
+      "params": [
+        {
+          "name": "文本",
+          "type": "字符串",
+          "required": true,
+          "description": "作为字典键/值、label/ref 名称参数或函数 String 类型参数；独立字符串表达式仍报 params。"
+        }
+      ],
+      "returns": "字符串值 VString（在允许的专用位置消费）。",
+      "summary": "双引号字符串字面量：用于字典键/值、label/ref 名称、选项字符串和 String 参数；独立求值仍按旧行为报错。",
+      "insert": "\"",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "d[\"k\"]",
+          "setup": [
+            "d = {\"k\": \"v\"}"
+          ]
+        }
+      ],
+      "related": [
+        "syntax.dict_literal",
+        "fn.label",
+        "fn.ref",
+        "type.string"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "字面量",
+      "limits": [
+        "独立 \"abc\" 表达式报 params；字符串不参与数值运算或量纲换算。"
+      ]
+    },
+    {
+      "id": "syntax.missing",
+      "category": "missing",
+      "kind": "syntax",
+      "name": "_",
+      "title": "缺测值",
+      "aliases": [
+        "缺测",
+        "缺失值"
+      ],
+      "keywords": [
+        "缺测",
+        "缺失",
+        "missing",
+        "空值",
+        "_"
+      ],
+      "signatures": [
+        "_"
+      ],
+      "params": [],
+      "returns": "缺测值 VMissing（kind 为 missing）。",
+      "summary": "缺测字面量 _：表示缺失数据；在比较中按 false/unknown 处理，表格/散点/拟合按各自规则保留或成对跳过。",
+      "insert": "_",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "_"
+        }
+      ],
+      "related": [
+        "fn.kind",
+        "syntax.list_literal",
+        "fn.interp",
+        "fn.scatter",
+        "fn.mask"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "特殊值",
+      "limits": [
+        "缺测不能作为数值参与算术/索引/单位换算；用于比较得 false，不视为 0。",
+        "数值内省 val/unit/unc/rel/cov/corr/sources 对 _ 传播缺失；kind[_] 为 missing。",
+        "表格与数据集保留缺测；mask 的 keep 不保留未知、exclude 不误排；scatter/fitnl/peakfit 成对跳过并计数。"
+      ]
+    },
+    {
+      "id": "syntax.measurement_literal",
+      "category": "measure",
+      "kind": "syntax",
+      "name": "数值 ± 不确定度 单位",
+      "title": "测量字面量",
+      "aliases": [
+        "测量量",
+        "带误差数值"
+      ],
+      "keywords": [
+        "测量",
+        "不确定度",
+        "误差",
+        "±",
+        "单位",
+        "来源"
+      ],
+      "signatures": [
+        "3 ± 0.1 m",
+        "2 +/- 0.05 cm",
+        "2 @m"
+      ],
+      "params": [
+        {
+          "name": "中心值",
+          "type": "数值",
+          "required": true,
+          "description": "测量中心值。"
+        },
+        {
+          "name": "不确定度",
+          "type": "非负数值",
+          "required": false,
+          "description": "± 后接 1σ；负值报 domain；± 与 +/- 等价。"
+        },
+        {
+          "name": "单位",
+          "type": "已知单位",
+          "required": false,
+          "description": "数值后空格 + 单位读作单位；可写 @ 显式单位；无单位则为纯数量。"
+        }
+      ],
+      "returns": "VMeasure 测量量（保留单位、1σ、来源表）。",
+      "summary": "测量字面量：数值（可选 ± 不确定度）（可选单位）；每个字面量节点获得独立来源 ID，运算按一阶传播合并同源贡献。",
+      "insert": " ± ",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "3 ± 0.1 m"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "fn.val",
+        "fn.unc",
+        "fn.sources",
+        "fn.rel",
+        "fn.cov",
+        "fn.corr"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "测量",
+      "limits": [
+        "负不确定度报 domain；未知单位报 undefined；÷0、非有限、异量纲按 domain/dimension 拒绝。",
+        "同一变量重复引用共享同一来源；源码中独立测量字面量各自独立；± 仅在必要处构造 Measure。",
+        "当前一阶传播仅支持 linear_covariance；sqrt/abs 在不可导零点、tan 极点等明确报 domain。"
+      ]
+    },
+    {
+      "id": "syntax.unit_suffix",
+      "category": "measure",
+      "kind": "syntax",
+      "name": "数值 单位 / 数值 @单位",
+      "title": "单位后缀与显式单位",
+      "aliases": [
+        "单位写法",
+        "显式单位"
+      ],
+      "keywords": [
+        "单位",
+        "量纲",
+        "后缀",
+        "@",
+        "复合单位",
+        "幂"
+      ],
+      "signatures": [
+        "2 m",
+        "2 @m",
+        "36 km/h",
+        "1 m/s^2",
+        "1/s"
+      ],
+      "params": [
+        {
+          "name": "单位链",
+          "type": "单位原子与 * / ^",
+          "required": true,
+          "description": "支持 m、cm、mm、kg、g、s、ms、km、h 及整数次幂。"
+        }
+      ],
+      "returns": "带单位的测量量或单位换算结果。",
+      "summary": "单位后缀：数值后空格 + 已知单位或显式 @单位；支持复合单位与整数次幂；单位名大小写精确匹配且不是保留名。",
+      "insert": " @",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "36 km/h"
+        }
+      ],
+      "related": [
+        "syntax.measurement_literal",
+        "unit.m",
+        "unit.km",
+        "unit.h",
+        "syntax.unit_constraint",
+        "fn.unit"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "单位",
+      "limits": [
+        "单位名必须精确大小写；只出现在数值后缀或 @ 位置才读作单位；单位名可作变量名，此时 2 m 仍读作单位，引用变量写 2*m。",
+        "扩展单位 km/h 在语言层可用；未知单位报 undefined 并给最近候选。"
+      ]
+    },
+    {
+      "id": "unit.m",
+      "category": "measure",
+      "kind": "unit",
+      "name": "m",
+      "title": "米",
+      "aliases": [
+        "米",
+        "单位米"
+      ],
+      "keywords": [
+        "单位",
+        "米",
+        "m",
+        "量纲"
+      ],
+      "signatures": [
+        "1 m"
+      ],
+      "params": [],
+      "returns": "单位名（数值后缀或 @ 显式单位位置读作单位）。",
+      "summary": "长度单位「米」，长度的基准单位。",
+      "insert": "m",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "1 m"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "syntax.measurement_literal",
+        "fn.unit",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "单位",
+      "typeLabel": "单位",
+      "limits": [
+        "精确大小写匹配；单位名不是保留名；数值后缀读写为预计单位，引用同名变量需写 2*m。"
+      ],
+      "unit": {
+        "factor": 1,
+        "base": "m",
+        "label": "米"
+      }
+    },
+    {
+      "id": "unit.cm",
+      "category": "measure",
+      "kind": "unit",
+      "name": "cm",
+      "title": "厘米",
+      "aliases": [
+        "厘米",
+        "单位厘米"
+      ],
+      "keywords": [
+        "单位",
+        "厘米",
+        "cm",
+        "量纲"
+      ],
+      "signatures": [
+        "1 cm"
+      ],
+      "params": [],
+      "returns": "单位名（数值后缀或 @ 显式单位位置读作单位）。",
+      "summary": "长度单位「厘米」，1 cm = 0.01 m。",
+      "insert": "cm",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "1 cm"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "syntax.measurement_literal",
+        "fn.unit",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "单位",
+      "typeLabel": "单位",
+      "limits": [
+        "精确大小写匹配；单位名不是保留名；数值后缀读写为预计单位，引用同名变量需写 2*cm。"
+      ],
+      "unit": {
+        "factor": 0.01,
+        "base": "m",
+        "label": "厘米"
+      }
+    },
+    {
+      "id": "unit.mm",
+      "category": "measure",
+      "kind": "unit",
+      "name": "mm",
+      "title": "毫米",
+      "aliases": [
+        "毫米",
+        "单位毫米"
+      ],
+      "keywords": [
+        "单位",
+        "毫米",
+        "mm",
+        "量纲"
+      ],
+      "signatures": [
+        "1 mm"
+      ],
+      "params": [],
+      "returns": "单位名（数值后缀或 @ 显式单位位置读作单位）。",
+      "summary": "长度单位「毫米」，1 mm = 0.001 m。",
+      "insert": "mm",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "1 mm"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "syntax.measurement_literal",
+        "fn.unit",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "单位",
+      "typeLabel": "单位",
+      "limits": [
+        "精确大小写匹配；单位名不是保留名；数值后缀读写为预计单位，引用同名变量需写 2*mm。"
+      ],
+      "unit": {
+        "factor": 0.001,
+        "base": "m",
+        "label": "毫米"
+      }
+    },
+    {
+      "id": "unit.kg",
+      "category": "measure",
+      "kind": "unit",
+      "name": "kg",
+      "title": "千克",
+      "aliases": [
+        "千克",
+        "单位千克"
+      ],
+      "keywords": [
+        "单位",
+        "千克",
+        "kg",
+        "量纲"
+      ],
+      "signatures": [
+        "1 kg"
+      ],
+      "params": [],
+      "returns": "单位名（数值后缀或 @ 显式单位位置读作单位）。",
+      "summary": "质量单位「千克」，质量的基准单位。",
+      "insert": "kg",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "1 kg"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "syntax.measurement_literal",
+        "fn.unit",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "单位",
+      "typeLabel": "单位",
+      "limits": [
+        "精确大小写匹配；单位名不是保留名；数值后缀读写为预计单位，引用同名变量需写 2*kg。"
+      ],
+      "unit": {
+        "factor": 1,
+        "base": "kg",
+        "label": "千克"
+      }
+    },
+    {
+      "id": "unit.g",
+      "category": "measure",
+      "kind": "unit",
+      "name": "g",
+      "title": "克",
+      "aliases": [
+        "克",
+        "单位克"
+      ],
+      "keywords": [
+        "单位",
+        "克",
+        "g",
+        "量纲"
+      ],
+      "signatures": [
+        "1 g"
+      ],
+      "params": [],
+      "returns": "单位名（数值后缀或 @ 显式单位位置读作单位）。",
+      "summary": "质量单位「克」，1 g = 0.001 kg。",
+      "insert": "g",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "1 g"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "syntax.measurement_literal",
+        "fn.unit",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "单位",
+      "typeLabel": "单位",
+      "limits": [
+        "精确大小写匹配；单位名不是保留名；数值后缀读写为预计单位，引用同名变量需写 2*g。"
+      ],
+      "unit": {
+        "factor": 0.001,
+        "base": "kg",
+        "label": "克"
+      }
+    },
+    {
+      "id": "unit.s",
+      "category": "measure",
+      "kind": "unit",
+      "name": "s",
+      "title": "秒",
+      "aliases": [
+        "秒",
+        "单位秒"
+      ],
+      "keywords": [
+        "单位",
+        "秒",
+        "s",
+        "量纲"
+      ],
+      "signatures": [
+        "1 s"
+      ],
+      "params": [],
+      "returns": "单位名（数值后缀或 @ 显式单位位置读作单位）。",
+      "summary": "时间单位「秒」，时间的基准单位。",
+      "insert": "s",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "1 s"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "syntax.measurement_literal",
+        "fn.unit",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "单位",
+      "typeLabel": "单位",
+      "limits": [
+        "精确大小写匹配；单位名不是保留名；数值后缀读写为预计单位，引用同名变量需写 2*s。"
+      ],
+      "unit": {
+        "factor": 1,
+        "base": "s",
+        "label": "秒"
+      }
+    },
+    {
+      "id": "unit.ms",
+      "category": "measure",
+      "kind": "unit",
+      "name": "ms",
+      "title": "毫秒",
+      "aliases": [
+        "毫秒",
+        "单位毫秒"
+      ],
+      "keywords": [
+        "单位",
+        "毫秒",
+        "ms",
+        "量纲"
+      ],
+      "signatures": [
+        "1 ms"
+      ],
+      "params": [],
+      "returns": "单位名（数值后缀或 @ 显式单位位置读作单位）。",
+      "summary": "时间单位「毫秒」，1 ms = 0.001 s。",
+      "insert": "ms",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "1 ms"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "syntax.measurement_literal",
+        "fn.unit",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "单位",
+      "typeLabel": "单位",
+      "limits": [
+        "精确大小写匹配；单位名不是保留名；数值后缀读写为预计单位，引用同名变量需写 2*ms。"
+      ],
+      "unit": {
+        "factor": 0.001,
+        "base": "s",
+        "label": "毫秒"
+      }
+    },
+    {
+      "id": "unit.km",
+      "category": "measure",
+      "kind": "unit",
+      "name": "km",
+      "title": "千米",
+      "aliases": [
+        "千米",
+        "单位千米"
+      ],
+      "keywords": [
+        "单位",
+        "千米",
+        "km",
+        "量纲"
+      ],
+      "signatures": [
+        "1 km"
+      ],
+      "params": [],
+      "returns": "单位名（数值后缀或 @ 显式单位位置读作单位）。",
+      "summary": "长度单位「千米」，1 km = 1000 m（R4.1 语言层扩展单位）。",
+      "insert": "km",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "1 km"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "syntax.measurement_literal",
+        "fn.unit",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "单位",
+      "typeLabel": "单位",
+      "limits": [
+        "精确大小写匹配；单位名不是保留名；数值后缀读写为预计单位，引用同名变量需写 2*km。"
+      ],
+      "unit": {
+        "factor": 1000,
+        "base": "m",
+        "label": "千米"
+      }
+    },
+    {
+      "id": "unit.h",
+      "category": "measure",
+      "kind": "unit",
+      "name": "h",
+      "title": "小时",
+      "aliases": [
+        "小时",
+        "单位小时"
+      ],
+      "keywords": [
+        "单位",
+        "小时",
+        "h",
+        "量纲"
+      ],
+      "signatures": [
+        "2 h"
+      ],
+      "params": [],
+      "returns": "单位名（数值后缀或 @ 显式单位位置读作单位）。",
+      "summary": "时间单位「小时」，1 h = 3600 s（R4.1 语言层扩展单位）。",
+      "insert": "h",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "2 h"
+        }
+      ],
+      "related": [
+        "syntax.unit_suffix",
+        "syntax.measurement_literal",
+        "fn.unit",
+        "syntax.unit_constraint"
+      ],
+      "kindLabel": "单位",
+      "typeLabel": "单位",
+      "limits": [
+        "精确大小写匹配；单位名不是保留名；数值后缀读写为预计单位，引用同名变量需写 2*h。"
+      ],
+      "unit": {
+        "factor": 3600,
+        "base": "s",
+        "label": "小时"
+      }
+    },
+    {
+      "id": "fn.val",
+      "category": "measure",
+      "kind": "function",
+      "name": "val",
+      "title": "中心值内省",
+      "aliases": [
+        "中心值",
+        "数值部分"
+      ],
+      "keywords": [
+        "内省",
+        "测量",
+        "中心值",
+        "val",
+        "不确定度"
+      ],
+      "signatures": [
+        "val[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "测量量或普通数值；缺测传播缺测。"
+        }
+      ],
+      "returns": "去不确定度、保留原显示单位的精确值；整数/实数原样返回。",
+      "summary": "val[x] 去除不确定度、保留原显示单位的中心值；普通整数/实数原样返回，缺测传播。",
+      "insert": "val[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "val[a]",
+          "setup": [
+            "a = 3 ± 0.1 m"
+          ]
+        }
+      ],
+      "related": [
+        "fn.unc",
+        "fn.rel",
+        "fn.unit",
+        "fn.kind",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "测量内省",
+      "limits": [
+        "需要数值或测量量，其他类型报 params；返回值为精确量（unc=0）；用户同名绑定优先。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.unit",
+      "category": "measure",
+      "kind": "function",
+      "name": "unit",
+      "title": "单位内省",
+      "aliases": [
+        "单位查询",
+        "显示单位"
+      ],
+      "keywords": [
+        "内省",
+        "单位",
+        "显示单位",
+        "unit",
+        "量纲"
+      ],
+      "signatures": [
+        "unit[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "测量量或普通数值；缺测传播缺测。"
+        }
+      ],
+      "returns": "显示单位字符串（如 \"m\"、\"km/h\"）；无量纲/普通数为空串。",
+      "summary": "unit[x] 返回测量量的显示单位串；无单位/普通数为空串，缺测传播缺测。",
+      "insert": "unit[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "unit[a]",
+          "setup": [
+            "a = 3 ± 0.1 m"
+          ]
+        }
+      ],
+      "related": [
+        "fn.kind",
+        "fn.val",
+        "syntax.unit_suffix",
+        "unit.m"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "测量内省",
+      "limits": [
+        "非数值/测量量报 params；返回显示单位而非规范单位；用户同名绑定优先。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.unc",
+      "category": "measure",
+      "kind": "function",
+      "name": "unc",
+      "title": "标准不确定度",
+      "aliases": [
+        "不确定度",
+        "标准不确定度"
+      ],
+      "keywords": [
+        "内省",
+        "测量",
+        "不确定度",
+        "误差",
+        "unc"
+      ],
+      "signatures": [
+        "unc[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "测量量或普通数值；缺测传播缺测。"
+        }
+      ],
+      "returns": "精确测量量（保留物理单位、不再带新不确定度）；普通数返回 0。",
+      "summary": "unc[x] 返回标准不确定度，保留原物理单位且返回值本身无新不确定度；普通整数/实数返回 0。",
+      "insert": "unc[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "unc[a]",
+          "setup": [
+            "a = 3 ± 0.1 m"
+          ]
+        }
+      ],
+      "related": [
+        "fn.val",
+        "fn.rel",
+        "fn.cov",
+        "fn.corr",
+        "fn.sources",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "测量内省",
+      "limits": [
+        "Unknown/Excluded/Invalid 状态报 domain，不静默当作 0；缺测传播缺测；非数值/测量量报 params。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.rel",
+      "category": "measure",
+      "kind": "function",
+      "name": "rel",
+      "title": "相对不确定度",
+      "aliases": [
+        "相对不确定度",
+        "相对误差"
+      ],
+      "keywords": [
+        "内省",
+        "测量",
+        "相对不确定度",
+        "rel",
+        "误差"
+      ],
+      "signatures": [
+        "rel[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "测量量或普通数值；缺测传播缺测。"
+        }
+      ],
+      "returns": "无量纲实数 u(x)/|x|；普通非零数返回 0。",
+      "summary": "rel[x] = u(x)/|x| 相对不确定度（无量纲）；中心值为 0 报 domain。",
+      "insert": "rel[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "rel[a]",
+          "setup": [
+            "a = 3 ± 0.1 m"
+          ]
+        }
+      ],
+      "related": [
+        "fn.unc",
+        "fn.val",
+        "fn.corr",
+        "fn.cov"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "测量内省",
+      "limits": [
+        "中心值为 0（含 rel[0]）报 domain；Unknown/Excluded/Invalid 状态报 domain；缺测传播缺测。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.sources",
+      "category": "measure",
+      "kind": "function",
+      "name": "sources",
+      "title": "测量来源列表",
+      "aliases": [
+        "来源列表",
+        "误差来源"
+      ],
+      "keywords": [
+        "内省",
+        "测量",
+        "来源",
+        "贡献",
+        "sources",
+        "误差"
+      ],
+      "signatures": [
+        "sources[x]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "测量量或普通数值；缺测传播缺测。"
+        }
+      ],
+      "returns": "VArray，每项为字典 {id: 字符串, contribution: 精确测量量}，按源 ID 排序。",
+      "summary": "sources[x] 列出可检查的误差来源字典（id 与贡献），按源 ID 排序；不暴露 Map/宿主指针。",
+      "insert": "sources[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "sources[a]",
+          "setup": [
+            "a = 3 ± 0.1 m"
+          ]
+        }
+      ],
+      "related": [
+        "fn.unc",
+        "fn.cov",
+        "fn.corr",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "测量内省",
+      "limits": [
+        "来源 ID 由文档指纹/单元格/位置生成，跨文档不同、同文档重算稳定；Unknown/Excluded/Invalid 状态报 domain。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.cov",
+      "category": "measure",
+      "kind": "function",
+      "name": "cov",
+      "title": "协方差",
+      "aliases": [
+        "协方差",
+        "cov函数"
+      ],
+      "keywords": [
+        "内省",
+        "测量",
+        "协方差",
+        "相关性",
+        "cov"
+      ],
+      "signatures": [
+        "cov[x, y]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "第一个对象；缺测传播缺测。"
+        },
+        {
+          "name": "y",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "第二个对象；同源贡献内积按规范单位计算。"
+        }
+      ],
+      "returns": "精确测量量：同源贡献内积，显示单位为 x 与 y 单位之积（如 m^2）。",
+      "summary": "cov[x,y] 计算同源贡献内积（规范单位），显示单位为两对象显示单位乘积；不同显示单位同源对象也正确。",
+      "insert": "cov[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "cov[a, 2*a]",
+          "setup": [
+            "a = 3 ± 0.1 m"
+          ]
+        }
+      ],
+      "related": [
+        "fn.corr",
+        "fn.unc",
+        "fn.sources",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "测量内省",
+      "limits": [
+        "需要 2 个数值/测量量，缺测传播缺测；Unknown/Excluded/Invalid 状态报 domain；同源相减可精确为 0。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.corr",
+      "category": "measure",
+      "kind": "function",
+      "name": "corr",
+      "title": "相关系数",
+      "aliases": [
+        "相关系数",
+        "corr函数"
+      ],
+      "keywords": [
+        "内省",
+        "测量",
+        "相关系数",
+        "相关性",
+        "corr"
+      ],
+      "signatures": [
+        "corr[x, y]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "第一个对象；缺测传播缺测。"
+        },
+        {
+          "name": "y",
+          "type": "数值或测量量",
+          "required": true,
+          "description": "第二个对象。"
+        }
+      ],
+      "returns": "无量纲实数：cov/(u(x)u(y))，范围 [-1, 1]。",
+      "summary": "corr[x,y] 返回同源贡献相关系数；任一方 sig=0 或状态不可用报 domain。",
+      "insert": "corr[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "corr[a, 2*a]",
+          "setup": [
+            "a = 3 ± 0.1 m"
+          ]
+        }
+      ],
+      "related": [
+        "fn.cov",
+        "fn.unc",
+        "fn.rel"
+      ],
+      "kindLabel": "内置内省",
+      "typeLabel": "测量内省",
+      "limits": [
+        "零方差/不确定度乘积非有限报 domain；缺测传播缺测；Unknown/Excluded/Invalid 状态报 domain。"
+      ],
+      "shadowable": true
+    },
+    {
+      "id": "fn.solve",
+      "category": "solve",
+      "kind": "function",
+      "name": "solve",
+      "title": "方程求解",
+      "aliases": [
+        "求解",
+        "方程求解",
+        "线性方程组"
+      ],
+      "keywords": [
+        "求解",
+        "方程",
+        "多项式",
+        "线性方程组",
+        "solve",
+        "解结构"
+      ],
+      "signatures": [
+        "solve[方程, 未知量]",
+        "solve[{方程, …}, {未知量, …}]"
+      ],
+      "params": [
+        {
+          "name": "方程",
+          "type": "方程或方程数组",
+          "required": true,
+          "description": "单变量多项式方程，或线性方程组；== 表示等号。"
+        },
+        {
+          "name": "未知量",
+          "type": "未知量或未知量数组",
+          "required": true,
+          "description": "求解未知量；可先 var 预声明量纲。"
+        }
+      ],
+      "returns": "多项式唯一实根为标量、多根为升序序列；方程组返回解结构（唯一/欠定/无解/病态），可写 s[x] 取分量。",
+      "summary": "方程求解：保留一至五次单变量多项式 solve；新增线性方程组（唯一解/欠定/无解/病态），先做符号量纲检查；多变量唯一解返回解结构，可写 s[x] 取分量。",
+      "insert": "solve[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "solve[t^2 == 4, t]"
+        }
+      ],
+      "related": [
+        "fn.nsolve",
+        "syntax.solution_index",
+        "kw.var",
+        "fn.fitnl"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "求解",
+      "limits": [
+        "多项式 solve 系数提取只支持 + - *、整数幂、数值与未知量；次数 >5 报 solve 说明支持边界。",
+        "恒等式报“解不唯一”（solve 错误），非零常数等式返回空序列；不显式求逆，不把最小二乘近似报精确。",
+        "方程组秩/病态判据与尺度有关；未知量可沿用 var 量纲声明并在求解时做符号量纲检查。"
+      ]
+    },
+    {
+      "id": "fn.nsolve",
+      "category": "solve",
+      "kind": "function",
+      "name": "nsolve",
+      "title": "非线性数值求解",
+      "aliases": [
+        "数值求解",
+        "非线性求解"
+      ],
+      "keywords": [
+        "求解",
+        "数值",
+        "非线性",
+        "初值",
+        "nsolve",
+        "牛顿"
+      ],
+      "signatures": [
+        "nsolve[方程, {x, 初值}]",
+        "nsolve[{方程, …}, {{x, x0}, {y, y0}}]",
+        "nsolve[方程, {x, 初值}, {tol, maxIter, cancelFlag, reportFlag}]"
+      ],
+      "params": [
+        {
+          "name": "方程",
+          "type": "方程或方程数组",
+          "required": true,
+          "description": "单变量或耦合方程；== 表示等号。"
+        },
+        {
+          "name": "未知量/初值",
+          "type": "未知量及初值数组",
+          "required": true,
+          "description": "每个未知量给数值/测量量初值。"
+        },
+        {
+          "name": "配置",
+          "type": "一维数组（可选）",
+          "required": false,
+          "description": "{tol, maxIter, cancelFlag, reportFlag}；默认 tol=1e-8、maxIter=100、cancel=false、report=false。"
+        }
+      ],
+      "returns": "单变量默认标量；多变量或 reportFlag=1 返回解结构（含残差/迭代等）。",
+      "summary": "非线性数值求解（阻尼 Newton/信赖域）；默认容差 1e-8、最多 100 次迭代；初值相关，只保证局部数值解，逐式检查残差。",
+      "insert": "nsolve[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "nsolve[x^2 == 2, {x, 1}]"
+        }
+      ],
+      "related": [
+        "fn.solve",
+        "option.nsolve",
+        "syntax.solution_index",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "求解",
+      "options": [
+        {
+          "name": "tol",
+          "description": "收敛容差（正数）；默认 1e-8。",
+          "signature": "tol",
+          "default": "1e-8"
+        },
+        {
+          "name": "maxIter",
+          "description": "最大迭代次数（非负整数，最多 1000000）；默认 100。",
+          "signature": "maxIter",
+          "default": "100"
+        },
+        {
+          "name": "cancelFlag",
+          "description": "协作取消标志（0/1 或 Bool）；默认 0。",
+          "signature": "cancelFlag",
+          "default": "0"
+        },
+        {
+          "name": "reportFlag",
+          "description": "是否强制返回解结构；默认 0（单变量默认标量）。",
+          "signature": "reportFlag",
+          "default": "0"
+        }
+      ],
+      "limits": [
+        "初值相关局部数值解，不保证找全根；无实根不会伪造实根。",
+        "同步 JS 内核不能异步抢占迭代；取消通过 cancelFlag=1 或 maxIter=0 协作。",
+        "需要 2 个参数（方程、初值）加可选配置；配置最多 4 项，错误类型报 params。"
+      ]
+    },
+    {
+      "id": "syntax.solution_index",
+      "category": "solve",
+      "kind": "syntax",
+      "name": "s[x]",
+      "title": "解分量索引",
+      "aliases": [
+        "取解分量",
+        "解结构索引"
+      ],
+      "keywords": [
+        "求解",
+        "解结构",
+        "分量",
+        "索引",
+        "solution"
+      ],
+      "signatures": [
+        "s[x]",
+        "s[\"x\"]?"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "解变量名",
+          "required": true,
+          "description": "求解结果 vars 中的变量名。"
+        }
+      ],
+      "returns": "对应未知量的解值（含单位/状态）。",
+      "summary": "解结构可按 s[x] 取分量；未知量在 solve/nsolve 调用中局部绑定，不覆盖外部同名变量。",
+      "insert": "[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "s[x]",
+          "setup": [
+            "s = solve[{x + y == 3, x - y == 1}, {x, y}]"
+          ]
+        }
+      ],
+      "related": [
+        "fn.solve",
+        "fn.nsolve",
+        "syntax.list_index"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "索引",
+      "limits": [
+        "未定义解变量/错误分量报 params 或 undefined；自由变量/近似解状态会在解摘要中标注。"
+      ]
+    },
+    {
+      "id": "option.nsolve",
+      "category": "solve",
+      "kind": "option",
+      "name": "nsolve 配置",
+      "title": "nsolve 可选配置",
+      "aliases": [
+        "nsolve选项",
+        "数值求解配置"
+      ],
+      "keywords": [
+        "选项",
+        "nsolve",
+        "容差",
+        "迭代",
+        "取消",
+        "报告"
+      ],
+      "signatures": [
+        "{tol, maxIter, cancelFlag, reportFlag}"
+      ],
+      "params": [],
+      "returns": "配置对象（按位置传第 3 参或后续参数；一维数组也可）。",
+      "summary": "nsolve 的可选配置：tol（正数）、maxIter（0..1000000）、cancelFlag、reportFlag；尾部可省略，默认 1e-8 / 100 / 0 / 0。",
+      "insert": "{",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "nsolve[cos[x] == x, {x, 0.7}, {1e-10, 50, 0, 1}]"
+        }
+      ],
+      "related": [
+        "fn.nsolve",
+        "fn.solve"
+      ],
+      "kindLabel": "选项",
+      "typeLabel": "求解选项",
+      "options": [
+        {
+          "name": "tol",
+          "description": "收敛容差（正有限数）；默认 1e-8。",
+          "signature": "tol",
+          "default": "1e-8"
+        },
+        {
+          "name": "maxIter",
+          "description": "最大迭代次数（非负整数）；默认 100，范围 0..1000000。",
+          "signature": "maxIter",
+          "default": "100"
+        },
+        {
+          "name": "cancelFlag",
+          "description": "协作取消标志（0/1 或 Bool）；默认 0。",
+          "signature": "cancelFlag",
+          "default": "0"
+        },
+        {
+          "name": "reportFlag",
+          "description": "强制返回解结构（0/1 或 Bool）；默认 0。",
+          "signature": "reportFlag",
+          "default": "0"
+        }
+      ],
+      "limits": [
+        "配置必须是一维数组且最多 4 项；未知/越界值报 params。"
+      ]
+    },
+    {
+      "id": "fn.table",
+      "category": "tables_charts",
+      "kind": "function",
+      "name": "table",
+      "title": "表格环境",
+      "aliases": [
+        "表格",
+        "table环境"
+      ],
+      "keywords": [
+        "表格",
+        "列",
+        "定义域",
+        "约束",
+        "表头",
+        "LaTeX"
+      ],
+      "signatures": [
+        "table[\n  域 (如 n in 1..12)\n  表达式[, 约束]\n  …\n]"
+      ],
+      "params": [],
+      "returns": "VTable 表格（含行键、列表达式、约束、显示元数据）。",
+      "summary": "表格环境：首行定义域（如 n in 1..12），后续每行一列（表达式[, 约束]）；缺测/未选中保留原行键；支持列显隐/标题/格式/LaTeX。",
+      "insert": "table[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "table[\n  n in 1..3\n  n\n  n^2\n]"
+        }
+      ],
+      "related": [
+        "syntax.range",
+        "fn.scatter",
+        "syntax.list_literal",
+        "fn.col"
+      ],
+      "kindLabel": "表格环境",
+      "typeLabel": "表格",
+      "limits": [
+        "首行必须给定义域；每行一列，表达式可用列约束；缺测保留行键。",
+        "表格数据可作 scatter 数据源、col/mask/sortby 的输入或整表 LaTeX 导出。"
+      ]
+    },
+    {
+      "id": "fn.scatter",
+      "category": "tables_charts",
+      "kind": "function",
+      "name": "scatter",
+      "title": "散点图",
+      "aliases": [
+        "散点图",
+        "数据图表"
+      ],
+      "keywords": [
+        "散点图",
+        "图表",
+        "数据点",
+        "误差棒",
+        "dataset",
+        "表格"
+      ],
+      "signatures": [
+        "scatter[{{x, y}, …}]",
+        "scatter[x表达式, y表达式, 选集]",
+        "scatter[表]",
+        "scatter[表, \"x列\", \"y列\"]"
+      ],
+      "params": [],
+      "returns": "VChart 图形：散点、模式（manual/formula/table/dataset）、误差棒与坐标轴信息。",
+      "summary": "散点图：手动逐点 scatter[{{1,2},…}]；公式模式 scatter[x[n], y[n], n in 1..12]；支持表格数据源、dataset 误差棒、缩放、导出 SVG/PNG。",
+      "insert": "scatter[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "scatter[{{1, 2}, {2, 4}, {3, 9}}]"
+        }
+      ],
+      "related": [
+        "fn.table",
+        "fn.plot",
+        "fn.curve",
+        "fn.fit",
+        "syntax.missing",
+        "syntax.arrow_filter",
+        "fn.dataset"
+      ],
+      "kindLabel": "散点图",
+      "typeLabel": "图形",
+      "limits": [
+        "公式模式横轴须直接绑定迭代参数才允许叠加连续函数；手动点集/表格数据源无参数域，不能叠加连续曲线。",
+        "缺测点成对跳过并记录 skipped；表列名必须是字符串字面量。"
+      ]
+    },
+    {
+      "id": "fn.plot",
+      "category": "tables_charts",
+      "kind": "function",
+      "name": "plot",
+      "title": "连续曲线图",
+      "aliases": [
+        "连续曲线图",
+        "函数绘图"
+      ],
+      "keywords": [
+        "绘图",
+        "曲线",
+        "采样",
+        "定义域",
+        "plot"
+      ],
+      "signatures": [
+        "plot[表达式 / {e1, e2, …}, 变量 in 集合]",
+        "plot[表达式, 变量 in 0..4]"
+      ],
+      "params": [],
+      "returns": "VChart（chart_kind=plot，含曲线采样段、断线原因与参数域）。",
+      "summary": "连续曲线图：横轴直接是迭代参数本身，在参数域内按实数自适应采样（不只取离散参数点）；支持范围/选集/筛选/单位；返回 VChart，可导出 TikZ/LaTeX。",
+      "insert": "plot[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "plot[{sin[t], cos[t]}, t in {0, 0.3, 1.4, 3.14}]"
+        }
+      ],
+      "related": [
+        "fn.curve",
+        "fn.scatter",
+        "syntax.range",
+        "syntax.arrow_filter",
+        "fn.fit"
+      ],
+      "kindLabel": "连续曲线图",
+      "typeLabel": "图形",
+      "limits": [
+        "横轴不是迭代参数直接绑定或域空/单点/非有限时不能叠加/采样报诊断；极点/无效样本断线并给 breaks 提示。",
+        "自适应采样有上限，达到上限会停止细化并给出警告。"
+      ]
+    },
+    {
+      "id": "fn.curve",
+      "category": "tables_charts",
+      "kind": "function",
+      "name": "curve",
+      "title": "派生曲线图",
+      "aliases": [
+        "派生曲线图",
+        "曲线叠加"
+      ],
+      "keywords": [
+        "曲线",
+        "叠加",
+        "派生",
+        "引用",
+        "定义域"
+      ],
+      "signatures": [
+        "curve[ref[\"图标签\"], 表达式 / {e1, e2, …}]"
+      ],
+      "params": [
+        {
+          "name": "目标图",
+          "type": "ref[\"标签\"]",
+          "required": true,
+          "description": "已求值图形引用；目标必须 can_curve。"
+        },
+        {
+          "name": "表达式",
+          "type": "表达式或表达式数组",
+          "required": true,
+          "description": "以目标横轴参数为自变量的连续函数表达式。"
+        }
+      ],
+      "returns": "派生的新 VChart（继承目标参数、定义域、单位、散点；不修改目标图）。",
+      "summary": "在已求值的图形上叠加连续曲线：目标必须 can_curve（横轴直接绑定当前参数）；返回派生新图且不修改目标图。",
+      "insert": "curve[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "curve[ref[\"data\"], 2*t + 1]",
+          "setup": [
+            "label[\"data\", scatter[t, 2*t + 1, t in 0..4]]"
+          ]
+        }
+      ],
+      "related": [
+        "fn.plot",
+        "fn.scatter",
+        "fn.ref",
+        "fn.label",
+        "fn.fit"
+      ],
+      "kindLabel": "派生曲线图",
+      "typeLabel": "图形",
+      "limits": [
+        "目标图不合法/无参数域/单点/域为空报 params 或 domain；手动点集与表格数据源无法 can_curve。",
+        "返回新图，不修改目标图；可继续导出 TikZ/LaTeX。"
+      ]
+    },
+    {
+      "id": "fn.label",
+      "category": "tables_charts",
+      "kind": "function",
+      "name": "label",
+      "title": "表达式标签",
+      "aliases": [
+        "标签登记",
+        "对象标签"
+      ],
+      "keywords": [
+        "标签",
+        "引用",
+        "编号",
+        "表达式",
+        "label"
+      ],
+      "signatures": [
+        "label[\"名称\", 表达式]"
+      ],
+      "params": [
+        {
+          "name": "名称",
+          "type": "字符串",
+          "required": true,
+          "description": "标签名支持中文、字母、数字、-、_；重名且不同目标报 params。"
+        },
+        {
+          "name": "表达式",
+          "type": "任意表达式",
+          "required": true,
+          "description": "只求值一次并原样返回；登记 {name, cell, kind}。"
+        }
+      ],
+      "returns": "表达式的值（原样，只求值一次）；同时在本次 run 登记标签。",
+      "summary": "表达式标签：原样返回表达式值并登记 {name, cell, kind}；kind 由返回值决定（table/chart/formula/result）；也可从行详情给已有对象添加编辑器标签。",
+      "insert": "label[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "label[\"a-label\", 5]"
+        }
+      ],
+      "related": [
+        "fn.ref",
+        "syntax.text_reference",
+        "fn.curve",
+        "fn.fit",
+        "fn.fitnl"
+      ],
+      "kindLabel": "标签",
+      "typeLabel": "标签登记",
+      "limits": [
+        "标签名必须唯一且重名不同目标报 params；纯函数体内禁止调用 label（副作用）；标签由本次 run 对账维护。"
+      ]
+    },
+    {
+      "id": "fn.ref",
+      "category": "tables_charts",
+      "kind": "function",
+      "name": "ref",
+      "title": "计算引用",
+      "aliases": [
+        "引用句柄",
+        "标签引用"
+      ],
+      "keywords": [
+        "引用",
+        "标签",
+        "句柄",
+        "图注",
+        "编号",
+        "ref"
+      ],
+      "signatures": [
+        "ref[\"名称\"]"
+      ],
+      "params": [
+        {
+          "name": "名称",
+          "type": "字符串",
+          "required": true,
+          "description": "已登记标签的名称。"
+        }
+      ],
+      "returns": "指向已求值目标的类型句柄（不复制数据、不重算、不是数值）。",
+      "summary": "计算引用：表达式位置求值为指向已求值目标的类型句柄；curve/fit/fitpred 等按需消费；文字引用可写在注释/图注/表注/正文中由前端渲染为可点击编号。",
+      "insert": "ref[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "ref[\"ref-target\"]",
+          "setup": [
+            "label[\"ref-target\", scatter[{{1, 2}, {2, 4}}]]"
+          ]
+        }
+      ],
+      "related": [
+        "fn.label",
+        "syntax.text_reference",
+        "fn.curve",
+        "fn.fit",
+        "fn.fitpred"
+      ],
+      "kindLabel": "引用",
+      "typeLabel": "标签句柄",
+      "limits": [
+        "目标不存在/失效报 params 或 undefined；不是数值，不能参与算术/单位换算；curve 目标须为图形。"
+      ]
+    },
+    {
+      "id": "syntax.text_reference",
+      "category": "tables_charts",
+      "kind": "syntax",
+      "name": "注释/图注中的 ref",
+      "title": "文字引用",
+      "aliases": [
+        "文字引用",
+        "引用标记"
+      ],
+      "keywords": [
+        "引用",
+        "图注",
+        "表注",
+        "编号",
+        "正文",
+        "chip"
+      ],
+      "signatures": [
+        "# 见 ref[\"标签名\"]",
+        "图注: ref[\"图标签\"]"
+      ],
+      "params": [
+        {
+          "name": "标签名",
+          "type": "字符串",
+          "required": true,
+          "description": "已登记标签名；失效引用显示为失效引用并支持重绑。"
+        }
+      ],
+      "returns": "前端按标签 ID 渲染的可点击编号（表 1/图 1/公式 1 等）。",
+      "summary": "注释/图注/表注/正文中的 ref[\"名\"] 文字引用由前端解析成可点击编号 chip；不是内核数值表达式，未绑定/失效有明确状态并可重绑。",
+      "insert": "ref[\"",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "# 文字引用 ref[\"fit\"] 由网页渲染编号"
+        }
+      ],
+      "related": [
+        "fn.ref",
+        "fn.label",
+        "syntax.comment"
+      ],
+      "kindLabel": "语法",
+      "typeLabel": "文字引用",
+      "limits": [
+        "文字引用只在网页前端渲染与导出；标签重命名只改绑定引用，不接管失效旧 ID；未绑定引用在导出中列出 unresolved。"
+      ]
+    },
+    {
+      "id": "fn.dataset",
+      "category": "import_clean",
+      "kind": "function",
+      "name": "dataset",
+      "title": "数据集表",
+      "aliases": [
+        "数据集",
+        "导入表"
+      ],
+      "keywords": [
+        "数据导入",
+        "CSV",
+        "TSV",
+        "数据集",
+        "表格",
+        "缺测",
+        "误差列"
+      ],
+      "signatures": [
+        "dataset[\"名称\"]"
+      ],
+      "params": [
+        {
+          "name": "名称",
+          "type": "字符串",
+          "required": true,
+          "description": "run 请求 datasets 或文档 settings.datasets 中的数据集名。"
+        }
+      ],
+      "returns": "VTable：第一列固定 row（原始物理行号），后续列保留列名、单位与误差测量量；缺测保留不压缩。",
+      "summary": "dataset[\"名\"] 读取导入的 CSV/TSV 数据集为表格：保留原始物理行号、列名/单位映射、误差列合并为 1σ 测量量；缺测保留、行键为原始行号。",
+      "insert": "dataset[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "dataset[\"sample\"]",
+          "datasets": {
+            "sample": {
+              "format": "csv",
+              "delimiter": ",",
+              "hasHeader": true,
+              "missing": [],
+              "columns": [
+                {
+                  "source": "time [s]",
+                  "name": "time",
+                  "unit": "s",
+                  "errorOf": "",
+                  "ignore": false
+                },
+                {
+                  "source": "signal",
+                  "name": "signal",
+                  "unit": "",
+                  "errorOf": "",
+                  "ignore": false
+                }
+              ],
+              "text": "time [s],signal\n0,1\n1,2\n2,3\n"
+            }
+          }
+        }
+      ],
+      "related": [
+        "fn.mask",
+        "fn.col",
+        "fn.sortby",
+        "fn.scatter",
+        "option.dataset_import"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数据集",
+      "limits": [
+        "仅支持数值列；非数值单元格按缺测保留原因；误差列仅支持 1σ 独立列，不支持非对称/相关误差。",
+        "未定义数据集报 undefined；导入预览最多 200 行，实际表格渲染全部行。"
+      ]
+    },
+    {
+      "id": "fn.mask",
+      "category": "import_clean",
+      "kind": "function",
+      "name": "mask",
+      "title": "条件掩码",
+      "aliases": [
+        "掩码",
+        "条件过滤表"
+      ],
+      "keywords": [
+        "清洗",
+        "掩码",
+        "过滤",
+        "表格",
+        "条件",
+        "缺测"
+      ],
+      "signatures": [
+        "mask[表, \"条件\"]",
+        "mask[表, \"条件\", \"keep\" | \"exclude\"]"
+      ],
+      "params": [
+        {
+          "name": "表",
+          "type": "表格",
+          "required": true,
+          "description": "dataset 表或其他表格/掩码结果。"
+        },
+        {
+          "name": "条件",
+          "type": "字符串",
+          "required": true,
+          "description": "列名/数值比较 >= <= > < == !=、and/or/not（&& || !）、括号；比较用列显示值。"
+        },
+        {
+          "name": "模式",
+          "type": "字符串",
+          "required": false,
+          "description": "keep（默认）保留条件为真行；exclude 排除条件为真行。"
+        }
+      ],
+      "returns": "过滤后的 VTable，保留原行键与列元数据。",
+      "summary": "mask[表, \"条件\"(, \"keep\"|\"exclude\")]：按列显示值条件过滤表格；缺测参与比较为 unknown，keep 不保留、exclude 不误排。",
+      "insert": "mask[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "mask[ds, \"time >= 1\"]",
+          "setup": [
+            "ds = dataset[\"sample\"]"
+          ],
+          "datasets": {
+            "sample": {
+              "format": "csv",
+              "delimiter": ",",
+              "hasHeader": true,
+              "missing": [],
+              "columns": [
+                {
+                  "source": "time [s]",
+                  "name": "time",
+                  "unit": "s",
+                  "errorOf": "",
+                  "ignore": false
+                },
+                {
+                  "source": "signal",
+                  "name": "signal",
+                  "unit": "",
+                  "errorOf": "",
+                  "ignore": false
+                }
+              ],
+              "text": "time [s],signal\n0,1\n1,2\n2,3\n"
+            }
+          }
+        }
+      ],
+      "related": [
+        "fn.dataset",
+        "fn.col",
+        "fn.sortby",
+        "syntax.missing"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数据清洗",
+      "limits": [
+        "条件只做列与常数/列比较，不支持函数调用、单位字面量或行键集合语法；字符串条件由内核解析。",
+        "框选/区间操作生成可编辑 mask 表达式；掩码撤销栈仅会话内。"
+      ]
+    },
+    {
+      "id": "fn.col",
+      "category": "import_clean",
+      "kind": "function",
+      "name": "col",
+      "title": "列提取",
+      "aliases": [
+        "取列",
+        "列数组"
+      ],
+      "keywords": [
+        "清洗",
+        "列",
+        "数组",
+        "表格",
+        "行键",
+        "缺测"
+      ],
+      "signatures": [
+        "col[表, \"列\"]"
+      ],
+      "params": [
+        {
+          "name": "表",
+          "type": "表格",
+          "required": true,
+          "description": "dataset 表或掩码/排序后的表。"
+        },
+        {
+          "name": "列",
+          "type": "字符串",
+          "required": true,
+          "description": "输出列名/key/source；取 row 可得原始行号列。"
+        }
+      ],
+      "returns": "VArray：保留表行键与缺测 _，保留单位与测量来源。",
+      "summary": "col[表, \"列\"] 从表格提取一列为一维数组，沿用表行键，缺测保留 _，不重建来源。",
+      "insert": "col[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "col[ds, \"time\"]",
+          "setup": [
+            "ds = dataset[\"sample\"]"
+          ],
+          "datasets": {
+            "sample": {
+              "format": "csv",
+              "delimiter": ",",
+              "hasHeader": true,
+              "missing": [],
+              "columns": [
+                {
+                  "source": "time [s]",
+                  "name": "time",
+                  "unit": "s",
+                  "errorOf": "",
+                  "ignore": false
+                },
+                {
+                  "source": "signal",
+                  "name": "signal",
+                  "unit": "",
+                  "errorOf": "",
+                  "ignore": false
+                }
+              ],
+              "text": "time [s],signal\n0,1\n1,2\n2,3\n"
+            }
+          }
+        }
+      ],
+      "related": [
+        "fn.dataset",
+        "fn.mask",
+        "fn.sortby",
+        "fn.trapz",
+        "fn.interp"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数据清洗",
+      "limits": [
+        "不存在列报 params/undefined 并列可用列；不压缩缺测行；返回值可继续用于 interp/diff/trapz。"
+      ]
+    },
+    {
+      "id": "fn.sortby",
+      "category": "import_clean",
+      "kind": "function",
+      "name": "sortby",
+      "title": "表格排序",
+      "aliases": [
+        "排序",
+        "按列排序"
+      ],
+      "keywords": [
+        "清洗",
+        "排序",
+        "表格",
+        "稳定排序",
+        "缺测"
+      ],
+      "signatures": [
+        "sortby[表, \"列\"]",
+        "sortby[表, \"列\", \"asc\" | \"desc\"]"
+      ],
+      "params": [
+        {
+          "name": "表",
+          "type": "表格",
+          "required": true,
+          "description": "dataset 表或掩码结果。"
+        },
+        {
+          "name": "列",
+          "type": "字符串",
+          "required": true,
+          "description": "排序列名；按显示数值排序。"
+        },
+        {
+          "name": "方向",
+          "type": "字符串",
+          "required": false,
+          "description": "asc（升序，默认）或 desc（降序）。"
+        }
+      ],
+      "returns": "排序后的 VTable：稳定排序、缺测总在末尾、行键与单元格一起移动。",
+      "summary": "sortby[表, \"列\"(, \"asc\"|\"desc\")] 按显示数值稳定排序，缺测总在末尾，保留原始行键与来源；排序后再 mask 仍按原行/值对应。",
+      "insert": "sortby[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "sortby[ds, \"signal\", \"desc\"]",
+          "setup": [
+            "ds = dataset[\"sample\"]"
+          ],
+          "datasets": {
+            "sample": {
+              "format": "csv",
+              "delimiter": ",",
+              "hasHeader": true,
+              "missing": [],
+              "columns": [
+                {
+                  "source": "time [s]",
+                  "name": "time",
+                  "unit": "s",
+                  "errorOf": "",
+                  "ignore": false
+                },
+                {
+                  "source": "signal",
+                  "name": "signal",
+                  "unit": "",
+                  "errorOf": "",
+                  "ignore": false
+                }
+              ],
+              "text": "time [s],signal\n0,1\n1,2\n2,3\n"
+            }
+          }
+        }
+      ],
+      "related": [
+        "fn.dataset",
+        "fn.mask",
+        "fn.col"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数据清洗",
+      "limits": [
+        "仅按中心值排序；缺测末尾；不改变单元格的单位/来源身份；不支持自定义比较器或多列排序。"
+      ]
+    },
+    {
+      "id": "option.dataset_import",
+      "category": "import_clean",
+      "kind": "option",
+      "name": "数据集导入配置",
+      "title": "CSV/TSV 数据集配置",
+      "aliases": [
+        "数据集配置",
+        "CSV导入配置"
+      ],
+      "keywords": [
+        "导入",
+        "CSV",
+        "TSV",
+        "列映射",
+        "缺测",
+        "误差列",
+        "选项"
+      ],
+      "signatures": [
+        "settings.datasets[name] = {format, delimiter, hasHeader, missing, columns, text}"
+      ],
+      "params": [],
+      "returns": "run 请求 datasets 字段与文档 settings.datasets 的纯数据配置；由导入对话框生成/校验。",
+      "summary": "导入数据集配置：format/delimiter/hasHeader/missing/columns/text；列映射含 source/name/unit/errorOf/ignore，text 保留原始 CSV/TSV 文本供重载重放。",
+      "insert": "settings.datasets",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "dataset[\"sample\"]",
+          "datasets": {
+            "sample": {
+              "format": "csv",
+              "delimiter": ",",
+              "hasHeader": true,
+              "missing": [],
+              "columns": [
+                {
+                  "source": "time [s]",
+                  "name": "time",
+                  "unit": "s",
+                  "errorOf": "",
+                  "ignore": false
+                },
+                {
+                  "source": "signal",
+                  "name": "signal",
+                  "unit": "",
+                  "errorOf": "",
+                  "ignore": false
+                }
+              ],
+              "text": "time [s],signal\n0,1\n1,2\n2,3\n"
+            }
+          }
+        }
+      ],
+      "related": [
+        "fn.dataset",
+        "fn.mask",
+        "fn.col"
+      ],
+      "kindLabel": "选项",
+      "typeLabel": "导入配置",
+      "options": [
+        {
+          "name": "format",
+          "description": "csv / tsv / auto；auto 按首行引号外逗号/Tab/分号识别。",
+          "default": "auto"
+        },
+        {
+          "name": "delimiter",
+          "description": "分隔符；可显式给定。",
+          "default": ","
+        },
+        {
+          "name": "hasHeader",
+          "description": "首行是否表头（name [unit] 或 name(unit) 拆分）。",
+          "default": "true"
+        },
+        {
+          "name": "missing",
+          "description": "额外缺测标记数组；空串始终视为缺测。",
+          "default": "[]"
+        },
+        {
+          "name": "columns",
+          "description": "列映射数组：{source, name, unit, errorOf, ignore}；errorOf 合并为 1σ 误差列。",
+          "required": true
+        },
+        {
+          "name": "text",
+          "description": "原始 CSV/TSV 文本；保留引号/换行/原始行号用于重载。",
+          "required": true
+        }
+      ],
+      "limits": [
+        "仅数值列；重复表头自动去重；非数值文本按缺测保留原因；导入预览最多 200 行。"
+      ]
+    },
+    {
+      "id": "fn.interp",
+      "category": "calculus",
+      "kind": "function",
+      "name": "interp",
+      "title": "线性插值",
+      "aliases": [
+        "插值",
+        "线性插值"
+      ],
+      "keywords": [
+        "插值",
+        "积分",
+        "差分",
+        "数组",
+        "缺测",
+        "单位"
+      ],
+      "signatures": [
+        "interp[x, y, xq]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "一维数组",
+          "required": true,
+          "description": "横坐标；可含缺测；重复 x 先取均值。"
+        },
+        {
+          "name": "y",
+          "type": "一维数组",
+          "required": true,
+          "description": "纵坐标；与 x 等长，可含缺测与测量量。"
+        },
+        {
+          "name": "xq",
+          "type": "标量或数组",
+          "required": true,
+          "description": "查询点；整数/实数/测量量或数组；范围外返回缺测。"
+        }
+      ],
+      "returns": "标量或一维数组：按线性插值得到 y 的结果，保留 y 的单位与不确定度传播；查询点在范围外返回 _。",
+      "summary": "interp[x, y, xq]：一维数组线性插值；重复 x 取其 y 的算术均值；不外推（范围外缺失）；x/y 量纲校验，结果保留 y 单位并传播测量不确定度。",
+      "insert": "interp[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "interp[{0, 1, 2}, {1, 3, 5}, 1.5]"
+        }
+      ],
+      "related": [
+        "fn.diff",
+        "fn.trapz",
+        "syntax.missing",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数值微积分",
+      "limits": [
+        "支持一维等长数组；重复 x 合并取均值；不外推；区间选择仅用中心值。",
+        "无有效点/长度不匹配报 domain/params；查询点数组保留原行键。"
+      ]
+    },
+    {
+      "id": "fn.diff",
+      "category": "calculus",
+      "kind": "function",
+      "name": "diff",
+      "title": "非均匀微分",
+      "aliases": [
+        "导数",
+        "数值微分"
+      ],
+      "keywords": [
+        "微分",
+        "导数",
+        "差分",
+        "非均匀",
+        "数组",
+        "单位"
+      ],
+      "signatures": [
+        "diff[x, y]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "一维数组",
+          "required": true,
+          "description": "横坐标（可非均匀）；重复 x 先合并均值。"
+        },
+        {
+          "name": "y",
+          "type": "一维数组",
+          "required": true,
+          "description": "纵坐标；与 x 等长。"
+        }
+      ],
+      "returns": "与输入同长同序的一维数组（保留行键）；输出单位 y/x，完整传播测量不确定度。",
+      "summary": "diff[x, y]：非均匀三点二阶微分（内部/两端；仅 2 个不同点用一阶差商）；重复 x 合并均值；缺失位置保留 _；单位 y/x。",
+      "insert": "diff[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "diff[{0, 1, 3}, {0, 1, 9}]"
+        }
+      ],
+      "related": [
+        "fn.interp",
+        "fn.trapz",
+        "syntax.missing",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数值微积分",
+      "limits": [
+        "要求一维等长数组；缺测/重复合并位置返回 _；输出长度与输入对齐；排序与合并仅使用中心值。"
+      ]
+    },
+    {
+      "id": "fn.trapz",
+      "category": "calculus",
+      "kind": "function",
+      "name": "trapz",
+      "title": "梯形积分",
+      "aliases": [
+        "梯形积分",
+        "数值积分"
+      ],
+      "keywords": [
+        "积分",
+        "梯形",
+        "非均匀",
+        "数组",
+        "单位",
+        "误差传播"
+      ],
+      "signatures": [
+        "trapz[x, y]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "一维数组",
+          "required": true,
+          "description": "横坐标（可非均匀）；可含缺测。"
+        },
+        {
+          "name": "y",
+          "type": "一维数组",
+          "required": true,
+          "description": "纵坐标；可含缺测与测量量。"
+        }
+      ],
+      "returns": "标量：非均匀梯形求和结果，单位 x·y，完整传播测量不确定度与同源协方差。",
+      "summary": "trapz[x, y]：剔除缺测对后按 x 排序，非均匀梯形求和 Σ(x_{i+1}-x_i)(y_i+y_{i+1})/2；重复 x 宽度 0；结果单位 x·y；少于 2 个有效点报 domain。",
+      "insert": "trapz[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "trapz[{0, 1, 2}, {1, 3, 5}]"
+        }
+      ],
+      "related": [
+        "fn.interp",
+        "fn.diff",
+        "syntax.missing",
+        "syntax.measurement_literal"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "数值微积分",
+      "limits": [
+        "仅支持一维数组；缺测/掩码行剔除后连接剩余有效点，不跨缺测分段积分；少于 2 个有效点报 domain。",
+        "x/y 量纲校验；含测量量时按一阶传播及各区间同源合并。"
+      ]
+    },
+    {
+      "id": "fn.fit",
+      "category": "regression",
+      "kind": "function",
+      "name": "fit",
+      "title": "OLS 拟合",
+      "aliases": [
+        "最小二乘拟合",
+        "OLS拟合",
+        "多项式拟合"
+      ],
+      "keywords": [
+        "回归",
+        "拟合",
+        "OLS",
+        "最小二乘",
+        "直线",
+        "二次",
+        "图形"
+      ],
+      "signatures": [
+        "fit[ref[\"图标签\"], 1 | 2]"
+      ],
+      "params": [
+        {
+          "name": "图标签",
+          "type": "ref[\"图标签\"]",
+          "required": true,
+          "description": "已求值散点图的标签引用。"
+        },
+        {
+          "name": "次数",
+          "type": "整数 1 或 2",
+          "required": true,
+          "description": "1=直线，2=二次多项式；其他值报 params。"
+        }
+      ],
+      "returns": "VChart（chartKind=fit）：拟合曲线、系数与量纲、有效/跳过点数、RSS、数据区间。",
+      "summary": "从目标图实际散点做普通最小二乘（OLS）：1=直线、2=二次多项式；按原行键成对使用有效点（散点阶段已跳过缺测）；不把 OLS 标成 ODR。",
+      "insert": "fit[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "fit[ref[\"data\"], 1]",
+          "setup": [
+            "label[\"data\", scatter[t, 2*t + 1, t in 0..4]]"
+          ]
+        }
+      ],
+      "related": [
+        "fn.scatter",
+        "fn.curve",
+        "fn.label",
+        "fn.ref",
+        "fn.fitnl",
+        "fn.deming"
+      ],
+      "kindLabel": "OLS 拟合",
+      "typeLabel": "图形",
+      "limits": [
+        "只支持 1/2 次；需要有效散点与图形标签；图无法叠加连续函数（chartKind=fit 的 can_curve=false）。",
+        "OLS 不等同于 ODR；不提供参数置信区间。"
+      ]
+    },
+    {
+      "id": "fn.fitnl",
+      "category": "regression",
+      "kind": "function",
+      "name": "fitnl",
+      "title": "非线性加权拟合",
+      "aliases": [
+        "非线性拟合",
+        "加权拟合",
+        "fitnl模型"
+      ],
+      "keywords": [
+        "回归",
+        "拟合",
+        "非线性",
+        "加权",
+        "残差",
+        "协方差",
+        "OR"
+      ],
+      "signatures": [
+        "fitnl[F, x, y, {初值…}, \"选项\"]",
+        "fitnl[F, ref[\"图标签\"], {初值…}, \"选项\"]"
+      ],
+      "params": [
+        {
+          "name": "F",
+          "type": "已定义模型函数/公式",
+          "required": true,
+          "description": "第一个形参是横轴变量；其余形参或 params= 选项为待拟合参数。"
+        },
+        {
+          "name": "x, y",
+          "type": "一维数组或 ref[\"图标签\"]",
+          "required": true,
+          "description": "数据；x/y 可含缺测，成对跳过并保留行键；ref 仅单组。"
+        },
+        {
+          "name": "初值",
+          "type": "数值/测量量数组",
+          "required": true,
+          "description": "逐项求值；个数必须等于自由+固定参数个数，可带单位。"
+        },
+        {
+          "name": "选项",
+          "type": "字符串",
+          "required": false,
+          "description": "分号分隔 key=value，如 \"params=A,k,B; fixed=B; bounds=A:0..10; sigma_y=0.1\"。"
+        }
+      ],
+      "returns": "VChart（chartKind=fit，带 fitnl 元数据与残差子图数据）；顶层写回参数字典名到环境。",
+      "summary": "非线性加权最小二乘/双轴 ODR 拟合：支持固定参数、上下界、多组与共享参数、sigma/weights、残差/协方差/标准误与 fitpred 预测。",
+      "insert": "fitnl[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "r = fitnl[F, t, y, {2, 0.2, 1}, \"params=A,k,B\"]",
+          "setup": [
+            "F[t] := A*exp[-k*t]+B",
+            "t = {0 s, 1 s, 2 s, 3 s, 4 s}",
+            "kt = 0.4 s^-1",
+            "y = 3*exp[-kt*t]+2"
+          ]
+        }
+      ],
+      "related": [
+        "fn.fitpred",
+        "option.fitnl",
+        "option.fitnl_odr",
+        "syntax.function_def",
+        "fn.fit",
+        "fn.deming"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "拟合",
+      "options": [
+        {
+          "name": "params",
+          "description": "单形参模型必须显式列出参数名，如 params=A,k,B；多形参模型需与声明顺序一致。",
+          "signature": "params=A,k,B"
+        },
+        {
+          "name": "fixed",
+          "description": "固定参数（保持初值，不参与优化）。",
+          "signature": "fixed=B"
+        },
+        {
+          "name": "bounds",
+          "description": "上下界，lo..hi 可用 inf/-inf、留空或带单位；初值须在界内。",
+          "signature": "bounds=A:0..10,k:0.01..5"
+        },
+        {
+          "name": "groups",
+          "description": "多组数据组数（1..100）；参数按组名 A1,B1,A2,B2 展开。",
+          "signature": "groups=2",
+          "default": "1"
+        },
+        {
+          "name": "share",
+          "description": "多组间共享参数名列表。",
+          "signature": "share=k"
+        },
+        {
+          "name": "sigma_y",
+          "description": "y 轴已知绝对噪声标准差（严格正标量/数组/变量名），与外轴 weights 互斥。",
+          "signature": "sigma_y=0.05"
+        },
+        {
+          "name": "sigma_x",
+          "description": "x 轴已知绝对噪声标准差；双轴 ODR 模式需要。",
+          "signature": "sigma_x=0.1"
+        },
+        {
+          "name": "weights_y",
+          "description": "y 轴相对权重（严格正逆方差、无量纲），与 sigma_y 互斥。",
+          "signature": "weights_y={1,1,1}"
+        },
+        {
+          "name": "weights_x",
+          "description": "x 轴相对权重；与 sigma_x 互斥。",
+          "signature": "weights_x={1,1,1}"
+        },
+        {
+          "name": "errors",
+          "description": "误差模型：y（默认，自实现加权 LM）或 xy（双轴 ODR，仅 groups=1）。",
+          "signature": "errors=xy",
+          "default": "y"
+        },
+        {
+          "name": "tol",
+          "description": "收敛容差；默认 1e-10。",
+          "default": "1e-10"
+        },
+        {
+          "name": "max_iter",
+          "description": "最大迭代次数（别名 maxit）；默认 200。",
+          "default": "200"
+        },
+        {
+          "name": "method",
+          "description": "算法校验 auto|lm|odr；双轴误差必须 ODR。",
+          "default": "auto"
+        }
+      ],
+      "limits": [
+        "双轴误差 ODR 仅支持 groups=1；模型须为单协变量单响应显式表达式。",
+        "未实现置信区间轮廓、多响应/隐式模型；秩亏、触界或相对模式 dof<=0 时 covariance=null（不伪造）。",
+        "数据集无误差列或数据含缺测时成对跳过；曲线固定 129 点采样；常量 x 等退化域曲线标为不可用。",
+        "图表为 chartKind=fit，can_curve=false，不能叠加连续函数图层。"
+      ],
+      "resultAttributes": [
+        {
+          "name": "r.<参数名>",
+          "description": "参数值（有量纲返回测量量，无量纲返回实数），如 r.A、r.k。"
+        },
+        {
+          "name": "r.chi2 / r.chisquare / r.chisq",
+          "description": "加权卡方值。"
+        },
+        {
+          "name": "r.rss / r.dof / r.n / r.skipped",
+          "description": "残差平方和、自由度、有效点数、跳过点数。"
+        },
+        {
+          "name": "r.iterations / r.rank / r.covAvailable",
+          "description": "迭代次数、Jacobian 秩、协方差是否可用。"
+        },
+        {
+          "name": "r.cov / r.se",
+          "description": "参数协方差矩阵（p×p）与参数标准误数组；不可用时访问报诊断。"
+        },
+        {
+          "name": "r.pred / r.resid / r.x / r.y",
+          "description": "预测值、观测−拟合残差、数据 x/y（带 y 单位）。"
+        }
+      ]
+    },
+    {
+      "id": "fn.fitpred",
+      "category": "regression",
+      "kind": "function",
+      "name": "fitpred",
+      "title": "拟合预测",
+      "aliases": [
+        "预测",
+        "拟合预测"
+      ],
+      "keywords": [
+        "预测",
+        "回归",
+        "拟合",
+        "外推",
+        "单位",
+        "fitpred"
+      ],
+      "signatures": [
+        "fitpred[r, x]",
+        "fitpred[r, 组号, x]"
+      ],
+      "params": [
+        {
+          "name": "r",
+          "type": "拟合结果/引用",
+          "required": true,
+          "description": "fitnl 返回的图对象或 ref[\"标签\"]。"
+        },
+        {
+          "name": "组号",
+          "type": "整数（可选）",
+          "required": false,
+          "description": "多组拟合时指定组号；单变量可省略。"
+        },
+        {
+          "name": "x",
+          "type": "数值或测量量/一维数组",
+          "required": true,
+          "description": "预测横坐标；必须与拟合横轴同量纲。"
+        }
+      ],
+      "returns": "预测值：标量或一维数组，保留 y 单位；纯数按规范单位解释。",
+      "summary": "fitpred[r, x] 或 fitpred[r, 组号, x]：按拟合模型预测标量/数组；支持测量量与数组查询，保留 y 单位。",
+      "insert": "fitpred[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "fitpred[r, 2 s]",
+          "setup": [
+            "F[t] := A*exp[-k*t]+B",
+            "t = {0 s, 1 s, 2 s, 3 s, 4 s}",
+            "kt = 0.4 s^-1",
+            "y = 3*exp[-kt*t]+2",
+            "r = fitnl[F, t, y, {2, 0.2, 1}, \"params=A,k,B\"]"
+          ]
+        }
+      ],
+      "related": [
+        "fn.fitnl",
+        "fn.ref",
+        "fn.fit"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "预测",
+      "limits": [
+        "需要 2 或 3 个参数；拟合对象/模型不存在报 undefined/params；横坐标量纲不一致报 dimension；不提供外推保证。"
+      ]
+    },
+    {
+      "id": "option.fitnl",
+      "category": "regression",
+      "kind": "option",
+      "name": "fitnl 选项",
+      "title": "fitnl 选项字符串",
+      "aliases": [
+        "拟合选项",
+        "fitnl选项"
+      ],
+      "keywords": [
+        "选项",
+        "fitnl",
+        "params",
+        "fixed",
+        "bounds",
+        "groups",
+        "share",
+        "sigma",
+        "weights",
+        "errors",
+        "tol",
+        "max_iter",
+        "method"
+      ],
+      "signatures": [
+        "\"key=value; key=value\""
+      ],
+      "params": [],
+      "returns": "由内核解析的选项字符串；分号分隔 key=value，未知/重复/非法值报 params。",
+      "summary": "fitnl 的选项字符串：params/fixed/bounds/groups/share/sigma_x/sigma_y/weights_x/weights_y/errors/tol/max_iter/method；逐项校验并给出中文诊断。",
+      "insert": "\"params=",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "r = fitnl[F, t, y, {2, 0.2, 2}, \"params=A,k,B; fixed=B\"]",
+          "setup": [
+            "F[t] := A*exp[-k*t]+B",
+            "t = {0, 1, 2, 3, 4}",
+            "y = 3*exp[-0.4*t]+2"
+          ]
+        }
+      ],
+      "related": [
+        "fn.fitnl",
+        "option.fitnl_odr",
+        "fn.fitpred"
+      ],
+      "kindLabel": "选项",
+      "typeLabel": "拟合选项",
+      "options": [
+        {
+          "name": "params",
+          "description": "列出待拟合参数顺序，例如 params=A,k,B。",
+          "signature": "params=A,k,B"
+        },
+        {
+          "name": "fixed",
+          "description": "固定参数列表。",
+          "signature": "fixed=B"
+        },
+        {
+          "name": "bounds",
+          "description": "界列表 param:lo..hi；端点可 inf/-inf/留空/单位。",
+          "signature": "bounds=A:0..10"
+        },
+        {
+          "name": "groups",
+          "description": "多组数量 1..100。",
+          "signature": "groups=2",
+          "default": "1"
+        },
+        {
+          "name": "share",
+          "description": "多组共享参数名。",
+          "signature": "share=k"
+        },
+        {
+          "name": "sigma_y / sigma_x",
+          "description": "各轴绝对噪声；与 weights 互斥；σ 单位须匹配轴量纲。",
+          "signature": "sigma_y=0.05"
+        },
+        {
+          "name": "weights_y / weights_x",
+          "description": "各轴相对逆方差权重（无量纲、严格正）；与 sigma 互斥。",
+          "signature": "weights_y={1,1,1}"
+        },
+        {
+          "name": "errors",
+          "description": "y 或 xy；xy 为双轴 ODR 且仅 groups=1。",
+          "signature": "errors=xy",
+          "default": "y"
+        },
+        {
+          "name": "tol",
+          "description": "收敛容差。",
+          "default": "1e-10"
+        },
+        {
+          "name": "max_iter / maxit",
+          "description": "最大迭代次数。",
+          "default": "200"
+        },
+        {
+          "name": "method",
+          "description": "auto|lm|odr；双轴误差必须 odr。",
+          "default": "auto"
+        }
+      ],
+      "limits": [
+        "未知选项名/重复键/缺少 = 报 params；sigma 与 weights 同轴互斥；多组双轴误差报 params。"
+      ]
+    },
+    {
+      "id": "fn.deming",
+      "category": "odr",
+      "kind": "function",
+      "name": "deming",
+      "title": "Deming 双轴直线拟合",
+      "aliases": [
+        "Deming拟合",
+        "双轴误差直线"
+      ],
+      "keywords": [
+        "ODR",
+        "回归",
+        "拟合",
+        "双轴误差",
+        "直线",
+        "Deming",
+        "正交距离"
+      ],
+      "signatures": [
+        "deming[x, y, sx, sy]"
+      ],
+      "params": [
+        {
+          "name": "x, y",
+          "type": "一维纯数数组",
+          "required": true,
+          "description": "等长且至少两点；拒绝测量量、缺测、嵌套数组。"
+        },
+        {
+          "name": "sx, sy",
+          "type": "严格正实数",
+          "required": true,
+          "description": "各轴独立等方差误差标准差；每轴一个固定正值。"
+        }
+      ],
+      "returns": "一维数组 {斜率 k, 截距 b}；斜率单位 y/x，截距沿用 y 单位（输入纯数时无量纲）。",
+      "summary": "双轴独立等方差误差直线拟合 y = kx + b，输入纯数，返回 {斜率, 截距}；每个轴各用一个正标准差，轴间与点间独立。",
+      "insert": "deming[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "deming[{0, 1, 2}, {1, 3, 5}, 0.1, 0.2]"
+        }
+      ],
+      "related": [
+        "fn.fitnl",
+        "option.fitnl_odr",
+        "fn.fit"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "ODR 直线拟合",
+      "limits": [
+        "不自动附加单位、不接受测量量/缺测/嵌套/不等长；至少两点。",
+        "垂直/重合/各向同性数据无有限唯一解；仅点估计，不提供参数误差/逐点权重/相关误差或非线性 ODR。"
+      ]
+    },
+    {
+      "id": "option.fitnl_odr",
+      "category": "odr",
+      "kind": "option",
+      "name": "errors=xy",
+      "title": "双轴 ODR 模式",
+      "aliases": [
+        "双轴ODR",
+        "fitnl ODR"
+      ],
+      "keywords": [
+        "ODR",
+        "双轴误差",
+        "sigma_x",
+        "sigma_y",
+        "正交距离",
+        "选项"
+      ],
+      "signatures": [
+        "fitnl[F, x, y, {初值…}, \"params=…; errors=xy; sigma_x=…; sigma_y=…\""
+      ],
+      "params": [
+        {
+          "name": "errors",
+          "type": "字符串",
+          "required": true,
+          "description": "设为 xy 启用双轴 ODR（默认 y 为仅 y 误差）。"
+        },
+        {
+          "name": "sigma_x / sigma_y 或 weights_x / weights_y",
+          "type": "数值/数组/变量名",
+          "required": true,
+          "description": "双轴 ODR 需要为两轴提供噪声或权重；单位须匹配轴量纲。"
+        }
+      ],
+      "returns": "VChart 拟合结果（errorModel=xy，使用 vendored MoonODR 求解）。",
+      "summary": "fitnl 的双轴正交距离回归模式：errors=xy 同时考虑 x 与 y 误差，调用 vendored MoonODR；当前仅支持单组（groups=1）。",
+      "insert": "errors=xy",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "r = fitnl[L, t, y, {1, 0}, \"params=a,b; sigma_x=0.1; sigma_y=0.2\"]",
+          "setup": [
+            "L[t] := a*t+b",
+            "t = {0, 1, 2, 3, 4}",
+            "y = {1, 3, 5, 7, 9}"
+          ]
+        }
+      ],
+      "related": [
+        "fn.fitnl",
+        "fn.deming",
+        "option.fitnl"
+      ],
+      "kindLabel": "选项",
+      "typeLabel": "ODR 选项",
+      "limits": [
+        "双轴 ODR 仅支持 groups=1；多组双轴误差明确报 params。",
+        "模型须为单协变量单响应显式表达式；method 必须为 odr；不提供置信区间轮廓。"
+      ]
+    },
+    {
+      "id": "fn.baseline",
+      "category": "spectra",
+      "kind": "function",
+      "name": "baseline",
+      "title": "背景扣除",
+      "aliases": [
+        "背景扣除",
+        "基线估计"
+      ],
+      "keywords": [
+        "光谱",
+        "背景",
+        "基线",
+        "AsLS",
+        "SNIP",
+        "linear",
+        "选项"
+      ],
+      "signatures": [
+        "baseline[x, y]",
+        "baseline[x, y, \"method=asls; lambda=1e5; p=0.001\"]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "一维数组",
+          "required": true,
+          "description": "横坐标；重复 x 先合并均值并回填。"
+        },
+        {
+          "name": "y",
+          "type": "一维数组",
+          "required": true,
+          "description": "信号；缺测位置保留 _。"
+        },
+        {
+          "name": "options",
+          "type": "字符串",
+          "required": false,
+          "description": "分号分隔 key=value：method=asls|snip|linear、lambda、p、max_iter、tol、iterations。"
+        }
+      ],
+      "returns": "与 y 等长、同量纲的一维数组背景；可直接写 yc = y - bg。",
+      "summary": "光谱背景估计：AsLS 非对称最小二乘、SNIP 峰裁剪或 linear 稳健下包络直线；返回与 y 等长同量纲背景数组，缺测保留。",
+      "insert": "baseline[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "bg = baseline[x, y, \"method=linear\"]",
+          "setup": [
+            "x = {0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6}",
+            "y = {0.4, 0.415, 0.43, 0.445, 0.46, 0.47500006, 0.49000076, 0.5050082, 0.52007176, 0.53551091, 0.55295838, 0.57893257, 0.63336763, 0.76126256, 1.03128962, 1.49323444, 2.09533746, 2.63909625, 2.87009768, 2.6694376, 2.1565696, 1.58703729, 1.16189538, 0.93808256, 0.87487934, 0.91688383, 1.03434866, 1.21854263, 1.46103847, 1.73715241, 2.00160935, 2.19828278, 2.28, 2.22828272, 2.06160859, 1.82714421, 1.58096671, 1.36803172, 1.21139027, 1.11295126, 1.06151171, 1.04182004, 1.04060595, 1.04880389, 1.06123736, 1.07536505, 1.09009768, 1.1050237, 1.12000522, 1.13500104, 1.15000019, 1.16500003, 1.18, 1.195, 1.21, 1.225, 1.24, 1.255, 1.27, 1.285, 1.3}"
+          ]
+        }
+      ],
+      "related": [
+        "fn.peaks",
+        "fn.peakfit",
+        "option.baseline",
+        "syntax.missing"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "光谱处理",
+      "options": [
+        {
+          "name": "method",
+          "description": "asls | snip | linear；默认 asls。",
+          "default": "asls"
+        },
+        {
+          "name": "lambda",
+          "description": "AsLS 二阶差分平滑强度（正有限数）；默认 1e5。",
+          "default": "1e5"
+        },
+        {
+          "name": "p",
+          "description": "峰侧权重，须在 (0,1)；默认 0.001。",
+          "default": "0.001"
+        },
+        {
+          "name": "max_iter",
+          "description": "AsLS/linear 迭代上限；默认 30 / 20。"
+        },
+        {
+          "name": "tol",
+          "description": "AsLS/linear 收敛容差；默认 1e-6（linear 1e-8）。"
+        },
+        {
+          "name": "iterations",
+          "description": "SNIP 半窗迭代次数；默认 max(3,min(50,n/10))。"
+        }
+      ],
+      "limits": [
+        "AsLS/SNIP 按采样索引/均匀网格平滑，非均匀横轴需先重采样或改用 linear/联合拟合；边缘不外推。",
+        "linear 为近似下包络，不是普通最小二乘直线；背景输出不传播拟合不确定度。"
+      ]
+    },
+    {
+      "id": "fn.peaks",
+      "category": "spectra",
+      "kind": "function",
+      "name": "peaks",
+      "title": "寻峰",
+      "aliases": [
+        "寻峰",
+        "峰检测"
+      ],
+      "keywords": [
+        "光谱",
+        "寻峰",
+        "突出度",
+        "SNR",
+        "峰宽",
+        "表格"
+      ],
+      "signatures": [
+        "peaks[x, y]",
+        "peaks[x, y, \"min_snr=3; min_prominence=0.05\"]"
+      ],
+      "params": [
+        {
+          "name": "x",
+          "type": "一维数组",
+          "required": true,
+          "description": "横坐标；重复 x 合并均值；缺测成对跳过。"
+        },
+        {
+          "name": "y",
+          "type": "一维数组",
+          "required": true,
+          "description": "信号数组；需至少若干有效点。"
+        },
+        {
+          "name": "options",
+          "type": "字符串",
+          "required": false,
+          "description": "min_snr、min_prominence、noise。"
+        }
+      ],
+      "returns": "VTable（domain_name=peak，行键 p1,p2,…）：peak/index/x/height/prominence/snr/left/right/width_half_prom/base_level。",
+      "summary": "显著性寻峰：局部极大值 + 突出度 + SNR 阈值过滤；返回峰表，含半突出度水平交点、半突出度宽（测量量）与局部基线水平。",
+      "insert": "peaks[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "peaks[x, y, \"min_snr=3; min_prominence=0.05\"]",
+          "setup": [
+            "x = {0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6}",
+            "y = {0.4, 0.415, 0.43, 0.445, 0.46, 0.47500006, 0.49000076, 0.5050082, 0.52007176, 0.53551091, 0.55295838, 0.57893257, 0.63336763, 0.76126256, 1.03128962, 1.49323444, 2.09533746, 2.63909625, 2.87009768, 2.6694376, 2.1565696, 1.58703729, 1.16189538, 0.93808256, 0.87487934, 0.91688383, 1.03434866, 1.21854263, 1.46103847, 1.73715241, 2.00160935, 2.19828278, 2.28, 2.22828272, 2.06160859, 1.82714421, 1.58096671, 1.36803172, 1.21139027, 1.11295126, 1.06151171, 1.04182004, 1.04060595, 1.04880389, 1.06123736, 1.07536505, 1.09009768, 1.1050237, 1.12000522, 1.13500104, 1.15000019, 1.16500003, 1.18, 1.195, 1.21, 1.225, 1.24, 1.255, 1.27, 1.285, 1.3}"
+          ]
+        }
+      ],
+      "related": [
+        "fn.baseline",
+        "fn.peakfit",
+        "option.peaks",
+        "syntax.missing"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "光谱处理",
+      "options": [
+        {
+          "name": "min_snr",
+          "description": "最小信噪比阈值；默认 3，<=0 关闭。",
+          "default": "3"
+        },
+        {
+          "name": "min_prominence",
+          "description": "最小突出度（y 内部规范单位）；默认 0。",
+          "default": "0"
+        },
+        {
+          "name": "noise",
+          "description": "显式绝对噪声；缺省用二阶差分 MAD*1.4826/sqrt(6) 估计。"
+        }
+      ],
+      "limits": [
+        "仅局部极大值 + 突出度；不处理肩峰/二阶导数峰；重叠峰可能合并成一个宽峰；端点不当作峰。",
+        "width_half_prom 是半突出度实证宽，不是模型 FWHM；默认噪声为非白噪声/强背景斜率下仅作参考，可用 noise= 显式指定。"
+      ]
+    },
+    {
+      "id": "fn.peakfit",
+      "category": "spectra",
+      "kind": "function",
+      "name": "peakfit",
+      "title": "多峰联合拟合",
+      "aliases": [
+        "多峰拟合",
+        "光谱峰拟合",
+        "峰拟合"
+      ],
+      "keywords": [
+        "光谱",
+        "峰拟合",
+        "Gaussian",
+        "Lorentzian",
+        "Voigt",
+        "FWHM",
+        "面积",
+        "初始化",
+        "叠图"
+      ],
+      "signatures": [
+        "peakfit[x, y, \"model=gaussian; peaks=2; init=1.8,2.2,0.22,3.2,1.4,0.32\"]"
+      ],
+      "params": [
+        {
+          "name": "x, y",
+          "type": "一维数组",
+          "required": true,
+          "description": "单组一维数据；缺测成对跳过，重复 x 先取均值；合并后不同 x <3 报 domain。"
+        },
+        {
+          "name": "options",
+          "type": "字符串",
+          "required": true,
+          "description": "分号分隔 key=value：model、peaks（必填）、init、init_baseline、baseline、bg_*、sigma_y、tol、max_iter。"
+        }
+      ],
+      "returns": "VChart（chartKind=fit，fitnl=null，spectrum 元数据）：曲线依次为总拟合、每峰分量、非 none 背景；含残差子图与峰参数/FWHM/面积/协方差。",
+      "summary": "Gaussian/Lorentzian/Voigt 同模型 N 峰联合拟合：支持自动初值或 init、线性联合背景或 AsLS/SNIP 预扣除、已知标量 sigma_y、最多 200 次 LM 迭代与协方差/标准误。",
+      "insert": "peakfit[",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "fit = peakfit[x, y, \"model=gaussian; peaks=2; baseline=linear; init=1.8,2.2,0.22,3.2,1.4,0.32\"]",
+          "setup": [
+            "x = {0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6}",
+            "y = {0.4, 0.415, 0.43, 0.445, 0.46, 0.47500006, 0.49000076, 0.5050082, 0.52007176, 0.53551091, 0.55295838, 0.57893257, 0.63336763, 0.76126256, 1.03128962, 1.49323444, 2.09533746, 2.63909625, 2.87009768, 2.6694376, 2.1565696, 1.58703729, 1.16189538, 0.93808256, 0.87487934, 0.91688383, 1.03434866, 1.21854263, 1.46103847, 1.73715241, 2.00160935, 2.19828278, 2.28, 2.22828272, 2.06160859, 1.82714421, 1.58096671, 1.36803172, 1.21139027, 1.11295126, 1.06151171, 1.04182004, 1.04060595, 1.04880389, 1.06123736, 1.07536505, 1.09009768, 1.1050237, 1.12000522, 1.13500104, 1.15000019, 1.16500003, 1.18, 1.195, 1.21, 1.225, 1.24, 1.255, 1.27, 1.285, 1.3}"
+          ]
+        }
+      ],
+      "related": [
+        "fn.baseline",
+        "fn.peaks",
+        "option.peakfit",
+        "fn.fitnl",
+        "fn.fit"
+      ],
+      "kindLabel": "内置函数",
+      "typeLabel": "光谱拟合",
+      "options": [
+        {
+          "name": "model",
+          "description": "gaussian | lorentzian | voigt；默认 gaussian。",
+          "default": "gaussian"
+        },
+        {
+          "name": "peaks",
+          "description": "正整数峰数，必填。",
+          "required": true
+        },
+        {
+          "name": "init",
+          "description": "峰初值列表：Gaussian/Lorentzian 每峰 3 个 center,height,width(σ 或 γ)；Voigt 每峰 4 个 center,height,sigma,gamma；总长度 N×每峰个数。纯数按内部规范单位。"
+        },
+        {
+          "name": "init_baseline",
+          "description": "仅 baseline=linear 时覆盖线性背景初值 b0,b1（2 个数）。"
+        },
+        {
+          "name": "baseline",
+          "description": "none | linear | asls | snip；默认 none；linear 联合拟合，asls/snip 先扣背景后固定。",
+          "default": "none"
+        },
+        {
+          "name": "bg_lambda / bg_p / bg_max_iter / bg_tol / bg_iter",
+          "description": "预扣除背景参数；默认 1e5 / 0.001 / 30（linear 20）/ 1e-6（linear 1e-8）/ 20。"
+        },
+        {
+          "name": "sigma_y",
+          "description": "已知绝对噪声标准差（正标量）→ 权重 1/σ²，协方差不按残差缩放；未给为等权/相对模式。"
+        },
+        {
+          "name": "tol / max_iter",
+          "description": "LM 收敛容差（默认 1e-10）与最大迭代次数（默认 200）。"
+        }
+      ],
+      "limits": [
+        "每峰初值个数：Gaussian/Lorentzian 为 3（center,height,width），Voigt 为 4（center,height,sigma,gamma）；init 总个数必须等于 峰数×每峰个数，否则报 params。未给 init 时自动找局部极大值，不足 N 个报 params 并提示用 init=。",
+        "叠图限制：peakfit 返回 chartKind=fit 且 can_curve=false，不能像 plot/curve 那样在图上手动叠加连续函数图层；曲线固定为总拟合 + N 个峰分量 + 可选背景（N+2 或 N+1 条），由内核生成。",
+        "仅同模型 N 峰联合拟合，不支持混合模型、共享宽度、固定/上下界选项、多组全局拟合或自定义峰形；sigma_y 只支持正标量，不支持逐点数组/相对权重/双轴误差。",
+        "asls/snip 预扣除背景在拟合中固定，不联合优化背景参数；Voigt Faddeeva 仅声明支持上半平面；未提供轮廓置信区间，协方差在未收敛/秩亏/触界/无自由度时不可用。",
+        "有效点少于待拟合参数个数报 params；任意两峰中心距小于平均 FWHM 时 message 追加「分辨提示」；缺测成对跳过、重复 x 合并均值。"
+      ],
+      "resultAttributes": [
+        {
+          "name": "r.chi2 / r.rss / r.dof / r.n / r.skipped",
+          "description": "卡方、残差平方和、自由度、有效点数、跳过点数。"
+        },
+        {
+          "name": "r.iterations / r.rank / r.converged",
+          "description": "迭代次数、秩、优化器是否收敛。"
+        },
+        {
+          "name": "r.covAvailable / r.cov",
+          "description": "协方差是否可用与协方差矩阵；不可用时 r.cov 报诊断。"
+        },
+        {
+          "name": "r.centers / r.center",
+          "description": "各峰中心位数组（带 x 单位）。"
+        },
+        {
+          "name": "r.heights / r.height",
+          "description": "各峰高数组（带 y 单位）。"
+        },
+        {
+          "name": "r.fwhm / r.fwhms",
+          "description": "各峰模型 FWHM 数组（带 x 单位）。"
+        },
+        {
+          "name": "r.areas / r.area",
+          "description": "各峰面积数组（带 y·x 单位）。"
+        },
+        {
+          "name": "r.sigmas / r.sigma / r.gammas / r.gamma",
+          "description": "各峰 σ / γ 参数数组（带 x 单位）。"
+        },
+        {
+          "name": "r.baseline / r.bg / r.baselineb0 / r.baselineb1",
+          "description": "背景数组与线性背景截距/斜率。"
+        },
+        {
+          "name": "r.predicted / r.pred / r.residuals / r.resid / r.x / r.y",
+          "description": "预测、残差与原始数据数组。"
+        }
+      ]
+    },
+    {
+      "id": "option.baseline",
+      "category": "spectra",
+      "kind": "option",
+      "name": "baseline 选项",
+      "title": "baseline 选项",
+      "aliases": [
+        "背景选项"
+      ],
+      "keywords": [
+        "选项",
+        "baseline",
+        "asls",
+        "snip",
+        "linear",
+        "lambda",
+        "p",
+        "iterations"
+      ],
+      "signatures": [
+        "\"method=asls; lambda=1e5; p=0.001\""
+      ],
+      "params": [],
+      "returns": "内核解析的选项字符串；未知键/类型错误报 params。",
+      "summary": "baseline 的选项：method 选择 AsLS/SNIP/稳健线性；lambda/p 控制 AsLS；iterations 控制 SNIP 半窗。",
+      "insert": "\"",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "bg = baseline[x, y, \"method=snip; iterations=20\"]",
+          "setup": [
+            "x = {0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6}",
+            "y = {0.4, 0.415, 0.43, 0.445, 0.46, 0.47500006, 0.49000076, 0.5050082, 0.52007176, 0.53551091, 0.55295838, 0.57893257, 0.63336763, 0.76126256, 1.03128962, 1.49323444, 2.09533746, 2.63909625, 2.87009768, 2.6694376, 2.1565696, 1.58703729, 1.16189538, 0.93808256, 0.87487934, 0.91688383, 1.03434866, 1.21854263, 1.46103847, 1.73715241, 2.00160935, 2.19828278, 2.28, 2.22828272, 2.06160859, 1.82714421, 1.58096671, 1.36803172, 1.21139027, 1.11295126, 1.06151171, 1.04182004, 1.04060595, 1.04880389, 1.06123736, 1.07536505, 1.09009768, 1.1050237, 1.12000522, 1.13500104, 1.15000019, 1.16500003, 1.18, 1.195, 1.21, 1.225, 1.24, 1.255, 1.27, 1.285, 1.3}"
+          ]
+        }
+      ],
+      "related": [
+        "fn.baseline",
+        "fn.peaks",
+        "fn.peakfit"
+      ],
+      "kindLabel": "选项",
+      "typeLabel": "光谱选项",
+      "options": [
+        {
+          "name": "method",
+          "description": "asls | snip | linear；默认 asls。",
+          "default": "asls"
+        },
+        {
+          "name": "lambda",
+          "description": "AsLS 平滑强度（正有限数）；默认 1e5。",
+          "default": "1e5"
+        },
+        {
+          "name": "p",
+          "description": "AsLS/linear 峰侧权重，范围 (0,1)；默认 0.001。",
+          "default": "0.001"
+        },
+        {
+          "name": "max_iter",
+          "description": "AsLS/linear 迭代上限；默认 30 / 20。"
+        },
+        {
+          "name": "tol",
+          "description": "收敛容差；默认 1e-6 / 1e-8。"
+        },
+        {
+          "name": "iterations",
+          "description": "SNIP 半窗迭代次数；默认 max(3,min(50,n/10))。"
+        }
+      ],
+      "limits": []
+    },
+    {
+      "id": "option.peaks",
+      "category": "spectra",
+      "kind": "option",
+      "name": "peaks 选项",
+      "title": "peaks 选项",
+      "aliases": [
+        "寻峰选项"
+      ],
+      "keywords": [
+        "选项",
+        "peaks",
+        "min_snr",
+        "min_prominence",
+        "noise"
+      ],
+      "signatures": [
+        "\"min_snr=3; min_prominence=0.05\""
+      ],
+      "params": [],
+      "returns": "内核解析的选项字符串；未知键/类型错误报 params。",
+      "summary": "peaks 的选项：按最小信噪比与最小突出度过滤局部极大值，可用 noise 指定绝对噪声。",
+      "insert": "\"",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "pk = peaks[x, y, \"min_snr=0; noise=0.1\"]",
+          "setup": [
+            "x = {0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6}",
+            "y = {0.4, 0.415, 0.43, 0.445, 0.46, 0.47500006, 0.49000076, 0.5050082, 0.52007176, 0.53551091, 0.55295838, 0.57893257, 0.63336763, 0.76126256, 1.03128962, 1.49323444, 2.09533746, 2.63909625, 2.87009768, 2.6694376, 2.1565696, 1.58703729, 1.16189538, 0.93808256, 0.87487934, 0.91688383, 1.03434866, 1.21854263, 1.46103847, 1.73715241, 2.00160935, 2.19828278, 2.28, 2.22828272, 2.06160859, 1.82714421, 1.58096671, 1.36803172, 1.21139027, 1.11295126, 1.06151171, 1.04182004, 1.04060595, 1.04880389, 1.06123736, 1.07536505, 1.09009768, 1.1050237, 1.12000522, 1.13500104, 1.15000019, 1.16500003, 1.18, 1.195, 1.21, 1.225, 1.24, 1.255, 1.27, 1.285, 1.3}"
+          ]
+        }
+      ],
+      "related": [
+        "fn.peaks",
+        "fn.baseline",
+        "fn.peakfit"
+      ],
+      "kindLabel": "选项",
+      "typeLabel": "光谱选项",
+      "options": [
+        {
+          "name": "min_snr",
+          "description": "最小信噪比；默认 3，<=0 关闭。",
+          "default": "3"
+        },
+        {
+          "name": "min_prominence",
+          "description": "最小突出度（内部规范单位）；默认 0。",
+          "default": "0"
+        },
+        {
+          "name": "noise",
+          "description": "显式绝对噪声；默认二阶差分 MAD 估计。"
+        }
+      ],
+      "limits": []
+    },
+    {
+      "id": "option.peakfit",
+      "category": "spectra",
+      "kind": "option",
+      "name": "peakfit 选项",
+      "title": "peakfit 选项",
+      "aliases": [
+        "多峰拟合选项"
+      ],
+      "keywords": [
+        "选项",
+        "peakfit",
+        "model",
+        "peaks",
+        "init",
+        "baseline",
+        "sigma_y",
+        "tol",
+        "max_iter"
+      ],
+      "signatures": [
+        "\"model=gaussian; peaks=2; init=…\""
+      ],
+      "params": [],
+      "returns": "内核解析的选项字符串；未知键/类型错误报 params。",
+      "summary": "peakfit 的选项字符串：模型、峰数（必填）、init（每峰 3 或 4 个初值）、背景与 sigma_y、LM 收敛参数。",
+      "insert": "\"",
+      "dependencies": [],
+      "examples": [
+        {
+          "code": "fit = peakfit[x, y, \"model=gaussian; peaks=2; baseline=linear; init=1.8,2.2,0.22,3.2,1.4,0.32\"]",
+          "setup": [
+            "x = {0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 3.8, 3.9, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 5, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 6}",
+            "y = {0.4, 0.415, 0.43, 0.445, 0.46, 0.47500006, 0.49000076, 0.5050082, 0.52007176, 0.53551091, 0.55295838, 0.57893257, 0.63336763, 0.76126256, 1.03128962, 1.49323444, 2.09533746, 2.63909625, 2.87009768, 2.6694376, 2.1565696, 1.58703729, 1.16189538, 0.93808256, 0.87487934, 0.91688383, 1.03434866, 1.21854263, 1.46103847, 1.73715241, 2.00160935, 2.19828278, 2.28, 2.22828272, 2.06160859, 1.82714421, 1.58096671, 1.36803172, 1.21139027, 1.11295126, 1.06151171, 1.04182004, 1.04060595, 1.04880389, 1.06123736, 1.07536505, 1.09009768, 1.1050237, 1.12000522, 1.13500104, 1.15000019, 1.16500003, 1.18, 1.195, 1.21, 1.225, 1.24, 1.255, 1.27, 1.285, 1.3}"
+          ]
+        }
+      ],
+      "related": [
+        "fn.peakfit",
+        "fn.baseline",
+        "fn.peaks"
+      ],
+      "kindLabel": "选项",
+      "typeLabel": "光谱选项",
+      "options": [
+        {
+          "name": "model",
+          "description": "gaussian | lorentzian | voigt；默认 gaussian。",
+          "default": "gaussian"
+        },
+        {
+          "name": "peaks",
+          "description": "正整数峰数，必填。",
+          "required": true
+        },
+        {
+          "name": "init",
+          "description": "每峰：Gaussian/Lorentzian 3 个（center,height,width）；Voigt 4 个（center,height,sigma,gamma）；总个数 N×每峰个数。"
+        },
+        {
+          "name": "init_baseline",
+          "description": "仅 baseline=linear 时覆盖 b0,b1（2 个数）。"
+        },
+        {
+          "name": "baseline",
+          "description": "none | linear | asls | snip；默认 none。",
+          "default": "none"
+        },
+        {
+          "name": "bg_lambda / bg_p / bg_max_iter / bg_tol / bg_iter",
+          "description": "预扣除背景参数；默认 1e5/0.001/30(20)/1e-6(1e-8)/20。"
+        },
+        {
+          "name": "sigma_y",
+          "description": "已知绝对噪声的严格正标量；不支逐点数组/相对权重/双轴误差。"
+        },
+        {
+          "name": "tol / max_iter",
+          "description": "LM 收敛容差 1e-10、最大迭代 200。"
+        }
+      ],
+      "limits": [
+        "init 总长度必须 N×每峰初值个数（Gaussian/Lorentzian 3、Voigt 4）；自动初始化不足 N 峰报 params 并提示用 init=。",
+        "peakfit 返回 chartKind=fit，不能手动叠加连续函数图层；仅同模型 N 峰联合拟合，无混合模型/共享宽度/固定边界/多组/逐点 sigma_y。"
+      ]
+    }
+  ]
+}
