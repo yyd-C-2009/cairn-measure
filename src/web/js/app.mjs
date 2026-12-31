@@ -2003,7 +2003,23 @@ function onSourceInput(cell, ta) {
   scheduleDraft();
 }
 
+// Results can change the source column width after the worker returns.
+// Observe width only and batch measurements to avoid a layout per row.
+const sourceWidths = new WeakMap();
+const sourceResize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(entries => {
+  const changed = [];
+  for (const { target, contentRect } of entries) {
+    if (!target.isConnected || sourceWidths.get(target) === contentRect.width) continue;
+    sourceWidths.set(target, contentRect.width);
+    if (contentRect.width > 0) changed.push(target);
+  }
+  for (const ta of changed) ta.style.height = "0px";
+  const heights = changed.map(ta => ta.scrollHeight);
+  changed.forEach((ta, i) => { ta.style.height = heights[i] + "px"; });
+});
+
 function autoResize(ta) {
+  if (ta.classList.contains("cell-source") && !sourceWidths.has(ta)) sourceResize?.observe(ta);
   // 先置 0 再量 scrollHeight:避免默认 rows=2 把单行也撑成两行高。
   ta.style.height = "0px";
   ta.style.height = ta.scrollHeight + "px";

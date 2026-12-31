@@ -159,7 +159,7 @@ input, select, textarea {
 .cell {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(190px, auto);
+  grid-template-columns: minmax(0, 1fr) fit-content(48%);
   gap: 4px 26px;
   align-items: start;
   padding: 6px 8px;
@@ -234,6 +234,7 @@ input, select, textarea {
 /* 悬浮插入条:± ^ [] 提交 */
 .insert-bar {
   display: none;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 2px 4px;
 }
@@ -253,13 +254,15 @@ input, select, textarea {
 .cell-result {
   justify-self: end;
   text-align: right;
-  min-width: 120px;
+  min-width: min(190px, 100%);
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 2px 4px;
   position: relative;
   font-family: var(--mono);
   font-size: 15px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
 }
 .cell-result.expanded { white-space: pre-wrap; word-break: break-word; }
 @media (max-width: 719px) {
@@ -349,6 +352,8 @@ input, select, textarea {
 
 .cell-details {
   grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 4px 0 6px;
   padding: 10px 14px;
   background: var(--panel);
@@ -789,7 +794,7 @@ table.r2-table td.state-unselected { color: var(--ink-3); background: repeating-
   white-space: normal;
   text-align: left;
   justify-self: end;
-  min-width: 240px;
+  min-width: min(240px, 100%);
   max-width: min(520px, 100%);
 }
 .solution-summary {
