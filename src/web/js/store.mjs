@@ -95,12 +95,8 @@ const SCHEMA = 1;
 const LANGUAGE = "0.1";
 const MAX_REVISIONS = 20;
 const DEFAULT_TITLE = "未命名任务";
-import { CATALOG_ITEMS } from "./catalog.mjs";
-
-/** 已知单位(大小写精确)来自外部语言目录(单一来源);覆盖基础单位与 R4.1 扩展单位。 */
-const KNOWN_UNITS = new Set((Array.isArray(CATALOG_ITEMS) ? CATALOG_ITEMS : [])
-  .filter((it) => it.kind === "unit" && it.unit)
-  .map((it) => it.name));
+import { LANGUAGE_UNITS } from "./shared/units.mjs";
+const KNOWN_UNITS = new Set(LANGUAGE_UNITS);
 
 let idSeq = 0;
 
@@ -297,7 +293,7 @@ function writeRevisionSnapshot(id, revision, savedAt, rec) {
 
 /**
  * display.unit 语法:空串(无量纲)或 atom (("*"|"/") atom)*,
- * atom = 单位名("^" 整数次幂)?;单位名必须是首版已知单位且大小写精确。
+ * atom = 单位名("^" 整数次幂)?;单位名必须是语言支持的单位且大小写精确。
  */
 function validUnitString(unit) {
   if (typeof unit !== "string") return false;
@@ -355,7 +351,7 @@ function validateDisplayOptions(obj, where, errors) {
     if (has(obj, key)) {
       const v = obj[key];
       if (typeof v !== "string" || !validUnitString(v)) {
-        errors.push(makeDiag("undefined", where + "." + key + " 含无效单位: " + String(v), "支持 m cm mm kg g s ms 及其乘除与整数幂组合,如 g/cm^3"));
+        errors.push(makeDiag("undefined", where + "." + key + " 含无效单位: " + String(v), "支持 " + LANGUAGE_UNITS.join(" ") + " 及其乘除与整数幂组合,如 g/cm^3"));
       }
     }
   }

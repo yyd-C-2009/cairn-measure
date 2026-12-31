@@ -570,9 +570,9 @@ input, select, textarea {
 .r2-table-caption { font-weight: 600; color: var(--ink); font-size: 13px; }
 .r2-table-legend { font-size: 11px; color: var(--ink-2); }
 .r2-table-controls { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
-.r2-col-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--paper) 55%, white); font-size: 12px; }
+.r2-col-chip { display: inline-flex; flex-wrap: wrap; max-width: 100%; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--paper) 55%, white); font-size: 12px; }
 .r2-col-chip.is-hidden { opacity: 0.72; border-style: dashed; }
-.r2-col-chip-label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; white-space: nowrap; }
+.r2-col-chip-label { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .r2-col-chip-name { font-family: var(--mono); font-size: 12px; }
 .r2-col-chip input[type="checkbox"] { accent-color: var(--accent); }
 .r2-col-title { width: 96px; font-size: 12px; padding: 2px 4px; border: 1px solid var(--line); border-radius: 4px; background: #fff; }

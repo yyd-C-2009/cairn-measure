@@ -9,6 +9,9 @@
  * 像素映射 dataToPixel / pixelToData 仍留在 charts.mjs。
  */
 
+// Language 0.1 (numeric/units.mbt, including R4.1). Plot axes accept extra units.
+export const LANGUAGE_UNITS = Object.freeze(["m", "cm", "mm", "kg", "g", "s", "ms", "km", "h"]);
+
 const UNIT_BASE = {
   "": 1, "1": 1,
   m: 1, cm: 0.01, mm: 0.001, km: 1000, um: 1e-6, nm: 1e-9,

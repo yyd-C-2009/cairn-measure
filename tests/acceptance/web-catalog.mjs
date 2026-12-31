@@ -166,6 +166,12 @@ console.log("\n== 2. 示例真实内核重放(全部示例) ==");
   }
   let total = 0;
   const bad = [];
+  const arrays = new Map([
+    ["a + 1", [2, 3, 4]],
+    ["{1,2}+{3,4}", [1, 2, 3, 4]],
+    ["{1,2}+{3}", [1, 2, 3]],
+    ["{1,2}*{3,4}", [3, 8]],
+  ]);
   for (const it of CATALOG_ITEMS) {
     for (let i = 0; i < it.examples.length; i++) {
       const ex = it.examples[i];
@@ -173,10 +179,18 @@ console.log("\n== 2. 示例真实内核重放(全部示例) ==");
       const req = { op: "run", language: "0.1", cells: sources.map((source, k) => ({ id: "e" + k, source })) };
       if (ex.datasets) req.datasets = ex.datasets;
       const r = jsReq(req);
+      if (it.id === "syntax.list_broadcast" && arrays.has(ex.code)) {
+        const expected = arrays.get(ex.code);
+        const actual = r.results?.at(-1)?.items?.map(x => Number(x.value));
+        ok("数组示例与内核结果一致 " + ex.code,
+          eq(actual, expected) && ex.result === "{" + expected.join(",") + "}", JSON.stringify(actual));
+        arrays.delete(ex.code);
+      }
       total++;
       if (!r || r.ok !== true) bad.push([it.id, i, (r && r.errors && r.errors[0] && r.errors[0].message) || "not ok"]);
     }
   }
+  ok("数组拼接、广播、逐项乘法示例完整", arrays.size === 0, [...arrays.keys()]);
   ok("目录全部示例真实内核重放通过（共 " + total + " 个）", total > 50 && bad.length === 0, JSON.stringify(bad.slice(0, 6)));
 }
 
@@ -561,6 +575,20 @@ console.log("\n== 5. 缺失/非法配置明确诊断且编辑与计算仍可用;
         return { text: b ? b.textContent : "", diagnostic: b ? b.querySelector("[data-catalog-diagnostic]") !== null : false };
       });
       // 编辑与计算必须仍可用
+      const unitFailures = await page.evaluate(async () => {
+        const { store } = await import("/js/store.mjs");
+        const units = ["cm", "km", "h", "km/h", "g/cm^3", "m*s^-2"];
+        return [...units, "CM", "bogus", "km/", "m^oops"].filter(unit => {
+          const doc = { schema: 1, language: "0.1", id: "unit-test", title: "单位导入",
+            revision: 1, settings: { targetUnit: unit },
+            cells: [{ id: "v", source: "1", display: { unit } }] };
+          const res = store.importCmeasure(JSON.stringify(doc));
+          return units.includes(unit)
+            ? !res.ok || res.task.settings.targetUnit !== unit || res.task.cells[0].display.unit !== unit
+            : res.ok || !res.errors?.some(e => e.code === "undefined");
+        });
+      });
+      ok(name + " 配置下单位导入校验独立可用", unitFailures.length === 0, unitFailures);
       await applyDoc(page, [{ id: "c_calc", source: "1 + 2" }]);
       const calcOk = await until(async () => {
         try {

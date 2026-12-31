@@ -1,0 +1,1094 @@
+{
+  "schema": 1,
+  "language": "0.1",
+  "id": "web-tour",
+  "title": "Cairn Measure ｜ 网页功能巡检",
+  "revision": 1,
+  "cells": [
+    {
+      "id": "tour0",
+      "source": "# 01 ｜ 表格与图形 · 缺测点留空，散点叠加模型，正弦与余弦同图，反比例曲线在零处断开"
+    },
+    {
+      "id": "c_y",
+      "source": "y = {0,1.1,3.9,_,16.2}"
+    },
+    {
+      "id": "c_it",
+      "source": "it = t in 0..4"
+    },
+    {
+      "id": "c_note_data",
+      "source": "# 数据见 ref[\"obs\"]，拟合曲线见 ref[\"fit\"]，派生曲线见 ref[\"model\"]。"
+    },
+    {
+      "id": "c_obs",
+      "source": "label[\"obs\",table[\n  t in 0..4\n  y[t+1]\n]]"
+    },
+    {
+      "id": "c_fit",
+      "source": "label[\"fit\",scatter[t,y[t+1],it]]"
+    },
+    {
+      "id": "c_fitline",
+      "source": "fitLine[t] := 1.01*t^2"
+    },
+    {
+      "id": "c_model",
+      "source": "# 在 ref[\"fit\"] 的散点上叠加两条连续模型曲线。\nlabel[\"model\",curve[ref[\"fit\"],{t^2,1.01*t^2}]]"
+    },
+    {
+      "id": "c_plot",
+      "source": "label[\"wave\",plot[{sin[t],cos[t]},t in {0,0.3,1.4,3.14}]]"
+    },
+    {
+      "id": "c_poles",
+      "source": "label[\"pole\",plot[1/t,t in -1..1]]"
+    },
+    {
+      "id": "c_note_method",
+      "source": "# 公式定义见 ref[\"fitline\"]；图层标签见 ref[\"拟合主曲线\"]；独立绘图见 ref[\"wave\"]；极点图见 ref[\"pole\"]。"
+    },
+    {
+      "id": "tour11",
+      "source": "fit[ref[\"fit\"],2]"
+    },
+    {
+      "id": "tour12",
+      "source": "scatter[{{1,2},{2,4},{3,5}}]"
+    },
+    {
+      "id": "tour13",
+      "source": "# 02 ｜ 基础计算 · 三角、反三角、指数、对数、极值与逻辑"
+    },
+    {
+      "id": "tour14",
+      "source": "{sin[pi/2],cos[0],tan[0],asin[1],acos[1],atan[1]}"
+    },
+    {
+      "id": "tour15",
+      "source": "{sqrt[9],abs[-3],ln[e],exp[0],min[2,3],max[2,3]}"
+    },
+    {
+      "id": "tour16",
+      "source": "true and not false"
+    },
+    {
+      "id": "tour17",
+      "source": "# 03 ｜ 解方程 · 依次看正负根、唯一解和约 0.739085 的不动点"
+    },
+    {
+      "id": "tour18",
+      "source": "solve[z^2==4,z]"
+    },
+    {
+      "id": "tour19",
+      "source": "solve[{2*u+v==5,u-v==1},{u,v}]"
+    },
+    {
+      "id": "tour20",
+      "source": "nsolve[cos[z]==z,{z,0.7}]"
+    },
+    {
+      "id": "tour21",
+      "source": "deming[{0,1,2},{1,3,5},1,1]"
+    },
+    {
+      "id": "tour22",
+      "source": "# 04 ｜ 单位与误差 · 同源相减为零，独立相减仍有不确定度"
+    },
+    {
+      "id": "tour23",
+      "source": "unit_add = 1 m + 20 cm"
+    },
+    {
+      "id": "tour24",
+      "source": "unit_mul = 2 m * 3 m"
+    },
+    {
+      "id": "tour25",
+      "source": "unit_div = 6 m / 2 s"
+    },
+    {
+      "id": "tour26",
+      "source": "exact_int = 2 + 3"
+    },
+    {
+      "id": "tour27",
+      "source": "a = 3 ± 0.1 m"
+    },
+    {
+      "id": "tour28",
+      "source": "b = 3 ± 0.1 m"
+    },
+    {
+      "id": "tour29",
+      "source": "c = a"
+    },
+    {
+      "id": "tour30",
+      "source": "a - a"
+    },
+    {
+      "id": "tour31",
+      "source": "a - c"
+    },
+    {
+      "id": "tour32",
+      "source": "a - b"
+    },
+    {
+      "id": "tour33",
+      "source": "a + a"
+    },
+    {
+      "id": "tour34",
+      "source": "a * a"
+    },
+    {
+      "id": "tour35",
+      "source": "a / a"
+    },
+    {
+      "id": "tour36",
+      "source": "unc[a]"
+    },
+    {
+      "id": "tour37",
+      "source": "unc[2*a]"
+    },
+    {
+      "id": "tour38",
+      "source": "cov[a, 2*a]"
+    },
+    {
+      "id": "tour39",
+      "source": "corr[a, 2*a]"
+    },
+    {
+      "id": "tour40",
+      "source": "corr[a, -a]"
+    },
+    {
+      "id": "tour41",
+      "source": "rel[a]"
+    },
+    {
+      "id": "tour42",
+      "source": "val[a]"
+    },
+    {
+      "id": "tour43",
+      "source": "unit[a]"
+    },
+    {
+      "id": "tour44",
+      "source": "kind[a]"
+    },
+    {
+      "id": "tour45",
+      "source": "sources[a]"
+    },
+    {
+      "id": "tour46",
+      "source": "same_list = {a, a, a}"
+    },
+    {
+      "id": "tour47",
+      "source": "indep_list = {3 ± 0.1 m, 3 ± 0.1 m, 3 ± 0.1 m}"
+    },
+    {
+      "id": "tour48",
+      "source": "same_list[1] - same_list[2]"
+    },
+    {
+      "id": "tour49",
+      "source": "indep_list[1] - indep_list[2]"
+    },
+    {
+      "id": "tour50",
+      "source": "# 05 ｜ 字典与数值运算 · 比较属性与键访问，观察积分、插值和差分的误差"
+    },
+    {
+      "id": "tour51",
+      "source": "d = {\"mass\": 3 ± 0.1 m, \"time\": 2 ± 0.05 s, \"missing\": _}"
+    },
+    {
+      "id": "tour52",
+      "source": "d[\"mass\"]"
+    },
+    {
+      "id": "tour53",
+      "source": "d.mass"
+    },
+    {
+      "id": "tour54",
+      "source": "d.missing"
+    },
+    {
+      "id": "tour55",
+      "source": "d.len"
+    },
+    {
+      "id": "tour56",
+      "source": "keys[d]"
+    },
+    {
+      "id": "tour57",
+      "source": "values[d]"
+    },
+    {
+      "id": "tour58",
+      "source": "area = trapz[{0, 1, 2}, {1 ± 0.1, 3 ± 0.1, 5 ± 0.1}]"
+    },
+    {
+      "id": "tour59",
+      "source": "ip = interp[{0, 1, 2}, {1 ± 0.1, 3 ± 0.1, 5 ± 0.1}, 1.5]"
+    },
+    {
+      "id": "tour60",
+      "source": "dy = diff[{0, 1, 3}, {0 ± 0.1, 1 ± 0.1, 9 ± 0.1}]"
+    },
+    {
+      "id": "tour61",
+      "source": "kind[_]"
+    },
+    {
+      "id": "tour62",
+      "source": "# 06 ｜ 函数 · 旧函数保留平方，新函数为立方。比较动态捕获和冻结捕获"
+    },
+    {
+      "id": "tour63",
+      "source": "f[x] := x^2"
+    },
+    {
+      "id": "tour64",
+      "source": "g[x,y] := x^2+y^2"
+    },
+    {
+      "id": "tour65",
+      "source": "constant[] := 3"
+    },
+    {
+      "id": "tour66",
+      "source": "f[3]"
+    },
+    {
+      "id": "tour67",
+      "source": "g[3,4]"
+    },
+    {
+      "id": "tour68",
+      "source": "constant[]"
+    },
+    {
+      "id": "tour69",
+      "source": "a = f"
+    },
+    {
+      "id": "tour70",
+      "source": "f[x] := x^3"
+    },
+    {
+      "id": "tour71",
+      "source": "a[2]"
+    },
+    {
+      "id": "tour72",
+      "source": "f[2]"
+    },
+    {
+      "id": "tour73",
+      "source": "apply[q,x] := q[x]"
+    },
+    {
+      "id": "tour74",
+      "source": "apply[Sin,0]"
+    },
+    {
+      "id": "tour75",
+      "source": "apply[a,4]"
+    },
+    {
+      "id": "tour76",
+      "source": "fs = {a,Sin}"
+    },
+    {
+      "id": "tour77",
+      "source": "fs[1][3]"
+    },
+    {
+      "id": "tour78",
+      "source": "d = {\"square\": a}"
+    },
+    {
+      "id": "tour79",
+      "source": "d[\"square\"][3]"
+    },
+    {
+      "id": "tour80",
+      "source": "base = 2"
+    },
+    {
+      "id": "tour81",
+      "source": "scaled[x] := base*x"
+    },
+    {
+      "id": "tour82",
+      "source": "base = 5"
+    },
+    {
+      "id": "tour83",
+      "source": "scaled[2]"
+    },
+    {
+      "id": "tour84",
+      "source": "frozen[x] := $base*x"
+    },
+    {
+      "id": "tour85",
+      "source": "base = 7"
+    },
+    {
+      "id": "tour86",
+      "source": "scaled[2]"
+    },
+    {
+      "id": "tour87",
+      "source": "frozen[2]"
+    },
+    {
+      "id": "tour88",
+      "source": "# 07 ｜ 定义域与内省 · 类型、量纲、区间、谓词、联合约束、成员关系与参数信息。末行用于检查边界警告"
+    },
+    {
+      "id": "tour89",
+      "source": "f_real[x: Real] := x^2"
+    },
+    {
+      "id": "tour90",
+      "source": "f_real[2.5]"
+    },
+    {
+      "id": "tour91",
+      "source": "speed[v: Measure[m/s]] := v"
+    },
+    {
+      "id": "tour92",
+      "source": "speed[36 km/h]"
+    },
+    {
+      "id": "tour93",
+      "source": "f_range[x in [0,1]] := x^2"
+    },
+    {
+      "id": "tour94",
+      "source": "f_range[0.5]"
+    },
+    {
+      "id": "tour95",
+      "source": "bounded[v: Measure[m/s] in [0,100]] := v"
+    },
+    {
+      "id": "tour96",
+      "source": "bounded[50 m/s]"
+    },
+    {
+      "id": "tour97",
+      "source": "Positive[x] := x > 0"
+    },
+    {
+      "id": "tour98",
+      "source": "f_pos[x in Positive] := sqrt[x]"
+    },
+    {
+      "id": "tour99",
+      "source": "f_pos[4]"
+    },
+    {
+      "id": "tour100",
+      "source": "Disk[x,y] := x^2+y^2 <= 1"
+    },
+    {
+      "id": "tour101",
+      "source": "diskf[x: Real, y: Real; Disk[x,y]] := sqrt[1-x^2-y^2]"
+    },
+    {
+      "id": "tour102",
+      "source": "diskf[0.0,1.0]"
+    },
+    {
+      "id": "tour103",
+      "source": "in_list = 2 in {1,2,3}"
+    },
+    {
+      "id": "tour104",
+      "source": "in_range = 2 in [0,3]"
+    },
+    {
+      "id": "tour105",
+      "source": "in_pred = 2 in Positive"
+    },
+    {
+      "id": "tour106",
+      "source": "in_dict = \"square\" in d"
+    },
+    {
+      "id": "tour107",
+      "source": "kind[f]"
+    },
+    {
+      "id": "tour108",
+      "source": "callable[f]"
+    },
+    {
+      "id": "tour109",
+      "source": "arity[a]"
+    },
+    {
+      "id": "tour110",
+      "source": "params[f_real]"
+    },
+    {
+      "id": "tour111",
+      "source": "warnf[v: Measure[m/s] in [0,100] @ 2σ] := v^2"
+    },
+    {
+      "id": "tour112",
+      "source": "warnf[99.95 ± 0.05 m/s]"
+    },
+    {
+      "id": "tour113",
+      "source": "# 08 ｜ 迭代 · 平方序列、累加、步长、列表、嵌套循环和带误差的和"
+    },
+    {
+      "id": "tour114",
+      "source": "each[j^2,j in 1..5]"
+    },
+    {
+      "id": "tour115",
+      "source": "s = 0"
+    },
+    {
+      "id": "tour116",
+      "source": "for (i in 1..10) {\n  s = s + i\n}"
+    },
+    {
+      "id": "tour117",
+      "source": "s"
+    },
+    {
+      "id": "tour118",
+      "source": "q = 0"
+    },
+    {
+      "id": "tour119",
+      "source": "for (i in 1..10) {\n  q = q + i^2\n}"
+    },
+    {
+      "id": "tour120",
+      "source": "q"
+    },
+    {
+      "id": "tour121",
+      "source": "o = 0"
+    },
+    {
+      "id": "tour122",
+      "source": "for (i in 1..10..2) {\n  o = o + i\n}"
+    },
+    {
+      "id": "tour123",
+      "source": "o"
+    },
+    {
+      "id": "tour124",
+      "source": "xs = {2, 4, 6, 8}"
+    },
+    {
+      "id": "tour125",
+      "source": "a = 0"
+    },
+    {
+      "id": "tour126",
+      "source": "for (v in xs) {\n  a = a + v\n}"
+    },
+    {
+      "id": "tour127",
+      "source": "a"
+    },
+    {
+      "id": "tour128",
+      "source": "n = 0"
+    },
+    {
+      "id": "tour129",
+      "source": "for (i in 1..3) {\n  for (j in 1..4) {\n    n = n + i*j\n  }\n}"
+    },
+    {
+      "id": "tour130",
+      "source": "n"
+    },
+    {
+      "id": "tour131",
+      "source": "m = 0 ± 0 m"
+    },
+    {
+      "id": "tour132",
+      "source": "for (v in {1 ± 0.1 m, 2 ± 0.1 m, 3 ± 0.1 m}) {\n  m = m + v\n}"
+    },
+    {
+      "id": "tour133",
+      "source": "m"
+    },
+    {
+      "id": "tour134",
+      "source": "sq[x] := x^2"
+    },
+    {
+      "id": "tour135",
+      "source": "f = 0"
+    },
+    {
+      "id": "tour136",
+      "source": "for (i in 1..4) {\n  f = f + sq[i]\n}"
+    },
+    {
+      "id": "tour137",
+      "source": "f"
+    },
+    {
+      "id": "tour138",
+      "source": "# 09 ｜ 数据清洗与指数衰减 · 选取前 10 秒，拟合后检查预测、标准误、协方差与残差"
+    },
+    {
+      "id": "tour139",
+      "source": "ds = dataset[\"sample\"]"
+    },
+    {
+      "id": "tour140",
+      "source": "m = mask[ds, \"time >= 0 and time <= 10\"]"
+    },
+    {
+      "id": "tour141",
+      "source": "t = col[m, \"time\"]"
+    },
+    {
+      "id": "tour142",
+      "source": "y = col[m, \"signal\"]"
+    },
+    {
+      "id": "tour143",
+      "source": "F[t] := A*exp[-k*t]+B"
+    },
+    {
+      "id": "tour144",
+      "source": "r = fitnl[F, t, y, {3, 0.4, 2}, \"params=A,k,B\"]"
+    },
+    {
+      "id": "tour145",
+      "source": "area = trapz[t, y]"
+    },
+    {
+      "id": "tour146",
+      "source": "dy = diff[t, y]"
+    },
+    {
+      "id": "tour147",
+      "source": "interp[t, y, 2.5 s]"
+    },
+    {
+      "id": "tour148",
+      "source": "sorted = sortby[ds, \"signal\", \"desc\"]"
+    },
+    {
+      "id": "tour149",
+      "source": "chart = label[\"sample-chart\", scatter[m, \"time\", \"signal\"]]"
+    },
+    {
+      "id": "tour150",
+      "source": "fitpred[r, 11 s]"
+    },
+    {
+      "id": "tour151",
+      "source": "fitpred[r,{0 s,5 s,10 s}]"
+    },
+    {
+      "id": "tour152",
+      "source": "r.A"
+    },
+    {
+      "id": "tour153",
+      "source": "r.k"
+    },
+    {
+      "id": "tour154",
+      "source": "r.B"
+    },
+    {
+      "id": "tour155",
+      "source": "r.se"
+    },
+    {
+      "id": "tour156",
+      "source": "r.cov"
+    },
+    {
+      "id": "tour157",
+      "source": "r.resid"
+    },
+    {
+      "id": "tour158",
+      "source": "# 10 ｜ NIST Misra1a · 两组初值拟合，两个 A 应接近 238.94213"
+    },
+    {
+      "id": "tour159",
+      "source": "ds = dataset[\"Misra1a\"]"
+    },
+    {
+      "id": "tour160",
+      "source": "p = col[ds, \"pressure\"]"
+    },
+    {
+      "id": "tour161",
+      "source": "v = col[ds, \"volume\"]"
+    },
+    {
+      "id": "tour162",
+      "source": "F[x] := A*(1-exp[-k*x])"
+    },
+    {
+      "id": "tour163",
+      "source": "r = fitnl[F, p, v, {250, 0.0005}, \"params=A,k\"]"
+    },
+    {
+      "id": "tour164",
+      "source": "r.A"
+    },
+    {
+      "id": "tour165",
+      "source": "r.k"
+    },
+    {
+      "id": "tour166",
+      "source": "r.chi2"
+    },
+    {
+      "id": "tour167",
+      "source": "r.dof"
+    },
+    {
+      "id": "tour168",
+      "source": "r.resid"
+    },
+    {
+      "id": "tour169",
+      "source": "alt = fitnl[F,p,v,{500,0.0001},\"params=A,k\"]"
+    },
+    {
+      "id": "tour170",
+      "source": "alt.A"
+    },
+    {
+      "id": "tour171",
+      "source": "# 11 ｜ 双峰光谱 · 观察背景、寻峰表、拟合分量、残差、半高宽和面积"
+    },
+    {
+      "id": "tour172",
+      "source": "ds = dataset[\"spectrum\"]"
+    },
+    {
+      "id": "tour173",
+      "source": "x = col[ds, \"x\"]"
+    },
+    {
+      "id": "tour174",
+      "source": "y = col[ds, \"y\"]"
+    },
+    {
+      "id": "tour175",
+      "source": "bg = baseline[x, y, \"method=asls; lambda=1e5; p=0.001\"]"
+    },
+    {
+      "id": "tour176",
+      "source": "pk = peaks[x, y, \"min_snr=3; min_prominence=0.05\"]"
+    },
+    {
+      "id": "tour177",
+      "source": "fit = peakfit[x, y, \"model=gaussian; peaks=2; baseline=linear; init=1.75,2.1,0.22,3.15,1.35,0.32\"]"
+    },
+    {
+      "id": "tour178",
+      "source": "fit.chi2"
+    },
+    {
+      "id": "tour179",
+      "source": "fit.fwhm"
+    },
+    {
+      "id": "tour180",
+      "source": "fit.areas"
+    },
+    {
+      "id": "tour181",
+      "source": "fit.converged"
+    },
+    {
+      "id": "tour182",
+      "source": "# 光谱示例: 带斜背景的双高斯峰。bg 为 AsLS 背景数组；pk 为显著性寻峰表(半突出度宽是测量量，不等于模型 FWHM)；fit 为多峰联合拟合，曲线含总拟合/各峰/背景，残差子图显示观测−拟合。"
+    },
+    {
+      "id": "tour183",
+      "source": "baseline[x,y,\"method=snip\"]"
+    },
+    {
+      "id": "tour184",
+      "source": "baseline[x,y,\"method=linear\"]"
+    },
+    {
+      "id": "tour185",
+      "source": "peakfit[x,y,\"model=lorentzian; peaks=2; baseline=linear; init=1.75,2.1,0.22,3.15,1.35,0.32\"]"
+    },
+    {
+      "id": "tour186",
+      "source": "peakfit[x,y,\"model=voigt; peaks=2; baseline=linear; init=1.75,2.1,0.22,0.01,3.15,1.35,0.32,0.01\"]"
+    },
+    {
+      "id": "tour187",
+      "source": "# 12 ｜ 双轴误差回归 · 横纵坐标均有测量误差，直线斜率应接近 2"
+    },
+    {
+      "id": "tour188",
+      "source": "lineODR[z] := slope*z+offset"
+    },
+    {
+      "id": "tour189",
+      "source": "orth = fitnl[lineODR,{0,1,2,3},{1,3.1,4.9,7},{2,1},\"params=slope,offset; method=odr; sigma_x=0.1; sigma_y=0.2\"]"
+    },
+    {
+      "id": "tour190",
+      "source": "orth.slope"
+    },
+    {
+      "id": "tour191",
+      "source": "# 13 ｜ 手动检查 · Ctrl+D 查看当前行，F1 查看符号，输入 sq 后用 Tab 补全，Ctrl+Z 撤销，Ctrl+Y 重做。"
+    },
+    {
+      "id": "tour192",
+      "source": "# 选中首组图表调整样式和图注，再试导出表格 LaTeX、图形 TikZ 和整篇报告。"
+    }
+  ],
+  "settings": {
+    "uncertaintyDigits": 2,
+    "notation": "auto",
+    "targetUnit": "",
+    "view": "compact",
+    "scatterUI": {
+      "c_fit": {
+        "mode": "formula",
+        "legend": "",
+        "scatterColor": "",
+        "scatterMarker": "",
+        "layers": [
+          {
+            "id": "u_1",
+            "name": "拟合主曲线",
+            "expr": "1.02*t^2",
+            "color": "#1f6feb",
+            "style": "solid",
+            "hidden": false
+          }
+        ]
+      },
+      "c_model": {
+        "mode": "",
+        "legend": "",
+        "scatterColor": "",
+        "scatterMarker": "",
+        "layerOverrides": {
+          "c_model:curve:0": {
+            "name": "模型 A",
+            "color": "#059669",
+            "style": "dashed"
+          }
+        }
+      }
+    },
+    "datasets": {
+      "sample": {
+        "format": "csv",
+        "delimiter": ",",
+        "hasHeader": true,
+        "missing": [],
+        "columns": [
+          {
+            "source": "time [s]",
+            "name": "time",
+            "unit": "s",
+            "errorOf": "",
+            "ignore": false
+          },
+          {
+            "source": "signal",
+            "name": "signal",
+            "unit": "",
+            "errorOf": "",
+            "ignore": false
+          },
+          {
+            "source": "sigma",
+            "name": "sigma",
+            "unit": "",
+            "errorOf": "signal",
+            "ignore": false
+          },
+          {
+            "source": "note",
+            "name": "note",
+            "unit": "",
+            "errorOf": "",
+            "ignore": true
+          }
+        ],
+        "text": "time [s],signal,sigma,note\n0,5,0.05,\"baseline, start\"\n1,4.011,0.05,\"decay, \"\"early\"\"\"\n2,3.348,0.05,\"decay\"\n3,2.904,0.05,\"decay\"\n4,2.606,0.05,\"decay\"\n5,NA,0.05,\"decay\"\n6,2.272,0.05,\"decay\"\n7,2.182,0.05,\"decay\"\n8,2.122,0.05,\"decay\"\n9,2.082,0.05,\"decay\"\n10,2.055,0.05,\"decay\"\n"
+      },
+      "Misra1a": {
+        "format": "csv",
+        "delimiter": ",",
+        "hasHeader": true,
+        "missing": [],
+        "columns": [
+          {
+            "source": "volume",
+            "name": "volume",
+            "unit": "",
+            "errorOf": "",
+            "ignore": false
+          },
+          {
+            "source": "pressure",
+            "name": "pressure",
+            "unit": "",
+            "errorOf": "",
+            "ignore": false
+          }
+        ],
+        "text": "volume,pressure\n10.07,77.6\n14.73,114.9\n17.94,141.1\n23.93,190.8\n29.61,239.9\n35.18,289.0\n40.02,332.8\n44.82,378.4\n50.76,434.8\n55.05,477.3\n61.01,536.8\n66.40,593.1\n75.47,689.1\n81.78,760.0\n"
+      },
+      "spectrum": {
+        "format": "csv",
+        "delimiter": ",",
+        "hasHeader": true,
+        "missing": [],
+        "columns": [
+          {
+            "source": "x",
+            "name": "x",
+            "unit": "",
+            "errorOf": "",
+            "ignore": false
+          },
+          {
+            "source": "y",
+            "name": "y",
+            "unit": "",
+            "errorOf": "",
+            "ignore": false
+          }
+        ],
+        "text": "x,y\n0,0.4000000000000064\n0.1,0.41500000000023796\n0.2,0.4300000000071937\n0.3,0.4450000001769163\n0.4,0.4600000035388058\n0.5,0.47500005757252867\n0.6,0.4900007618046424\n0.7,0.5050081986370566\n0.8,0.520071764463617\n0.9,0.5355109130094899\n1,0.5529583817631567\n1.1,0.578932569279729\n1.2,0.6333676342106209\n1.3,0.7612625553314861\n1.4,1.0312896175940156\n1.5,1.4932344421059236\n1.6,2.0953374597430656\n1.7,2.639096253277033\n1.8,2.8700976774080744\n1.9,2.669437597318158\n2,2.1565695992583334\n2.1,1.5870372912345925\n2.2,1.161895377454222\n2.3,0.9380825649407144\n2.4,0.8748793366721912\n2.5,0.9168838261553547\n2.6,1.0343486551381098\n2.7,1.2185426316452324\n2.8,1.4610384709430229\n2.9,1.7371524133922525\n3,2.0016093491627656\n3.1,2.1982827774257747\n3.2,2.280000003538806\n3.3,2.2282827200301627\n3.4,2.0616085873653236\n3.5,1.8271442147555117\n3.6,1.5809667064802666\n3.7,1.3680317186442201\n3.8,1.2113902734512538\n3.9,1.1129512574984661\n4,1.0615117070727704\n4.1,1.0418200405719809\n4.2,1.0406059484219639\n4.3,1.048803890621053\n4.4,1.061237356829709\n4.5,1.0753650482985364\n4.6,1.0900976774080744\n4.7,1.1050237042574105\n4.8,1.120005217314441\n4.9,1.1350010414923843\n5,1.1500001885617563\n5.1,1.1650000309627524\n5.2,1.1800000046111998\n5.3,1.1950000006228405\n5.4,1.2100000000763005\n5.5,1.2250000000084775\n5.6,1.2400000000008544\n5.7,1.255000000000078\n5.8,1.2700000000000065\n5.9,1.2850000000000006\n6,1.2999999999999998"
+      }
+    },
+    "docModelVersion": 2
+  },
+  "labels": [
+    {
+      "id": "lbl_obs",
+      "name": "obs",
+      "target": {
+        "cellId": "c_obs",
+        "kind": "table"
+      },
+      "origin": "expr"
+    },
+    {
+      "id": "lbl_fit",
+      "name": "fit",
+      "target": {
+        "cellId": "c_fit",
+        "kind": "chart"
+      },
+      "origin": "expr"
+    },
+    {
+      "id": "lbl_model",
+      "name": "model",
+      "target": {
+        "cellId": "c_model",
+        "kind": "chart"
+      },
+      "origin": "expr"
+    },
+    {
+      "id": "lbl_wave",
+      "name": "wave",
+      "target": {
+        "cellId": "c_plot",
+        "kind": "chart"
+      },
+      "origin": "expr"
+    },
+    {
+      "id": "lbl_pole",
+      "name": "pole",
+      "target": {
+        "cellId": "c_poles",
+        "kind": "chart"
+      },
+      "origin": "expr"
+    },
+    {
+      "id": "lbl_fitline",
+      "name": "fitline",
+      "target": {
+        "cellId": "c_fitline",
+        "kind": "formula"
+      },
+      "origin": "editor"
+    },
+    {
+      "id": "lbl_layer_fit",
+      "name": "拟合主曲线",
+      "target": {
+        "cellId": "c_fit",
+        "kind": "layer",
+        "layerId": "u_1"
+      },
+      "origin": "editor"
+    },
+    {
+      "id": "lbl_row_y",
+      "name": "数据行",
+      "target": {
+        "cellId": "c_y",
+        "kind": "row"
+      },
+      "origin": "editor"
+    },
+    {
+      "id": "lbl_result_it",
+      "name": "迭代结果",
+      "target": {
+        "cellId": "c_it",
+        "kind": "result"
+      },
+      "origin": "editor"
+    }
+  ],
+  "captions": {
+    "c_obs": "表注：曲线见 ref[\"fit\"]，派生曲线见 ref[\"model\"]。",
+    "c_fit": "图注：数据见 ref[\"obs\"]；拟合公式定义见 ref[\"fitline\"]，UI 叠加层见 ref[\"拟合主曲线\"]。",
+    "c_model": "图注：实测数据见 ref[\"obs\"]，原始散点见 ref[\"fit\"]，波形对照见 ref[\"wave\"]。",
+    "c_plot": "图注：sin/cos 在相邻选集点之间按实数自适应加密；实测对照见 ref[\"fit\"]。",
+    "c_poles": "图注：1/t 在 t=0 附近疑似极点，已断线且不跨断点连线；实测数据见 ref[\"obs\"]。"
+  },
+  "refBindings": {
+    "src:c_note_data": [
+      {
+        "name": "obs",
+        "labelId": "lbl_obs"
+      },
+      {
+        "name": "fit",
+        "labelId": "lbl_fit"
+      },
+      {
+        "name": "model",
+        "labelId": "lbl_model"
+      }
+    ],
+    "src:c_model": [
+      {
+        "name": "fit",
+        "labelId": "lbl_fit"
+      },
+      {
+        "name": "fit",
+        "labelId": "lbl_fit"
+      }
+    ],
+    "src:c_note_method": [
+      {
+        "name": "fitline",
+        "labelId": "lbl_fitline"
+      },
+      {
+        "name": "拟合主曲线",
+        "labelId": "lbl_layer_fit"
+      },
+      {
+        "name": "wave",
+        "labelId": "lbl_wave"
+      },
+      {
+        "name": "pole",
+        "labelId": "lbl_pole"
+      }
+    ],
+    "caption:c_obs": [
+      {
+        "name": "fit",
+        "labelId": "lbl_fit"
+      },
+      {
+        "name": "model",
+        "labelId": "lbl_model"
+      }
+    ],
+    "caption:c_fit": [
+      {
+        "name": "obs",
+        "labelId": "lbl_obs"
+      },
+      {
+        "name": "fitline",
+        "labelId": "lbl_fitline"
+      },
+      {
+        "name": "拟合主曲线",
+        "labelId": "lbl_layer_fit"
+      }
+    ],
+    "caption:c_model": [
+      {
+        "name": "obs",
+        "labelId": "lbl_obs"
+      },
+      {
+        "name": "fit",
+        "labelId": "lbl_fit"
+      },
+      {
+        "name": "wave",
+        "labelId": "lbl_wave"
+      }
+    ],
+    "caption:c_plot": [
+      {
+        "name": "fit",
+        "labelId": "lbl_fit"
+      }
+    ],
+    "caption:c_poles": [
+      {
+        "name": "obs",
+        "labelId": "lbl_obs"
+      }
+    ]
+  },
+  "view": {
+    "cell": null,
+    "cursor": 0,
+    "scroll": 0
+  }
+}
