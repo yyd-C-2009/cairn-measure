@@ -1,20 +1,50 @@
 # Cairn Measure
 
-用 MoonBit 处理物理实验数据。从带单位的测量值出发，计算派生量及其不确定度，分析数据表和光谱，最后导出 LaTeX 表格与 TikZ 图。Windows 桌面程序、命令行和浏览器计算页共用 MoonBit 计算内核。
+用 MoonBit 处理物理实验数据，计算带单位的测量值及其不确定度，分析数据表和光谱，导出 LaTeX 表格与 TikZ 图。
 
-[Windows 桌面版](#windows-桌面版) · [命令行](#第一次运行) · [浏览器计算页](#浏览器计算页) · [复现实验](docs/NIST-MISRA1A.md)
+**首次体验和验收请使用网页版。** 网页在本机运行，无需安装桌面版或配置 C++ 编译器。本仓库包含 Web、CLI 和旧版 Windows 界面。R5 桌面应用在独立的 Cairn UI 仓库中。
 
-![Windows 原生版展示的 NIST 压力与吸附体积拟合曲线及残差](https://raw.githubusercontent.com/yyd-C-2009/cairn-measure/main/docs/assets/nist-chart.png)
+[启动网页版](#启动网页版) · [命令行](#命令行) · [复现检查](#复现检查) · [Windows 桌面版](#windows-桌面版)
 
-打开 [NIST Misra1a 吸附实验](examples/nist-misra1a.cmeasure)，可看到 14 个实测点、蓝色拟合曲线和红色残差。把拟合初值从 `{250, 0.0005}` 改为 `{500, 0.0001}`，比较两次估计的吸附上限。两组初值均给出约 **238.94213**。数据来源和检查方法见[认证值对照](docs/NIST-MISRA1A.md)。
+## 启动网页版
 
-## 第一次运行
-
-安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 和 Git。确认 `moon version --all` 显示的 moonc 至少为 1.0.0-rc3。原生入口只需要 MoonBit 及其原生编译环境。
+安装 Git、[MoonBit 工具链](https://www.moonbitlang.com/download/)（moonc 1.0.0-rc3 或更高版本）、Node.js 24 （Python 3 可选）。在终端执行以下命令。
 
 ```sh
 git clone https://github.com/yyd-C-2009/cairn-measure.git
 cd cairn-measure
+node scripts/build-kernel.mjs
+python -m http.server 8787 --bind 127.0.0.1 --directory src/web
+```
+
+没有 Python 时，保留前面三条命令，将最后一条替换为以下命令，打开终端打印的本地网址。此方式每次分配临时端口，浏览器草稿不会跨端口共享。
+
+```sh
+node --input-type=module -e "import {startStaticServer} from './tests/support/harness.mjs'; console.log((await startStaticServer()).url)"
+```
+
+保持终端运行。如果系统使用 `python3` 或 `py -3` 启动 Python，请替换最后一行的 `python`。
+
+使用 Python 时打开 <http://127.0.0.1:8787/>，从「任务 → 导入 .cmeasure」选择仓库中的 `examples/nist-misra1a.cmeasure`。检查两组初值的拟合结果，吸附上限应均约为 **238.94213**。详见[认证值对照](docs/NIST-MISRA1A.md)。
+
+计算在本地 Worker 中运行。草稿保存在当前浏览器的 localStorage 中，清理浏览器数据前请导出文档。修改 MoonBit 内核后需重新构建 JS 并刷新页面。
+
+| 想试的功能 | 可导入的文件 | 观察重点 |
+|---|---|---|
+| 功能巡览 | [web-tour](examples/web-tour.cmeasure) | [逐项对照](examples/web-tour.md) |
+| 函数与定义域 | [r41-functions](examples/r41-functions.cmeasure) | 参数约束、函数传递和 $ 冻结捕获 |
+| 公开数据 | [nist-misra1a](examples/nist-misra1a.cmeasure) | 双初值拟合、残差、认证值对照 |
+| 图表和报告 | [demo](examples/demo.cmeasure) | 曲线叠加、图注引用、TikZ 和 LaTeX 导出 |
+| 数据清洗 | [r31-data](examples/r31-data.cmeasure) | CSV/TSV、原始行号、缺测和筛选 |
+| 非线性回归 | [fitnl](examples/fitnl.cmeasure) | 模型参数与拟合结果 |
+| 光谱分析 | [r33-spectra](examples/r33-spectra.cmeasure) | 基线、寻峰、峰形拟合与半高宽 |
+| 测量对象 | [r40-data](examples/r40-data.cmeasure) | 来源、协方差、相关系数和单位 |
+
+## 命令行
+
+如需批量计算，请配置原生编译环境，在仓库根目录另开终端运行。
+
+```sh
 moon build --target native
 moon run src/batch --target native -- --text examples/batch.txt
 ```
@@ -31,39 +61,6 @@ rho[m,r]
 结果约为 **(2.417 ± 0.037) g/cm³**。修改半径后重新运行，观察密度和不确定度如何变化。同一来源重复参与运算时会保留相关性，例如 `m-m` 的不确定度为零。
 
 批处理支持 `--text`（每行一个计算单元）、`--json`（单个协议请求）和 `--batch`（请求数组）。文件名换成 `-` 可从标准输入读取。
-
-## Windows 桌面版
-
-在已克隆仓库的根目录运行。首次构建需要下载原生界面依赖，请使用带 C++ 桌面开发工具的 Windows 环境。
-
-```powershell
-moon build --target native
-cd native-ui
-moon run --target native --release app -- --open ../examples/nist-misra1a.cmeasure
-```
-
-在左栏编辑公式，右栏显示结果。滚轮翻页，按住 Ctrl 滚动缩放图表，按住 Ctrl 拖动平移，双击图表复位。桌面模块的构建和测试见[原生界面说明](native-ui/README.md)。
-
-## 浏览器计算页
-
-额外安装 Node.js 24 和 Python 3。在仓库根目录执行以下命令。
-
-```sh
-node scripts/build-kernel.mjs
-python -m http.server 8787 --bind 127.0.0.1 --directory src/web
-```
-
-打开 <http://127.0.0.1:8787/>，从「任务 → 导入 .cmeasure」选择样例。计算在本地 Worker 中运行。草稿保存在当前浏览器的 localStorage 中，清理浏览器数据前请导出文档。修改 MoonBit 内核后需重新构建 JS 并刷新页面。
-
-| 想试的功能 | 可导入的文件 | 观察重点 |
-|---|---|---|
-| 函数与定义域 | [r41-functions](examples/r41-functions.cmeasure) | 参数约束、函数传递和 $ 冻结捕获 |
-| 公开数据 | [nist-misra1a](examples/nist-misra1a.cmeasure) | 双初值拟合、残差、认证值对照 |
-| 图表和报告 | [demo](examples/demo.cmeasure) | 曲线叠加、图注引用、TikZ 和 LaTeX 导出 |
-| 数据清洗 | [r31-data](examples/r31-data.cmeasure) | CSV/TSV、原始行号、缺测和筛选 |
-| 非线性回归 | [fitnl](examples/fitnl.cmeasure) | 模型参数与拟合结果 |
-| 光谱分析 | [r33-spectra](examples/r33-spectra.cmeasure) | 基线、寻峰、峰形拟合与半高宽 |
-| 测量对象 | [r40-data](examples/r40-data.cmeasure) | 来源、协方差、相关系数和单位 |
 
 ## 复现检查
 
@@ -93,3 +90,33 @@ moon package
 ## 许可证
 
 自有代码采用 [Apache-2.0](LICENSE)。内置 MoonODR 及其上游许可见[来源清单](SOURCES.md)和[第三方声明](src/core/odr/THIRD_PARTY_NOTICES.md)。
+
+## Windows 桌面版
+
+以下命令仅启动旧版 native-ui，UIA 补丁也仅适用于旧版。R5 需要单独取得 Cairn UI 源码，目录布局为同一父目录下的 cairn-measure 和 cairnui/cairn-ui。在 cairnui/cairn-ui/apps/cairn-measure 中执行 `moon run --target native --release .` 启动 R5。
+
+### 旧版启动方式
+
+在已克隆仓库的根目录运行。首次构建需要下载原生界面依赖，请使用带 C++ 桌面开发工具的 Windows 环境。
+
+```powershell
+moon build --target native
+cd native-ui
+moon run --target native --release app -- --open ../examples/nist-misra1a.cmeasure
+```
+
+在左栏编辑公式，右栏显示结果。滚轮翻页，按住 Ctrl 滚动缩放图表，按住 Ctrl 拖动平移，双击图表复位。桌面模块的构建和测试见[原生界面说明](native-ui/README.md)。
+
+### Windows UI Automation 崩溃修复
+
+用 Windows UI Automation（UIA）遍历打开示例文档的控件树时，我们在 `NoahLiu/native-gui@0.3.3` 中复现了访问冲突和堆破坏。导航接口返回了错误的 COM 接口指针，父节点引用计数和部分虚函数表也与 Windows SDK 契约不符。
+
+桌面版启动时会初始化 COM STA。构建前，[补丁脚本](native-ui/uia_patch/apply.mbtx) 会覆盖本项目依赖缓存中的 UIA provider 源码，无需修改系统 DLL。升级依赖时应重新核对补丁。
+
+在 `native-ui` 目录运行以下命令即可打开复测文档。
+
+```powershell
+moon run --target native --release app -- --open ../examples/demo.cmeasure
+```
+
+要复现原触发条件，需用 UIA 客户端遍历控件树，再关闭窗口。修复后，Debug 和 Release 各连续测试 3 次，应用和探针均正常退出。详见[根因分析与回归记录](docs/UI-NATIVE-UIA-CRASH.md)。
