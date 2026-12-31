@@ -2,9 +2,9 @@
 
 用 MoonBit 处理物理实验数据，计算带单位的测量值及其不确定度，分析数据表和光谱，导出 LaTeX 表格与 TikZ 图。
 
-**首次体验和验收请使用网页版。** 网页在本机运行，无需安装桌面版或配置 C++ 编译器。本仓库包含 Web、CLI 和旧版 Windows 界面。R5 桌面应用在独立的 Cairn UI 仓库中。
+**首次体验和验收请使用网页版。** 网页在本机运行，无需安装桌面版或配置 C++ 编译器。本仓库包含 Web、CLI 和旧版 Windows 界面。R5 桌面应用在独立的 [Cairn UI 仓库](https://github.com/yyd-C-2009/cairn-ui)中。
 
-[基础使用指南](docs/GETTING-STARTED.md) · [启动网页版](#启动网页版) · **[Cairn UI 桌面版（R5）](#cairn-ui-r5)** · [旧版桌面应用（native-ui）](native-ui/README.md) · [命令行](#命令行) · [复现检查](#复现检查)
+[基础使用指南](docs/GETTING-STARTED.md) · [启动网页版](#启动网页版) · **[Cairn UI 桌面版（R5）](https://github.com/yyd-C-2009/cairn-ui/tree/main/apps/cairn-measure)** · [R5 启动与帮助](#cairn-ui-r5) · [旧版桌面应用（native-ui）](native-ui/README.md) · [命令行](#命令行) · [复现检查](#复现检查)
 
 ## 启动网页版
 
@@ -103,7 +103,7 @@ moon package
 
 **查阅完整帮助**　点击工具栏「帮助」或选择「帮助 → 补全/帮助」。留空搜索框可浏览全部条目，输入函数名（如 `fitnl`）可筛选。用 ↑ / ↓ 选择条目，按 Page Up / Page Down 翻阅详情。Esc 关闭面板，Enter 会把可插入的模板写入当前编辑器。帮助内容来自[语言目录](src/web/config/language-catalog.json)。
 
-R5 使用独立的 Cairn UI 工程，提供 MathJax 公式演示。将 `cairn-measure` 与 `cairnui/cairn-ui` 放在同一父目录下，从该父目录运行以下命令。
+R5 使用独立的 [Cairn UI 工程](https://github.com/yyd-C-2009/cairn-ui#运行-cairn-measure-r5)，提供 [MathJax 公式演示](https://github.com/yyd-C-2009/cairn-ui/blob/main/apps/cairn-measure/mathjax-demo.cmeasure)。首次运行请按框架说明安装 MathJax 依赖。将 `cairn-measure` 与 `cairnui/cairn-ui` 放在同一父目录下，从该父目录运行以下命令。
 
 ```sh
 cd cairnui/cairn-ui/apps/cairn-measure
